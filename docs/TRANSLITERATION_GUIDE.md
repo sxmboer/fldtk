@@ -362,7 +362,7 @@ testing a `Widget`-returning accessor.
 
 ### A raw `#include` or `::`-scoped name is a hard error, on purpose
 
-`code_writer.d`'s `emitSnippetLines()` throws if any code/callback/
+`code_writer.d`'s `emitSnippetBlock()` throws if any code/callback/
 setup/decl line starts with a C preprocessor directive
 (`#include`/`#define`/`#ifdef`/...), and `collectClassOverrideImports()`
 throws if a `classOverride` contains `::` (a C++ namespace-qualified
@@ -391,7 +391,7 @@ way.
 
 The aggregator does not cover two things: `fluid.app`/`fluid.bootstrap`
 (both real `void main()` entry points, deliberately excluded) and the
-*generated* panel modules (`widget_panel`, `codeview_panel` and the
+*generated* panel modules (`widget_panel`, `code_editor_panel` and the
 others aren't under the `fluid.*` namespace at all — they're bare
 top-level modules, imported by their own file name).
 
@@ -449,10 +449,10 @@ else
   }
 ```
 
-not `if (...) { ... } else { ... }`. This only affects how the emitted
-D is formatted (`emitSnippetLines()` re-indents everything to the
-writer's own current level regardless), but apply it anyway for
-consistency across every `.fl` file's embedded code.
+not `if (...) { ... } else { ... }`. Fluid keeps each line's own
+indentation in the generated D (`emitSnippetBlock()`), so this is how
+the code looks there too; apply it across every `.fl` file's embedded
+code.
 
 ### A trailing flags group doesn't need its own line
 

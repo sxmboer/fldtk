@@ -31,7 +31,7 @@
  * Not ported (genuinely unneeded for `test/fast_slow.fl`, deferred to
  * a later `.fl` file if one needs them): `.fd`/fdesign legacy format
  * and most Option keywords beyond `version`/`header_name`/
- * `code_name` -- **except** `use_FL_COMMAND`/`mergeback` (see `Reader.settings`) and
+ * `code_name` -- **except** `use_FL_COMMAND` (see `Reader.settings`) and
  * `i18n_type`/
  * `i18n_include`/`i18n_conditional`/`i18n_gnu_function`/
  * `i18n_gnu_static_function`/`i18n_pos_file`/`i18n_pos_set`, which
@@ -117,7 +117,7 @@ class Reader
     bool dubHeader;
 
     /// Code-generation flags from the leading Options block
-    /// (`use_FL_COMMAND`, `mergeback`), see `fluid.project_settings`. Default-
+    /// (`use_FL_COMMAND`), see `fluid.project_settings`. Default-
     /// initialized for any `.fl` file that sets none of them.
     ProjectSettings settings;
 
@@ -340,6 +340,22 @@ class Reader
         return readSimpleWord();
     }
 
+    /// A code property's value (`callback`, `setup`, `finalize`): as
+    /// `readValue()`, except that a value written as a block, a newline
+    /// right after its `{` and a line of only spaces before its `}`
+    /// (`ProjectWriter.writeCodeProp()`), loses that newline and that
+    /// last line.
+    string readCodeValue()
+    {
+        import std.string : lastIndexOf, strip;
+
+        string v = readValue();
+        if (v.length == 0 || v[0] != '\n') return v;
+        auto last = v.lastIndexOf('\n');
+        if (v[last + 1 .. $].strip(" \t").length) return v;
+        return last == 0 ? "" : v[1 .. last];
+    }
+
     // -- tree building --
 
     private static immutable string[] optionKeywords = [
@@ -458,8 +474,8 @@ class Reader
                 settings.useFlCommand = true;
                 break;
             case "mergeback":
-                try settings.writeMergebackData = to!int(readValue()) != 0;
-                catch (ConvException) settings.writeMergebackData = false;
+                // A setting of an earlier Fluid; its value is ignored.
+                readValue();
                 break;
             case "do_not_include_H_from_C":
             case "utf8_in_src":

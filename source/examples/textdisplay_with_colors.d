@@ -14,9 +14,8 @@ void main()
     ];
     auto win = new Window(640, 480, "Simple Text Display With Colors");
     auto disp = new TextDisplay(20, 20, 640 - 40, 480 - 40);
-    auto tbuff = new TextBuffer(); // text buffer
+    auto tbuff = disp.buffer(); // text buffer
     auto sbuff = new TextBuffer(); // style buffer
-    disp.buffer(tbuff);
     disp.highlightData(sbuff, stable, 'A', null);
     // Text
     tbuff.text("Red Line 1\nYel Line 2\nGrn Line 3\nBlu Line 4\n"

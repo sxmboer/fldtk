@@ -22,7 +22,7 @@
  *
  * **Not ported**: FLTK's `Fluid.proj.tree.allow_layout` gate around
  * `layout_widget()`'s own `Fl_Flex`/`Fl_Grid` relayout call. That gate
- * (the "Synchronized Resize" toggle) lives in
+ * (the "Resizing Applies Resizable Attribute" toggle) lives in
  * `fluid.canvas.ProjectCanvas.allowLayout`, which governs interactive
  * dragging only. These three functions call `Flex.layout()`/
  * `Grid.layout()` unconditionally, which matches FLTK's own *effective*

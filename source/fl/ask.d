@@ -98,9 +98,8 @@ string fl_cancel = "Cancel";
 string fl_close = "Close";
 
 /**
- * Emits a system beep. Forwards to fl.core's beep() (an `XBell()` call
- * on Linux), matching FLTK's `Fl::screen_driver()->beep()`
- * dispatch.
+ * Emits a system beep: `fl.core.beep()`, which runs the `Bell` setting's
+ * command when there is one.
  */
 void fl_beep(Beep type = Beep.default_)
 {

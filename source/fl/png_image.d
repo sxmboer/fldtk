@@ -63,6 +63,11 @@
  *    an alpha channel too, from their single colour key, compared at
  *    the image's full bit depth as the PNG specification says -- what
  *    FLTK gets from libpng's `png_set_tRNS_to_alpha()`.
+ *  - `unfilter()` reconstructs each scanline into one of two reused line
+ *    buffers instead of a new array per line, with the first `bpp` bytes
+ *    of a line (no left neighbour) and a pass's first line (no line
+ *    above) handled outside the per-byte loops; 8-bit images without a
+ *    colour key are copied or palette-mapped a row at a time.
  *  - Adam7-interlaced images are deinterlaced pass by pass
  *    (`decodePngPixels()`); arsd.png's eager path has no deinterlacer.
  *  - PNG write always emits filter-type 0 (None) per scanline, exactly
@@ -265,64 +270,68 @@ private PngColor[] fetchPalette(PNG* p)
     return colors;
 }
 
-private ubyte paethPredictor(ubyte a, ubyte b, ubyte c)
-{
-    import std.math : abs;
-    int p = cast(int) a + b - c;
-    auto pa = abs(p - a);
-    auto pb = abs(p - b);
-    auto pc = abs(p - c);
-    if (pa <= pb && pa <= pc) return a;
-    if (pb <= pc) return b;
-    return c;
-}
-
 /// Png files apply a per-scanline filter to aid compression; this
-/// undoes that as the data is loaded. Ported verbatim from arsd.png's
-/// own `unfilter()`.
-private immutable(ubyte)[] unfilter(ubyte filterType, const(ubyte)[] data, const(ubyte)[] previousLine, int bpp)
+/// undoes that as the data is loaded, writing the reconstructed line to
+/// `line` (as long as `data`). `previousLine` is the reconstructed line
+/// above, empty for the first line of an image or Adam7 pass, where the
+/// filters take the bytes above as 0.
+private void unfilter(ubyte filterType, const(ubyte)[] data, const(ubyte)[] previousLine,
+    int bpp, ubyte[] line)
 {
-    import std.exception : assumeUnique;
+    size_t n = data.length;
+    size_t lead = bpp < n ? bpp : n;
+    if (previousLine.length == 0)
+    {
+        // No line above: Up adds nothing, Average halves the left byte,
+        // Paeth always predicts the left byte, i.e. Sub.
+        switch (filterType)
+        {
+            case 0, 2:
+                line[] = data[];
+                return;
+            case 1, 4:
+                line[0 .. lead] = data[0 .. lead];
+                foreach (i; lead .. n) line[i] = cast(ubyte)(data[i] + line[i - bpp]);
+                return;
+            default:
+                line[0 .. lead] = data[0 .. lead];
+                foreach (i; lead .. n) line[i] = cast(ubyte)(data[i] + (line[i - bpp] >> 1));
+                return;
+        }
+    }
 
-    final switch (filterType)
+    switch (filterType)
     {
         case 0:
-            return data.idup;
+            line[] = data[];
+            return;
         case 1:
-        {
-            auto arr = data.dup;
-            foreach (i; cast(size_t) bpp .. arr.length) arr[i] += arr[i - bpp];
-            return assumeUnique(arr);
-        }
+            line[0 .. lead] = data[0 .. lead];
+            foreach (i; lead .. n) line[i] = cast(ubyte)(data[i] + line[i - bpp]);
+            return;
         case 2:
-        {
-            auto arr = data.dup;
-            if (previousLine.length) foreach (i; 0 .. arr.length) arr[i] += previousLine[i];
-            return assumeUnique(arr);
-        }
+            line[] = data[] + previousLine[0 .. n];
+            return;
         case 3:
-        {
-            auto arr = data.dup;
-            foreach (i; 0 .. arr.length)
+            foreach (i; 0 .. lead) line[i] = cast(ubyte)(data[i] + (previousLine[i] >> 1));
+            foreach (i; lead .. n)
+                line[i] = cast(ubyte)(data[i] + ((line[i - bpp] + previousLine[i]) >> 1));
+            return;
+        default:
+            foreach (i; 0 .. lead) line[i] = cast(ubyte)(data[i] + previousLine[i]);
+            // Paeth: predict from the left, upper or upper-left byte,
+            // whichever is closest to left + upper - upper-left.
+            foreach (i; lead .. n)
             {
-                int left = i < bpp ? 0 : arr[i - bpp];
-                int above = previousLine.length ? previousLine[i] : 0;
-                arr[i] += cast(ubyte)((left + above) / 2);
+                int left = line[i - bpp], up = previousLine[i], upLeft = previousLine[i - bpp];
+                int pa = up - upLeft, pb = left - upLeft, pc = pa + pb;
+                if (pa < 0) pa = -pa;
+                if (pb < 0) pb = -pb;
+                if (pc < 0) pc = -pc;
+                int pred = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
+                line[i] = cast(ubyte)(data[i] + pred);
             }
-            return assumeUnique(arr);
-        }
-        case 4:
-        {
-            auto arr = data.dup;
-            foreach (i; 0 .. arr.length)
-            {
-                ubyte left = i < bpp ? 0 : arr[i - bpp];
-                ubyte above = i < previousLine.length ? previousLine[i] : 0;
-                ubyte upperLeft = i < bpp ? 0 : (i < previousLine.length ? previousLine[i - bpp] : 0);
-                arr[i] += paethPredictor(left, above, upperLeft);
-            }
-            return assumeUnique(arr);
-        }
+            return;
     }
 }
 
@@ -430,6 +439,38 @@ private void expandScanline(ubyte type, ubyte depth, const(ubyte)[] data, int wi
             idata[idataIdx++] = full == key[0] ? 0 : 255;
     }
 
+    // 8-bit images without a colour key: a plain copy, or a palette lookup.
+    if (depth == 8 && !key.length)
+    {
+        size_t n = cast(size_t) width * outChannels;
+        if (type != PngType.indexed)
+        {
+            idata[idataIdx .. idataIdx + n] = data[0 .. n];
+            idataIdx += n;
+            return;
+        }
+        auto o = idata[idataIdx .. idataIdx + n];
+        if (outChannels == 4)
+            foreach (i, p; data[0 .. width])
+            {
+                auto c = palette[p];
+                o[4 * i] = c.r;
+                o[4 * i + 1] = c.g;
+                o[4 * i + 2] = c.b;
+                o[4 * i + 3] = c.a;
+            }
+        else
+            foreach (i, p; data[0 .. width])
+            {
+                auto c = palette[p];
+                o[3 * i] = c.r;
+                o[3 * i + 1] = c.g;
+                o[3 * i + 2] = c.b;
+            }
+        idataIdx += n;
+        return;
+    }
+
     int pixel = 0;
     while (pixel < width)
     {
@@ -516,7 +557,9 @@ private ubyte[] decodePngPixels(PNG* p, out int width, out int height, out int c
         if (cols == 0 || rows == 0) return;
         int lineBytes = bytesPerScanline(h, cols);
         auto rowBuf = new ubyte[cast(size_t) cols * channels];
-        immutable(ubyte)[] previousLine;
+        auto line = new ubyte[lineBytes];
+        auto above = new ubyte[lineBytes];
+        ubyte[] previousLine;
         foreach (row; 0 .. rows)
         {
             if (pos + 1 + lineBytes > raw.length) throw new Exception("truncated PNG image data");
@@ -525,8 +568,11 @@ private ubyte[] decodePngPixels(PNG* p, out int width, out int height, out int c
             auto lineData = raw[pos + 1 .. pos + 1 + lineBytes];
             pos += 1 + lineBytes;
 
-            auto unfiltered = unfilter(filterType, lineData, previousLine, bpp);
-            previousLine = unfiltered;
+            unfilter(filterType, lineData, previousLine, bpp, line);
+            auto unfiltered = line;
+            previousLine = line;
+            line = above;
+            above = previousLine;
 
             size_t idx;
             expandScanline(h.type, h.depth, unfiltered, cast(int) cols, channels, palette, key, rowBuf, idx);

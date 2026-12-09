@@ -186,6 +186,7 @@ void loadPixmaps()
     pixmaps_["FileBrowser"] = pixmaps_["Fl_File_Browser"];
     pixmaps_["HtmlView"] = pixmaps_["Fl_Help_View"];
     pixmaps_["MarkdownView"] = load!"flMarkdownView";
+    pixmaps_["MarkdownEditor"] = load!"flMarkdownEditor";
 
     addSymbol("fd_zoom", &fdZoom, true);
     addSymbol("fd_beaker", &fdBeaker, true);

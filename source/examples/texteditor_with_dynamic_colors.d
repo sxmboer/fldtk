@@ -67,9 +67,8 @@ public:
             StyleTableEntry(darkGreen, courier, 14), // B - Green
             StyleTableEntry(red, courier, 14), // C - Red
         ];
-        tbuff = new TextBuffer(); // text buffer
+        tbuff = buffer(); // text buffer
         sbuff = new TextBuffer(); // style buffer
-        buffer(tbuff);
         highlightData(sbuff, stable, 'A', null);
         tbuff.addModifyCallback((pos, nInserted, nDeleted, nRestyled, deletedText) {
             modifyCallback(pos, nInserted, nDeleted, nRestyled, deletedText);

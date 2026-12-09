@@ -1,0 +1,123 @@
+# data file for fldtk fluid (Fast Light User Interface Designer)
+version 1.0000
+dub_header 1
+
+snap
+  {
+    ver 1
+    current_suite {Grid}
+    current_preset 0
+  }
+code {struct Client
+\{
+    string name;
+    string address;
+    string zip;
+    string state;
+    string city;
+\}}
+  {
+  }
+Function newClient()
+  {
+    return_type Client
+  }
+  {
+    Window clientForm
+      {
+        label {New Client}
+        xywh {400 200 400 160}
+        type Double
+        modal
+        size_range {400 160 0 160}
+      }
+      {
+        Flex form
+          {
+            xywh {0 0 400 160}
+            resizable
+            margin {96 12 16 16}
+            gap 12
+            fixed_size_tuples {4 0 24 1 24 2 24 3 24}
+          }
+          {
+            Input clientName
+              {
+                label {Name}
+                callback {if (o.value.length > 0)
+    enter.activate();
+else
+    enter.deactivate();}
+                xywh {96 12 288 24}
+                when 5
+              }
+            Input address
+              {
+                label {Address}
+                xywh {96 48 288 24}
+              }
+            Flex {}
+              {
+                xywh {96 84 288 24}
+                type HORIZONTAL
+                gap 12
+                fixed_size_tuples {2 0 96 1 36}
+              }
+              {
+                Input zip
+                  {
+                    label {ZIP, ST, City}
+                    xywh {96 84 96 24}
+                  }
+                Input state
+                  {
+                    xywh {204 84 36 24}
+                  }
+                Input city
+                  {
+                    xywh {252 84 132 24}
+                  }
+              }
+            Flex {}
+              {
+                xywh {96 120 288 24}
+                type HORIZONTAL
+                fixed_size_tuples {2 0 132 2 132}
+              }
+              {
+                Button {}
+                  {
+                    label {Cancel}
+                    xywh {96 120 132 24}
+                  }
+                Box {}
+                  {
+                    xywh {228 120 24 24}
+                  }
+                ReturnButton enter
+                  {
+                    label {Enter}
+                    xywh {252 120 132 24}
+                    deactivate
+                  }
+              }
+          }
+      }
+    code {if (clientForm.showAndWait() !is enter)   // Cancel, Escape or the close button
+    return Client.init;
+return Client(clientName.value, address.value, zip.value, state.value, city.value);}
+      {
+      }
+  }
+Function {}
+  {
+  }
+  {
+    code {auto client = newClient();
+if (client == Client.init)
+    writeln("Cancelled");
+else
+    writeln(client);}
+      {
+      }
+  }

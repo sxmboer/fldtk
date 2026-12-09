@@ -15,21 +15,15 @@
 module fluid.node;
 
 import fluid.project_reader : Reader;
-import fluid.mergeback : Tag;
 import std.conv : to;
 
-/// A half-open `[start, end)` character-offset range into one generated
-/// text buffer, recorded live while `fluid.code_writer.Writer`/
-/// `fluid.project_writer.ProjectWriter` walk the tree. Backs the Code
-/// View panel's click-a-node -> pan-and-highlight-the-generated-code
-/// feature (`codeview_panel.fl`'s `codeviewUpdatePosition()`/
-/// `findInText()`). Ported from FLTK's `TextSpan`
-/// (`fluid/nodes/Node.h`), but a single `int` pair rather than
-/// FLTK's own header/source (`h`/`c`) pair -- this dialect has no
-/// header/source split (a single generated `.d` file per project), so
-/// there is only ever one "code" buffer to track a position into.
-/// `start`/`end` default to `-1`, matching FLTK's own "not tracked"
-/// sentinel.
+/// A half-open `[start, end)` byte range into a generated text: a
+/// node's place in the `.fl` project text (`Node.projSpan1`/`projSpan2`,
+/// recorded while `fluid.project_writer.ProjectWriter` walks the tree),
+/// or a node's code worked out from the pieces of the generated D code
+/// (`fluid.code_piece.positionsOf()`). Ported from FLTK's `TextSpan`
+/// (`fluid/nodes/Node.h`), a single `int` pair: there is no header/source
+/// split. `start`/`end` default to `-1`, FLTK's "not tracked" sentinel.
 struct TextSpan
 {
     int start = -1;
@@ -87,15 +81,11 @@ class Node
     /// (`Node::set_uid()`) -- this port has no single "the current
     /// project's tree" this base class could scan (plenty of tests
     /// construct a bare `Node`/`WindowNode`/etc. with no project
-    /// context at all). The counter is a `ushort` and can wrap or meet
-    /// ids read from a `.fl` file, so `ensureUniqueUids()` repairs a
-    /// forest before it is written when MergeBack, which looks nodes up
-    /// by `uid`, is on.
+    /// context at all).
     ///
     /// `fluid.project_writer.ProjectWriter.generate()` writes `uid` when
-    /// its `includeUid` parameter is set (`gui_main.d`'s undo/redo
-    /// snapshots, matching windows across a reparse by identity) or
-    /// when the project's `ProjectSettings.writeMergebackData` is on.
+    /// its `includeUid` parameter is set: `gui_main.d`'s undo/redo
+    /// snapshots, matching windows across a reparse by identity.
     ushort uid;
 
     /// Assigns `uid` -- a plain field initializer can't do this (D
@@ -113,40 +103,13 @@ class Node
         uid = nextUid();
     }
 
-    /// This node's own generated D source position -- see `TextSpan`'s
-    /// own doc comment. `setupSpan` is FLTK's `setup_node` (this
-    /// node's own code, written before any children); `finalizeSpan` is
-    /// `finalize_node` (written after children -- `.end()`,
-    /// `resizable()`, and similar postscript). `fluid.code_writer.Writer`
-    /// sets them for every node it writes. For a node without children
-    /// the whole code is the setup span and the finalize span is empty;
-    /// for a Function, Class or block, the setup span is its comment,
-    /// header and opening brace, the finalize span its closing code. A
-    /// node not written (yet) keeps `TextSpan.init`, which the Code View
-    /// panel treats as untracked: no highlight, no pan.
-    TextSpan setupSpan;
-    TextSpan finalizeSpan;
-
-    /// The generated source position of each piece of this node's code
-    /// that the user writes in the properties panel: a Code node's text,
-    /// a widget's callback, setup and finalize code, a menu item's
-    /// callback, keyed by its MergeBack kind (`fluid.mergeback.Tag`). The
-    /// span holds the text as the generated code has it, without the
-    /// MergeBack tag lines around it: indented to its place, and in setup
-    /// and finalize code with the widget's own name where the panel's
-    /// text has `o`. Set by `fluid.code_writer.Writer`;
-    /// a piece the node doesn't have, or that wasn't written, has no
-    /// entry.
-    TextSpan[Tag] blockSpans;
-
     /// This node's own entry in the generated `.fl` project text
     /// (`fluid.project_writer.ProjectWriter`) -- FLTK's `proj1`/
     /// `proj2`. `projSpan1` is the node's own property block (`Type
     /// name {...}`); `projSpan2` is the same span for a leaf node, or
     /// just the closing-brace line of its children block for a
     /// container. Set for every node kind (`ProjectWriter.writeNode()`
-    /// walks the whole tree uniformly, unlike `Writer`'s split-by-kind
-    /// dispatch above).
+    /// walks the whole tree uniformly).
     TextSpan projSpan1, projSpan2;
 
     void addChild(Node child)
@@ -273,7 +236,7 @@ class Node
             hasLabel = true;
             return true;
         case "callback":
-            callback = callbackFromName(r.readValue());
+            callback = callbackFromName(r.readCodeValue());
             return true;
         case "user_data":
             userData = r.readValue();
@@ -329,41 +292,6 @@ private ushort nextUid_ = 0;
 private ushort nextUid()
 {
     return ++nextUid_;
-}
-
-/// Makes every node's `uid` nonzero and unique within `roots`' forest,
-/// reassigning only the offenders (a later duplicate keeps losing, the
-/// first node in tree order keeps its id). Ported from what FLTK's
-/// `Node::ensure_unique_uid()` guarantees per node; done as one pass
-/// here because `nextUid()`'s process-wide `ushort` counter can wrap in
-/// a long session and can collide with ids read from a `.fl` file.
-/// MergeBack looks nodes up by `uid`, so both `fluid.project_writer`
-/// and `fluid.code_writer` call this before writing when MergeBack is
-/// on.
-void ensureUniqueUids(Node[] roots)
-{
-    bool[ushort] taken;
-    Node[] pending;
-    void walk(Node[] nodes)
-    {
-        foreach (n; nodes)
-        {
-            if (n.uid != 0 && n.uid !in taken)
-                taken[n.uid] = true;
-            else
-                pending ~= n;
-            walk(n.children);
-        }
-    }
-    walk(roots);
-    foreach (n; pending)
-    {
-        ushort candidate;
-        do candidate = nextUid();
-        while (candidate == 0 || candidate in taken);
-        n.uid = candidate;
-        taken[candidate] = true;
-    }
 }
 
 unittest
@@ -458,27 +386,6 @@ unittest
     stray.addChild(strayChild);
     a.moveBefore(strayChild);
     assert(root.children == [a, b, c]);
-}
-
-unittest
-{
-    // ensureUniqueUids(): duplicates and zeros are reassigned, the first
-    // holder of an id keeps it.
-    auto root = new Node();
-    auto a = new Node();
-    auto b = new Node();
-    auto c = new Node();
-    root.addChild(a);
-    root.addChild(b);
-    a.addChild(c);
-    a.uid = 7;
-    b.uid = 7;
-    c.uid = 0;
-    ensureUniqueUids([root]);
-    assert(a.uid == 7);
-    assert(b.uid != 7 && b.uid != 0);
-    assert(c.uid != 0 && c.uid != 7 && c.uid != b.uid);
-    assert(root.uid != 0 && root.uid != a.uid && root.uid != b.uid && root.uid != c.uid);
 }
 
 /// A callback field holds code. A `.fl` file may still hold just a

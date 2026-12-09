@@ -114,10 +114,9 @@ class UtScrollbarSizeTest : FlGroup
     private TextDisplay maketextdisplay(int X, int Y, int W, int H, string L = null)
     {
         TextDisplay dpy = new TextDisplay(X, Y, W, H, L);
-        TextBuffer buf = new TextBuffer();
+        TextBuffer buf = dpy.buffer();
         dpy.labelsize(10);
         dpy.textsize(10);
-        dpy.buffer(buf);
         foreach (p; phonetics)
         {
             buf.printf("%s\n", p);

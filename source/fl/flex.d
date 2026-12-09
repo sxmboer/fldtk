@@ -106,10 +106,15 @@ class Flex : FlGroup
     }
 
     /// Set or reset the request to recalculate layout before the next
-    /// draw(). Normally internal -- attribute/gap/margin setters and
+    /// draw(); setting it also asks for a redraw, so the new layout
+    /// shows. Normally internal -- attribute/gap/margin setters and
     /// resize() already call this; use it directly only if you change
     /// child sizes/visibility without going through those.
-    void needLayout(bool set) { needLayout_ = set; }
+    void needLayout(bool set)
+    {
+        needLayout_ = set;
+        if (set) redraw(); // so a change made while the program runs shows at once
+    }
     /// Whether layout() needs to run before the next draw().
     bool needLayout() const { return needLayout_; }
 

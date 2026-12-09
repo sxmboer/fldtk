@@ -55,7 +55,7 @@
  * are different: they take a *keyword string*, which has no numeric
  * fallback that could be correct -- an unrecognized keyword means the
  * `.fl` source names something this table doesn't know, so these three
- * throw instead (matching `emitSnippetLines()`'s own "hard, loud
+ * throw instead (matching `emitSnippetBlock()`'s own "hard, loud
  * failure" precedent) rather than silently emitting a plausible-looking
  * but wrong default plus an inline TODO comment nobody reads until the
  * generated code already looks wrong on screen.
@@ -83,6 +83,7 @@ import fl.svg_image : SvgImage;
 import fl.pnm_image : PNMImage;
 
 import fluid.node;
+import fluid.code_piece : Piece, inlinePart, joinPieces, positionsOf;
 import fluid.widget_node;
 import fluid.window_node;
 import fluid.group_node;
@@ -97,7 +98,7 @@ import fluid.code_highlight : renameIdentifier;
 import fluid.comment_node : CommentNode;
 import fluid.i18n : I18nSettings, I18nType;
 import fluid.project_settings : ProjectSettings;
-import fluid.mergeback : Crc32, Tag, formatTag;
+import fluid.code_block : BlockKind;
 import fluid.subtypes : isDoubleWindow, subtypeFor, subtypePicksClass;
 import fl.enumerations : stateAlt, stateCommand, stateControl, stateCtrl, stateMeta, stateShift;
 
@@ -323,10 +324,6 @@ class Writer
     /// at every widget/menu-item shortcut emission site.
     private ProjectSettings settings_;
 
-    /// Offset in `buf` just past the most recent MergeBack tag line (0
-    /// before the first): `tag()` checksums `buf.data[tagStart_ .. $]`.
-    private size_t tagStart_;
-
     /// Running per-`generate()`-call counter, incremented once per
     /// `i18nWrap()` call -- backs the message-catalog index a POSIX
     /// `catgets()` call needs. Deliberately *not* FLTK's own
@@ -350,6 +347,7 @@ class Writer
     /// name to guarantee uniqueness regardless of nesting.
     private int imageVarCounter_;
 
+    /// The code for `roots`, as one string: `generatePieces()` joined.
     /// `projectDir` is the `.fl` file's own directory, which widget
     /// image files are read relative to. `i18n` is the project's
     /// `fluid.i18n.I18nSettings` (see that field's own doc comment), and
@@ -357,23 +355,166 @@ class Writer
     string generate(Node[] roots, string projectDir = ".", I18nSettings i18n = I18nSettings.init,
         bool dubHeader = false, ProjectSettings settings = ProjectSettings.init)
     {
+        return joinPieces(generatePieces(roots, projectDir, i18n, dubHeader, settings));
+    }
+
+    /// The code for `roots` as a list of pieces (`fluid.code_piece`),
+    /// each with the node that wrote it.
+    Piece[] generatePieces(Node[] roots, string projectDir = ".", I18nSettings i18n = I18nSettings.init,
+        bool dubHeader = false, ProjectSettings settings = ProjectSettings.init)
+    {
+        writeAll(roots, projectDir, i18n, dubHeader, settings);
+        auto pieces = writtenPieces();
+        if (dubHeader)
+            dropStringImportPaths(pieces);
+        return pieces;
+    }
+
+    /// Takes the dub header's `stringImportPaths` line out of its piece
+    /// when the code has no `import(`: dub scans that folder and
+    /// everything below it.
+    private static void dropStringImportPaths(Piece[] pieces)
+    {
+        import std.algorithm : any, canFind;
+
+        if (pieces.length == 0 || pieces[0].node !is null) return;
+        string head = pieces[0].text;
+        auto end = head.indexOf("\n+/\n");
+        auto line = head.indexOf("\nstringImportPaths ");
+        if (end < 0 || line < 0 || line > end) return;
+        if (head[end .. $].canFind("import(") || pieces[1 .. $].any!(p => p.text.canFind("import(")))
+            return;
+        pieces[0].text = head[0 .. line] ~ head[head.indexOf('\n', line + 1) .. $];
+    }
+
+    // ---- The pieces, as the code is written ----
+    //
+    // Every text the writer writes goes through `put()`, which adds it to
+    // the piece being written or starts a new one: the code of `owner_`
+    // (its opening code, or its closing code with `ownerClosing_`), of no
+    // node when `owner_` is null, or, between `beginPart()` and
+    // `endPart()`, a part the programmer edits.
+
+    /// Where a piece starts in the code, and what it is.
+    private struct Mark
+    {
+        Piece kind;
+        int start;
+    }
+    private Mark[] marks_;
+    private Node owner_;
+    private bool ownerClosing_;
+    private Node partNode_;
+    private BlockKind partKind_;
+    private int partIndent_;
+    private bool newPiece_;
+
+    /// The parts of the next `line()`'s text the programmer edits: a
+    /// name, a header, a signature... `at` and `length` in the text.
+    private struct LinePart
+    {
+        int at, length;
+        Node node;
+        BlockKind kind;
+    }
+    private LinePart[] lineParts_;
+
+    /// Writes `s` into the code, in the piece being written.
+    private void put(string s)
+    {
+        if (s.length == 0) return;
+        Piece kind;
+        if (partNode_ !is null)
+        {
+            kind.node = partNode_;
+            kind.editable = true;
+            kind.block = partKind_;
+            kind.indent = partIndent_;
+            kind.elsewhere = owner_ !is partNode_;
+            kind.closing = !kind.elsewhere && ownerClosing_;
+        }
+        else if (owner_ !is null)
+        {
+            kind.node = owner_;
+            kind.closing = ownerClosing_;
+        }
+        if (newPiece_ || marks_.length == 0 || !samePiece(marks_[$ - 1].kind, kind))
+            marks_ ~= Mark(kind, pos());
+        newPiece_ = false;
+        buf.put(s);
+    }
+
+    private static bool samePiece(const ref Piece a, const ref Piece b)
+    {
+        return a.node is b.node && a.closing == b.closing && a.editable == b.editable
+            && a.elsewhere == b.elsewhere && a.block == b.block && a.indent == b.indent;
+    }
+
+    /// What follows is node `n`'s opening code, or its closing code.
+    private void own(Node n, bool closing = false)
+    {
+        owner_ = n;
+        ownerClosing_ = closing;
+    }
+
+    /// What follows is no node's code.
+    private void ownNone()
+    {
+        owner_ = null;
+    }
+
+    /// What follows is node `n`'s part `kind`, its lines indented by
+    /// `indent` spaces, until `endPart()`.
+    private void beginPart(Node n, BlockKind kind, int indent = 0)
+    {
+        partNode_ = n;
+        partKind_ = kind;
+        partIndent_ = indent;
+        newPiece_ = true;
+    }
+
+    private void endPart()
+    {
+        partNode_ = null;
+    }
+
+    /// The pieces written since `writeAll()` began.
+    private Piece[] writtenPieces()
+    {
+        string text = buf.data;
+        auto pieces = new Piece[marks_.length];
+        foreach (i, m; marks_)
+        {
+            pieces[i] = m.kind;
+            int end = i + 1 < marks_.length ? marks_[i + 1].start : cast(int) text.length;
+            pieces[i].text = text[m.start .. end];
+            pieces[i].keepsNewline = pieces[i].editable && !inlinePart(pieces[i].block)
+                && pieces[i].text.length && pieces[i].text[$ - 1] == '\n';
+        }
+        return pieces;
+    }
+
+    /// Writes the code for `roots`, and its pieces (`writtenPieces()`).
+    private string writeAll(Node[] roots, string projectDir, I18nSettings i18n, bool dubHeader,
+        ProjectSettings settings)
+    {
         buf = appender!string();
+        marks_ = null;
+        owner_ = partNode_ = null;
+        lineParts_ = null;
         nameMap = null;
         projectDir_ = projectDir;
         i18n_ = i18n;
         dubHeader_ = dubHeader;
         settings_ = settings;
-        tagStart_ = 0;
-        if (settings.writeMergebackData)
-            ensureUniqueUids(roots);
         msgnum_ = 0;
+        imageVarCounter_ = 0;
         anonNames = null;
         groupDepth_ = 0;
         inMainFunction_ = false;
         indent_ = 0;
 
         collectNames(roots);
-        clearSpans(roots);
 
         // The top-level nodes are written in tree order. Comment nodes
         // before every other node are the file's header and go above the
@@ -388,19 +529,23 @@ class Writer
         // library in the fldtk folder and finds it there when it runs.
         // `stringImportPaths` names the design's folder, so a Code
         // node's `import("file")` finds files next to the `.fl` file.
+        // dub scans that folder and everything below it, so the line is
+        // left out when the code has no `import(` (see the end of this
+        // function): a design in the home folder would have dub walk all
+        // of it.
         if (dubHeader_)
         {
             import fluid.dub_project : dubPath;
 
             string dir = outputDir.length ? outputDir : projectDir_;
-            buf.put(format("/+ dub.sdl:\ndependency \"fldtk\" path=\"%s\"\nsubConfiguration \"fldtk\" \"program\"\n"
+            put(format("/+ dub.sdl:\ndependency \"fldtk\" path=\"%s\"\nsubConfiguration \"fldtk\" \"program\"\n"
                 ~ "stringImportPaths \"%s\"\n+/\n",
                 fldtkPathFrom(dir), dubPath(dir, projectDir_)));
         }
 
         foreach (cn; roots[0 .. headerEnd])
             writeRootComment(cast(CommentNode) cn);
-        buf.put("import fl;\n");
+        put("import fl;\n");
         foreach (m; collectClassOverrideImports(roots, localClassNames(roots), moduleCodeTexts(roots)))
             // Selective, not whole-module: a plain "import CubeView;"
             // is genuinely ambiguous when the module and the class it
@@ -409,7 +554,7 @@ class Writer
             // used as a type") -- D resolves the bare identifier to the
             // *module* itself, not the class, unless the class symbol
             // is explicitly pulled into scope this way.
-            buf.put("import " ~ m ~ " : " ~ m ~ ";\n");
+            put("import " ~ m ~ " : " ~ m ~ ";\n");
         // A single `import std;` covers every Phobos symbol generated
         // code actually calls (`format`/`writef`/`writefln`/`writeln`/
         // `toStringz`/`to`) -- Phobos's own `std/package.d` `public
@@ -443,7 +588,7 @@ class Writer
         // never names the colliding symbol in the first place.
         // `className()` already emits `FlGroup`/`FlClock`, not `Group`/
         // `Clock`, for a plain `.fl`-dialect "Group"/"Clock" node.
-        buf.put("import std;\n\n");
+        put("import std;\n\n");
         writeI18nPrologue();
         // The module-level widget variables go before the first Function
         // or Class, so Code nodes above it (imports, types) come first.
@@ -455,33 +600,146 @@ class Writer
             declsWritten = true;
             writeDecls(roots);
             if (nameMap.length)
-                buf.put("\n");
+                put("\n");
         }
+        if (cache !is null) cache.begin(cacheGlobals());
         foreach (r; roots[headerEnd .. $])
         {
-            if (auto comn = cast(CommentNode) r)
-                writeRootComment(comn);
-            else if (cast(CodeNode) r || cast(ConditionalNode) r)
-                writeDeclChild(r);
-            else if (auto cn = cast(ClassNode) r)
-            {
+            if (cast(ClassNode) r || cast(FunctionNode) r)
                 writeWidgetDecls();
-                writeClassNode(cn);
-            }
-            else if (auto fn = cast(FunctionNode) r)
-            {
-                writeWidgetDecls();
-                if (fn.instanceName.length == 0)
-                    writeFunctionBody(fn);
-                else
-                    writePlainFunction(fn);
-            }
-            else
-                writeSkippedRoot(r);
+            writeRoot(r);
         }
         writeWidgetDecls();
+        if (cache !is null) cache.end();
 
         return buf.data;
+    }
+
+    /// Keeps the code of each top-level node from one `generate()` to the
+    /// next, so a node that didn't change isn't generated again (see
+    /// `CodeCache`). Null: everything is generated every time.
+    CodeCache cache;
+
+    /// Writes top-level node `r` and everything under it, from `cache`
+    /// when it holds the code for it.
+    private void writeRoot(Node r)
+    {
+        string key = cache !is null ? cache.keyFor(r, format("%d %d %d %d %d %s", msgnum_, imageVarCounter_,
+            indent_, classDepth_, groupDepth_, inMainFunction_), projectDir_) : null;
+        if (key !is null && writeCached(r, key))
+        {
+            cache.reused++;
+            return;
+        }
+
+        size_t mark = cache !is null ? cache.mark() : 0;
+        int start = pos();
+        if (auto comn = cast(CommentNode) r)
+            writeRootComment(comn);
+        else if (cast(CodeNode) r || cast(ConditionalNode) r)
+            writeDeclChild(r);
+        else if (auto cn = cast(ClassNode) r)
+            writeClassNode(cn);
+        else if (auto fn = cast(FunctionNode) r)
+        {
+            if (fn.instanceName.length == 0)
+                writeFunctionBody(fn);
+            else
+                writePlainFunction(fn);
+        }
+        else
+            writeSkippedRoot(r);
+
+        if (key !is null) keepSection(r, key, start, mark);
+    }
+
+    /// `n` and everything under it, in tree order.
+    private static Node[] subtree(Node n)
+    {
+        Node[] nodes;
+        void walk(Node m)
+        {
+            nodes ~= m;
+            foreach (c; m.children) walk(c);
+        }
+        walk(n);
+        return nodes;
+    }
+
+    /// Writes the code `cache` keeps under `key` for node `n` and
+    /// everything under it, as the writer wrote it there before; false
+    /// when the cache doesn't hold it.
+    private bool writeCached(Node n, string key)
+    {
+        auto section = cache.find(key);
+        if (section is null) return false;
+        int base = pos();
+        Node[] nodes = subtree(n);
+        foreach (m; section.marks)
+        {
+            Piece kind = cast(Piece) m.kind;
+            kind.node = m.node >= 0 ? nodes[m.node] : null;
+            if (m.start > 0 || kind.editable || marks_.length == 0 || !samePiece(marks_[$ - 1].kind, kind))
+                marks_ ~= Mark(kind, base + m.start);
+        }
+        buf.put(section.text);
+        owner_ = partNode_ = null;
+        size_t i = 0;
+        void names(Node m)
+        {
+            if (section.anonNames[i].length) anonNames[m] = section.anonNames[i];
+            i++;
+            foreach (c; m.children) names(c);
+        }
+        names(n);
+        msgnum_ = section.msgnumAfter;
+        imageVarCounter_ = section.imageVarAfter;
+        cache.keepWithInner(key, *section);
+        return true;
+    }
+
+    /// Keeps the code of `n` and everything under it, written from
+    /// `start` on, in `cache` under `key`; `mark` is the cache's `mark()`
+    /// before it was written.
+    private void keepSection(Node n, string key, int start, size_t mark)
+    {
+        CodeCache.Section section;
+        section.text = buf.data[start .. pos()].idup;
+        // The pieces from `start` on: the one it is in, then the ones
+        // after it.
+        // Each piece's node is kept as its place in the subtree, since
+        // another node with the same `.fl` text takes the section too.
+        int[Node] places;
+        foreach (i, m; subtree(n)) places[m] = cast(int) i;
+        void add(Piece kind, int at)
+        {
+            int index = kind.node is null ? -1 : places[kind.node];
+            kind.node = null;
+            section.marks ~= CodeCache.Mark(kind, at, index);
+        }
+        size_t first = marks_.length;
+        while (first > 0 && marks_[first - 1].start >= start) first--;
+        if (first > 0 && pos() > start && (first == marks_.length || marks_[first].start > start))
+            add(marks_[first - 1].kind, 0);
+        foreach (m; marks_[first .. $])
+            add(m.kind, m.start - start);
+        void names(Node m)
+        {
+            section.anonNames ~= anonNames.get(m, null);
+            foreach (c; m.children) names(c);
+        }
+        names(n);
+        section.msgnumAfter = msgnum_;
+        section.imageVarAfter = imageVarCounter_;
+        section.inner = cache.keysSince(mark);
+        cache.keep(key, section);
+    }
+
+    /// What every top-level node's code depends on besides the node
+    /// itself, for `CodeCache`.
+    private string cacheGlobals()
+    {
+        return format("%s\x01%s\x01%s", projectDir_, i18n_, settings_);
     }
 
     /// A top-level Comment node: its text, unless it is switched off for
@@ -491,8 +749,9 @@ class Writer
         if (!cn.inSource_)
             return;
         immutable start = pos();
-        writeCommentText(cn.instanceName);
-        spanLeaf(cn, start);
+        own(cn);
+        writeCommentText(cn.instanceName, cn);
+        ownNone();
         blank();
     }
 
@@ -515,59 +774,93 @@ class Writer
     private void line(string s)
     {
         foreach (i; 0 .. indent_)
-            buf.put("    ");
-        buf.put(s);
-        buf.put("\n");
+            put("    ");
+        if (ctorNode_ !is null)
+        {
+            // The line `ctorAssign()` began: where the widget's name and
+            // its constructor's arguments are. A label translated with
+            // i18n is not plain text there, so its arguments aren't marked.
+            Node n = ctorNode_;
+            string name = n.instanceName;
+            if (name.length && s.length > name.length && s[0 .. name.length] == name && s[name.length] == ' ')
+            {
+                lineParts_ ~= LinePart(0, cast(int) name.length, n, BlockKind.name);
+            }
+            if ((!n.hasLabel || i18n_.type == I18nType.none) && s.length >= ctorPrefix_ + 2
+                && s[$ - 2 .. $] == ");")
+            {
+                lineParts_ ~= LinePart(cast(int) ctorPrefix_, cast(int) (s.length - 2 - ctorPrefix_), n, BlockKind.args);
+            }
+            ctorNode_ = null;
+        }
+        // The parts the programmer edits, each a piece of its own.
+        int done = 0;
+        foreach (part; lineParts_)
+        {
+            put(s[done .. part.at]);
+            beginPart(part.node, part.kind);
+            put(s[part.at .. part.at + part.length]);
+            endPart();
+            done = part.at + part.length;
+        }
+        lineParts_ = null;
+        put(s[done .. $]);
+        put("\n");
+    }
+
+    /// A Conditional node's header line, then its opening brace on a line
+    /// of its own, with the header's place recorded for the Code Editor. A header of several lines isn't
+    /// marked: the Code Editor edits it as part of one line.
+    private void conditionalHeader(ConditionalNode cond)
+    {
+        import std.string : indexOf;
+
+        string h = cond.instanceName;
+        if (h.length && h.indexOf('\n') < 0)
+        {
+            immutable start = pos() + indent_ * 4;
+            lineParts_ ~= LinePart(0, cast(int) h.length, cond, BlockKind.header);
+        }
+        line(h);
+        line("{");
+    }
+
+    /// A named Function's header line: `attrs`, return type `ret` (none
+    /// for a constructor or destructor) and signature, with the places of
+    /// the return type and signature recorded for the Code Editor. A
+    /// signature of several lines isn't marked.
+    private void functionHeader(FunctionNode fn, string attrs, string ret)
+    {
+        import std.string : indexOf;
+
+        string sig = fn.instanceName;
+        int start = pos() + indent_ * 4 + cast(int) attrs.length;
+        int at = cast(int) attrs.length;
+        if (ret.length)
+        {
+            if (ret.indexOf('\n') < 0)
+            {
+                lineParts_ ~= LinePart(at, cast(int) ret.length, fn, BlockKind.returnType);
+            }
+            start += cast(int) ret.length + 1;
+            at += cast(int) ret.length + 1;
+        }
+        if (sig.indexOf('\n') < 0)
+        {
+            lineParts_ ~= LinePart(at, cast(int) sig.length, fn, BlockKind.signature);
+        }
+        line(attrs ~ (ret.length ? ret ~ " " : "") ~ sig);
     }
 
     private void blank()
     {
-        buf.put("\n");
+        put("\n");
     }
 
-    /// Current write position in the generated source, in characters --
-    /// backs the `setupSpan`/`finalizeSpan` bookkeeping in
-    /// `writeWindowNode()`/`writeGroupNode()`/`writeWidgetNode()`/
-    /// `writeMenuOwnerNode()` (see `fluid.node.TextSpan`'s own doc
-    /// comment). Matches FLTK's `Code_Writer::code_pos()`
-    /// (`(int)code_buffer.tellp()`) -- `Appender!string.data.length` is
-    /// the direct D equivalent of an `ostringstream`'s own write cursor.
+    /// Current write position in the generated source, in bytes: where
+    /// the next piece starts (`put()`). Matches FLTK's
+    /// `Code_Writer::code_pos()`.
     private int pos() { return cast(int) buf.data.length; }
-
-    /// Forgets the source positions of every node in `nodes` and below,
-    /// so a node this `generate()` doesn't write, or a piece of code it no
-    /// longer has, is untracked instead of keeping an old position.
-    private static void clearSpans(Node[] nodes)
-    {
-        foreach (n; nodes)
-        {
-            n.setupSpan = TextSpan.init;
-            n.finalizeSpan = TextSpan.init;
-            n.blockSpans = null;
-            clearSpans(n.children);
-        }
-    }
-
-    /// Records a node without children whose code runs from `start` to
-    /// here: all of it is setup code, and its finalize span is empty.
-    private void spanLeaf(Node n, int start)
-    {
-        n.setupSpan = TextSpan(start, pos());
-        n.finalizeSpan = TextSpan(pos(), pos());
-    }
-
-    /// Records the end of a container node's opening code (the node's
-    /// comment, its header and opening brace), which began at `start`.
-    private void spanOpen(Node n, int start)
-    {
-        n.setupSpan = TextSpan(start, pos());
-    }
-
-    /// Records a container node's closing code, from `start` to here.
-    private void spanClose(Node n, int start)
-    {
-        n.finalizeSpan = TextSpan(start, pos());
-    }
 
     /// Only widget-tree nodes get a "TypeName varname;" module-level
     /// decl. Verbatim naming: the .fl instance name IS the D identifier,
@@ -636,9 +929,10 @@ class Writer
         if (auto code = cast(CodeNode) c)
         {
             immutable start = pos();
+            own(code);
             writeNodeComment(code);
-            emitSnippetBlock(code.instanceName);
-            spanLeaf(code, start);
+            writeBlock(BlockKind.code, code, code.instanceName);
+            ownNone();
             blank();
         }
         else if (auto cond = cast(ConditionalNode) c)
@@ -648,8 +942,9 @@ class Writer
             if (comn.inSource_)
             {
                 immutable start = pos();
-                writeCommentText(comn.instanceName);
-                spanLeaf(comn, start);
+                own(comn);
+                writeCommentText(comn.instanceName, comn);
+                ownNone();
                 blank();
             }
         }
@@ -681,16 +976,18 @@ class Writer
     private void writeConditionalDecl(ConditionalNode cond)
     {
         immutable start = pos();
+        own(cond);
         writeNodeComment(cond);
-        line(cond.instanceName ~ " {");
-        spanOpen(cond, start);
+        conditionalHeader(cond);
+        ownNone();
         indent_++;
         foreach (c; cond.children)
             writeDeclChild(c);
         indent_--;
         immutable closeStart = pos();
+        own(cond, true);
         line("}");
-        spanClose(cond, closeStart);
+        ownNone();
         blank();
     }
 
@@ -701,15 +998,17 @@ class Writer
     private void writeConditionalBody(ConditionalNode cond)
     {
         immutable start = pos();
-        line(cond.instanceName ~ " {");
-        spanOpen(cond, start);
+        own(cond);
+        conditionalHeader(cond);
+        ownNone();
         indent_++;
         foreach (c; cond.children)
             writeBodyChild(c);
         indent_--;
         immutable closeStart = pos();
+        own(cond, true);
         line("}");
-        spanClose(cond, closeStart);
+        ownNone();
     }
 
     /// Writes one child of a function body, of a Conditional node in one,
@@ -723,14 +1022,14 @@ class Writer
             writeWidgetTree(c);
     }
 
-    /// A Code node's statements, after its comment, tagged for
-    /// merge-back.
+    /// A Code node's statements, after its comment.
     private void writeCodeNode(CodeNode code)
     {
         immutable start = pos();
+        own(code);
         writeNodeComment(code);
-        writeTaggedBlock(Tag.code, code, code.instanceName);
-        spanLeaf(code, start);
+        writeBlock(BlockKind.code, code, code.instanceName);
+        ownNone();
     }
 
     /// FLTK: `Code_Writer::write_i18n_prologue()`. Emits the
@@ -1110,10 +1409,11 @@ class Writer
     private void writeFunctionBody(FunctionNode fn)
     {
         immutable start = pos();
+        own(fn);
         writeNodeComment(fn);
         line("void main(string[] args)");
         line("{");
-        spanOpen(fn, start);
+        ownNone();
         indent_++;
         inMainFunction_ = true;
         // A Function's children are usually a widget tree (every
@@ -1126,11 +1426,12 @@ class Writer
             writeBodyChild(c);
         inMainFunction_ = false;
         immutable closeStart = pos();
+        own(fn, true);
         blank();
         line("fl.run();");
         indent_--;
         line("}");
-        spanClose(fn, closeStart);
+        ownNone();
     }
 
     /// Whether the widget tree currently being written is the
@@ -1169,6 +1470,7 @@ class Writer
     private void writePlainFunction(FunctionNode fn)
     {
         immutable start = pos();
+        own(fn);
         writeNodeComment(fn);
 
         // A named `Function` literally called "main" is *not* what makes
@@ -1201,7 +1503,7 @@ class Writer
         bool autoReturn = fn.returnType.length == 0 && firstWidgetChild !is null;
         string ret = fn.returnType.length ? fn.returnType
             : (firstWidgetChild !is null ? className(firstWidgetChild) : "void");
-        line(functionAttributes(fn, false) ~ format("%s %s", ret, fn.instanceName));
+        functionHeader(fn, functionAttributes(fn, false), ret);
         line("{");
         indent_++;
         // Usually a bare `code { ... }` body (valuators.fl's
@@ -1230,16 +1532,17 @@ class Writer
                 if (cast(WindowNode) c && c.instanceName.length == 0)
                     returnVarNodes_[c] = true;
         }
-        spanOpen(fn, start);
+        ownNone();
         foreach (c; fn.children)
             writeBodyChild(c);
         returnVarNodes_ = null;
         immutable closeStart = pos();
+        own(fn, true);
         if (autoReturn)
             line(format("return %s;", selfRef(firstWidgetChild)));
         indent_--;
         line("}");
-        spanClose(fn, closeStart);
+        ownNone();
         blank();
     }
 
@@ -1250,6 +1553,7 @@ class Writer
     private void writeClassNode(ClassNode cn)
     {
         immutable start = pos();
+        own(cn);
         writeNodeComment(cn);
         string attribute = nestedClassPrefix() ~ (cn.prefix.length ? cn.prefix ~ " " : "");
         // A base class of "Group" or "Clock" names fl's FlGroup/FlClock,
@@ -1260,9 +1564,20 @@ class Writer
         string header = cn.baseClass.length
             ? format("%sclass %s : %s", attribute, cn.instanceName, base)
             : format("%sclass %s", attribute, cn.instanceName);
+        // The name and base class, for the Code Editor; a base class
+        // written as an fl class (`FlGroup`) isn't marked.
+        int at = pos() + indent_ * 4 + cast(int) (attribute.length + "class ".length);
+        int lineAt = cast(int) (attribute.length + "class ".length);
+        lineParts_ ~= LinePart(lineAt, cast(int) cn.instanceName.length, cn, BlockKind.className);
+        if (cn.baseClass.length && base == cn.baseClass)
+        {
+            at += cast(int) (cn.instanceName.length + " : ".length);
+            lineAt += cast(int) (cn.instanceName.length + " : ".length);
+            lineParts_ ~= LinePart(lineAt, cast(int) base.length, cn, BlockKind.baseClass);
+        }
         line(header);
         line("{");
-        spanOpen(cn, start);
+        ownNone();
         indent_++;
         classDepth_++;
         if (writeClassFields(cn.children))
@@ -1272,8 +1587,9 @@ class Writer
         classDepth_--;
         indent_--;
         immutable closeStart = pos();
+        own(cn, true);
         line("}");
-        spanClose(cn, closeStart);
+        ownNone();
         blank();
     }
 
@@ -1342,26 +1658,51 @@ class Writer
     private void writeClassMethod(FunctionNode fn)
     {
         immutable start = pos();
+        own(fn);
         writeNodeComment(fn);
         bool isCtor = fn.instanceName.length >= 5 && fn.instanceName[0 .. 5] == "this(";
         bool isDtor = fn.instanceName.length >= 1 && fn.instanceName[0] == '~';
-        string sigLine = (isCtor || isDtor)
-            ? fn.instanceName
-            : format("%s %s", fn.returnType.length ? fn.returnType : "void", fn.instanceName);
-        line(functionAttributes(fn, true) ~ sigLine);
+        functionHeader(fn, functionAttributes(fn, true),
+            (isCtor || isDtor) ? null : (fn.returnType.length ? fn.returnType : "void"));
         line("{");
-        spanOpen(fn, start);
+        ownNone();
         indent_++;
         foreach (c; fn.children)
             writeBodyChild(c);
         indent_--;
         immutable closeStart = pos();
+        own(fn, true);
         line("}");
-        spanClose(fn, closeStart);
+        ownNone();
         blank();
     }
 
     private void writeWidgetTree(Node n)
+    {
+        // A node whose code is in the cache, entered in the same state,
+        // isn't written again.
+        string key;
+        if (cache !is null)
+        {
+            bool inWindow;
+            for (Node p = n.parent; p !is null && !inWindow; p = p.parent)
+                inWindow = cast(WindowNode) p !is null;
+            key = cache.keyFor(n, format("%d %d %d %d %d %s %s %s", msgnum_, imageVarCounter_, indent_,
+                classDepth_, groupDepth_, inMainFunction_, (n in returnVarNodes_) !is null, inWindow), projectDir_);
+        }
+        if (key !is null && writeCached(n, key))
+        {
+            cache.reusedInside++;
+            return;
+        }
+        size_t mark = cache !is null ? cache.mark() : 0;
+        int start = pos();
+        writeWidgetTreeNow(n);
+        if (key !is null) keepSection(n, key, start, mark);
+    }
+
+    /// Writes widget-tree node `n` and everything under it.
+    private void writeWidgetTreeNow(Node n)
     {
         // A `code {}` among a window's or group's children runs in its
         // place between the widgets around it, as in a function body.
@@ -1377,18 +1718,16 @@ class Writer
             if (comn.inSource_)
             {
                 immutable start = pos();
-                writeCommentText(comn.instanceName);
-                spanLeaf(comn, start);
+                own(comn);
+                writeCommentText(comn.instanceName, comn);
+                ownNone();
             }
             return;
         }
-        // The node's comment belongs to its own setup code, as in FLTK,
+        // The node's comment belongs to its own opening code, as in FLTK,
         // where `write_code1()` writes it inside the `setup_node` span:
-        // the Code View then highlights the comment with the widget.
-        immutable commentStart = pos();
-        scope (exit)
-            if (n.setupSpan.start > commentStart)
-                n.setupSpan.start = commentStart;
+        // the Code Editor then highlights the comment with the widget.
+        own(n);
         writeNodeComment(n);
         // A Conditional node among a function's statements or a
         // container's widgets.
@@ -1489,12 +1828,21 @@ class Writer
     /// redeclaring.
     private bool[Node] returnVarNodes_;
 
+    /// The widget whose construction line `line()` writes next, and the
+    /// length of that line up to its constructor's arguments: its name
+    /// and its arguments are pieces of their own there.
+    private Node ctorNode_;
+    private size_t ctorPrefix_;
+
     private string ctorAssign(Node n, string cls)
     {
         string v = selfRef(n);
-        return (n.instanceName.length || (n in returnVarNodes_))
+        string s = (n.instanceName.length || (n in returnVarNodes_))
             ? format("%s = new %s(", v, cls)
             : format("auto %s = new %s(", v, cls);
+        ctorNode_ = n;
+        ctorPrefix_ = s.length;
+        return s;
     }
 
     /// Whether any *direct* child of `n` is itself marked "resizable"
@@ -1513,7 +1861,7 @@ class Writer
         string v = selfRef(n);
         string cls = className(n);
         string labelArg = n.hasLabel ? format(", %s", i18nWrap(n.label)) : "";
-        n.setupSpan.start = pos();
+        own(n);
         line("{");
         indent_++;
         // A window nested in another window is a subwindow at its own
@@ -1548,12 +1896,12 @@ class Writer
         if (n.hasSizeRange)
             line(format("%s.sizeRange(%d, %d, %d, %d);", v,
                 n.sizeRangeMinW, n.sizeRangeMinH, n.sizeRangeMaxW, n.sizeRangeMaxH));
-        n.setupSpan.end = pos();
+        ownNone();
         blank();
         foreach (c; n.children)
             writeWidgetTree(c);
         blank();
-        n.finalizeSpan.start = pos();
+        own(n, true);
         // A window's own "resizable" flag only becomes a genuine
         // self-reference when *nothing more specific* already claimed
         // the designation -- confirmed against two real generated
@@ -1576,7 +1924,7 @@ class Writer
             line(format("%s.show(args);", v));
         indent_--;
         line("}");
-        n.finalizeSpan.end = pos();
+        ownNone();
         blank();
     }
 
@@ -1586,7 +1934,7 @@ class Writer
         string v = selfRef(n);
         string cls = className(n);
         string labelArg = n.hasLabel ? format(", %s", i18nWrap(n.label)) : "";
-        n.setupSpan.start = pos();
+        own(n);
         line("{");
         indent_++;
         line(format("%s%d, %d, %d, %d%s);", ctorAssign(n, cls), n.x, n.y, n.w, n.h, labelArg));
@@ -1599,12 +1947,12 @@ class Writer
         // override at all, putting margin/gap/fixed-size entirely into
         // `write_code2()` (after children) -- see `writeFlexExtras()`.
         if (auto grid = cast(GridNode) n) writeGridOwnProps(grid, v);
-        n.setupSpan.end = pos();
+        ownNone();
         blank();
         foreach (c; n.children)
             writeWidgetTree(c);
         blank();
-        n.finalizeSpan.start = pos();
+        own(n, true);
         if (auto grid = cast(GridNode) n) writeGridChildPlacement(grid, v);
         else if (auto flex = cast(FlexNode) n) writeFlexExtras(flex, v);
         writeFinalizeCode(n, v);
@@ -1612,7 +1960,7 @@ class Writer
         writeNestedResizable(n, v);
         indent_--;
         line("}");
-        n.finalizeSpan.end = pos();
+        ownNone();
         blank();
         groupDepth_--;
     }
@@ -1690,18 +2038,18 @@ class Writer
         string v = selfRef(n);
         string cls = className(n);
         string labelArg = n.hasLabel ? format(", %s", i18nWrap(n.label)) : "";
-        n.setupSpan.start = pos();
+        own(n);
         line("{");
         indent_++;
         line(format("%s%d, %d, %d, %d%s);", ctorAssign(n, cls), n.x, n.y, n.w, n.h, labelArg));
         writeCommonProps(n, v);
-        n.setupSpan.end = pos();
-        n.finalizeSpan.start = n.setupSpan.end;
+        ownNone();
+        own(n, true);
         writeNestedResizable(n, v);
         writeFinalizeCode(n, v);
         indent_--;
         line("}");
-        n.finalizeSpan.end = pos();
+        ownNone();
         blank();
     }
 
@@ -1733,7 +2081,7 @@ class Writer
         string v = selfRef(n);
         string cls = className(n);
         string arrName = v ~ "Menu";
-        n.setupSpan.start = pos();
+        own(n);
         line("{");
         indent_++;
         // `uses_font_menu` (`fluid.font_menu`'s own doc comment): a
@@ -1784,16 +2132,16 @@ class Writer
         // plain `value N` attribute (`n.hasValue`) *or* from `setup{}`
         // code that calls `o.value(...)` -- would otherwise be silently discarded
         // if `.menu(...)` ran right after it (e.g. the Settings dialog's
-        // User tab "Class:" font Choice, whose correct default is
+        // Style tab "Class:" font Choice, whose correct default is
         // "Helvetica Bold", index 1, not index 0).
         line(format("%s.menu(%s);", v, arrName));
         writeCommonProps(n, v);
-        n.setupSpan.end = pos();
-        n.finalizeSpan.start = n.setupSpan.end;
+        ownNone();
+        own(n, true);
         writeFinalizeCode(n, v);
         indent_--;
         line("}");
-        n.finalizeSpan.end = pos();
+        ownNone();
         blank();
     }
 
@@ -1861,7 +2209,7 @@ class Writer
         string labeltype = mi.labeltype.length ? translateLabeltype(mi.labeltype) : "Labeltype.normalLabel";
         string labelfont = mi.labelfont >= 0 ? translateFont(mi.labelfont) : "0";
         int labelsize = mi.labelsize >= 0 ? mi.labelsize : 14;
-        string labelcolor = mi.labelcolorRaw >= 0 ? translateColor(mi.labelcolorRaw) : "0";
+        string labelcolor = mi.labelcolorRaw != -1 ? translateColor(mi.labelcolorRaw) : "0";
         string flags = menuItemFlags(mi);
         // A MenuItem's own "callback" property -- e.g. preferences.fl's
         // "sandals" item -- becomes an inline delegate literal in the
@@ -1872,11 +2220,15 @@ class Writer
         // here the way writeCallback() does for an ordinary widget --
         // add one if a future file's body actually needs it.
         string shortcut = mi.hasShortcut ? shortcutText(mi.shortcutRaw) : "0";
+        // The item's comment goes before its entry in the array, as in
+        // FLTK's `write_comment_inline_c()`.
+        writeNodeComment(mi);
         if (mi.callback.length)
         {
-            line(format("MenuItem(%s, %s, (o) {", label, shortcut));
+            line(format("MenuItem(%s, %s, (o)", label, shortcut));
+            line("{");
             indent_++;
-            writeTaggedBlock(Tag.menuCallback, mi, mi.callback);
+            writeBlock(BlockKind.menuCallback, mi, mi.callback);
             indent_--;
             line(format("}, %s, %s, %s, %d, %s),", flags, labeltype, labelfont, labelsize, labelcolor));
             return;
@@ -1919,23 +2271,25 @@ class Writer
             line(format("%s.box(%s);", v, translateBoxtype(n.boxtype)));
         if (n.hasDownBoxtype)
             line(format("%s.downBox(%s);", v, translateBoxtype(n.downBoxtype)));
-        if (n.color >= 0)
+        if (n.color != -1)
             line(format("%s.color(%s);", v, translateColor(n.color)));
-        if (n.selectionColor >= 0)
+        if (n.selectionColor != -1)
             line(format("%s.selectionColor(%s);", v, translateColor(n.selectionColor)));
         if (n.labelfont >= 0)
             line(format("%s.labelfont(%s);", v, translateFont(n.labelfont)));
         if (n.labelsize >= 0)
             line(format("%s.labelsize(%d);", v, n.labelsize));
-        if (n.labelcolorRaw >= 0)
+        if (n.labelcolorRaw != -1)
             line(format("%s.labelcolor(%s);", v, translateColor(n.labelcolorRaw)));
         if (n.labeltype.length)
             line(format("%s.labeltype(%s);", v, translateLabeltype(n.labeltype)));
         if (n.textsize >= 0)
             line(format("%s.textsize(%d);", v, n.textsize));
-        if (n.textfont >= 0)
+        // A Markdown editor has a text size, but no text font or color.
+        immutable textFont = n.typeName != "MarkdownEditor";
+        if (n.textfont >= 0 && textFont)
             line(format("%s.textfont(%s);", v, translateFont(n.textfont)));
-        if (n.textcolorRaw >= 0)
+        if (n.textcolorRaw != -1 && textFont)
             line(format("%s.textcolor(%s);", v, translateColor(n.textcolorRaw)));
         if (n.vLabelMargin >= 0)
             line(format("%s.verticalLabelMargin(%d);", v, n.vLabelMargin));
@@ -2019,18 +2373,16 @@ class Writer
         if (n.callback.length)
             writeCallback(n, v);
         if (n.hasSetupCode && n.setupCode.length)
-            writeTaggedBlock(Tag.setup, n, translateOwnSlot(n.setupCode, v));
+            writeBlock(BlockKind.setup, n, translateOwnSlot(n.setupCode, v));
     }
 
     /// A widget's `finalize` code: after its children and, for a group or
     /// window, before its `end()`, as FLTK's `write_code2()` places
-    /// `extra_code(3)`. FLTK only tags this block for MergeBack in
-    /// `Widget_Node::write_code2()` (widgets without children); here it
-    /// is tagged for every widget, groups and windows included.
+    /// `extra_code(3)`.
     private void writeFinalizeCode(WidgetNode n, string v)
     {
         if (n.hasFinalizeCode && n.finalizeCode.length)
-            writeTaggedBlock(Tag.finalize, n, translateOwnSlot(n.finalizeCode, v));
+            writeBlock(BlockKind.finalize, n, translateOwnSlot(n.finalizeCode, v));
     }
 
     private void writeCallback(WidgetNode n, string v)
@@ -2048,17 +2400,19 @@ class Writer
         // container names) needs the closure to introduce a fresh cast.
         if (v == "o")
         {
-            line("o.callback((raw_) {");
+            line("o.callback((raw_)");
+            line("{");
             indent_++;
-            writeTaggedBlock(Tag.widgetCallback, n, n.callback);
+            writeBlock(BlockKind.widgetCallback, n, n.callback);
             indent_--;
             line("});");
             return;
         }
-        line(format("%s.callback((raw) {", v));
+        line(format("%s.callback((raw)", v));
+        line("{");
         indent_++;
         line(format("auto o = cast(%s) raw;", className(n)));
-        writeTaggedBlock(Tag.widgetCallback, n, n.callback);
+        writeBlock(BlockKind.widgetCallback, n, n.callback);
         indent_--;
         line("});");
     }
@@ -2086,23 +2440,28 @@ class Writer
     /// written by `writeRootComment()` and `writeWidgetTree()`.
     private void writeNodeComment(Node n)
     {
-        writeCommentText(n.comment);
+        writeCommentText(n.comment, n);
     }
 
     /// Shared by `writeNodeComment()` (a node's own `.comment`
-    /// property) and `generate()` (a Comment node's text): a block
+    /// property) and the writers of Comment nodes (their text): a block
     /// comment with the text's lines as they are, so an editor can
     /// rewrap them freely. Text that contains `*/` would end a `/* */`
-    /// comment early, so it goes in D's nesting `/+ +/` instead.
-    private void writeCommentText(string text)
+    /// comment early, so it goes in D's nesting `/+ +/` instead. The
+    /// lines between the comment's delimiters are `n`'s comment block
+    /// (`BlockKind.comment`), for the Code Editor to edit them there.
+    private void writeCommentText(string text, Node n)
     {
         import std.algorithm.searching : canFind;
 
         if (!text.length) return;
         immutable nesting = text.canFind("*/");
         line(nesting ? "/+" : "/*");
+        immutable start = pos();
+        beginPart(n, BlockKind.comment, indent_ * 4);
         foreach (ln; text.lineSplitter())
             if (ln.length) line(ln); else blank();
+        endPart();
         line(nesting ? "+/" : "*/");
     }
 
@@ -2139,23 +2498,12 @@ class Writer
                     ~ "code_writer.d note on the \"beauty of D\" pivot).", trimmed));
     }
 
-    private void emitSnippetLines(string s)
-    {
-        foreach (ln; s.lineSplitter())
-        {
-            auto t = strip(ln);
-            if (t.length)
-            {
-                rejectPreprocessorDirective(t);
-                line(t);
-            }
-        }
-    }
-
-    /// Like `emitSnippetLines()`, but keeps each line's own leading
-    /// whitespace (after the current indentation) and its blank lines,
-    /// so the block in the file is the snippet's text plus a uniform
-    /// indent -- what `fluid.mergeback.unindentBlock()` undoes.
+    /// Writes snippet text `s` (a `code {}` fragment, a callback body,
+    /// setup or finalize code) at the current indentation, keeping each
+    /// line's own leading whitespace and the blank lines, so the block in
+    /// the file is the snippet's text plus a uniform indent -- what
+    /// `fluid.code_block.unindentBlock()` undoes. Throws on a C
+    /// preprocessor directive (`rejectPreprocessorDirective()`).
     private void emitSnippetBlock(string s)
     {
         foreach (ln; s.lineSplitter())
@@ -2170,42 +2518,18 @@ class Writer
         }
     }
 
-    /// Writes one MergeBack tag line at the current indentation: the
-    /// tag carries the CRC of everything written since the previous tag.
-    /// Ported from `Code_Writer::tag()`. Does nothing unless the project
-    /// has MergeBack enabled.
-    private void tag(Tag prevType, Tag nextType, ushort uid)
+    /// Emits the programmer's text `s` of node `n` (a Code node's text, a
+    /// callback body, setup or finalize code) with `emitSnippetBlock()`,
+    /// as an editable piece of kind `kind` with its indentation, for the
+    /// Code Editor to edit it there. Empty text is written as one blank
+    /// line, so the block has a line to type in.
+    private void writeBlock(BlockKind kind, Node n, string s)
     {
-        if (!settings_.writeMergebackData)
-            return;
-        Crc32 crc;
-        crc.update(buf.data[tagStart_ .. $]);
-        foreach (i; 0 .. indent_)
-            buf.put("    ");
-        buf.put(formatTag(prevType, nextType, uid, crc.value));
-        tagStart_ = buf.data.length;
-    }
-
-    /// Emits the user-editable text `s` of node `n` (a `code {}`
-    /// fragment, a callback body, setup or finalize code) and records
-    /// where it went in `n.blockSpans[kind]`. With MergeBack enabled the
-    /// block is bracketed by tag lines and written with its own
-    /// indentation and blank lines intact; otherwise it is emitted as
-    /// plain `emitSnippetLines()`.
-    private void writeTaggedBlock(Tag kind, Node n, string s)
-    {
-        if (!settings_.writeMergebackData)
-        {
-            immutable start = pos();
-            emitSnippetLines(s);
-            n.blockSpans[kind] = TextSpan(start, pos());
-            return;
-        }
-        tag(Tag.generic, kind, 0);
         immutable start = pos();
-        emitSnippetBlock(s);
-        n.blockSpans[kind] = TextSpan(start, pos());
-        tag(kind, Tag.generic, n.uid);
+        beginPart(n, kind, indent_ * 4);
+        if (s.length) emitSnippetBlock(s);
+        else blank();
+        endPart();
     }
 
     private string translateBoxtype(string kw)
@@ -2220,6 +2544,9 @@ class Writer
     {
         if (auto p = c in colorNameMap)
             return *p;
+        // An RGB colour (0xRRGGBB00) reads best in hex.
+        if (cast(uint) c > 255)
+            return format("cast(Color) 0x%08x", cast(uint) c);
         return format("cast(Color) %d", c);
     }
 
@@ -2464,7 +2791,7 @@ private immutable string[] builtinClassNames = [
     "GlWindow", "GlutWindow", "GraphicsDriver", "Grid", "HelpDialog", "HelpView", "HtmlDialog", "HtmlView",
     "HoldBrowser", "HorFillSlider", "HorNiceSlider", "HorSlider", "HorValueSlider",
     "ICOImage", "Image", "ImageSurface", "Input", "InputChoice", "Input_",
-    "IntInput", "JpegImage", "LightButton", "LineDial", "MarkdownDialog", "MarkdownView", "MenuBar", "MenuButton",
+    "IntInput", "JpegImage", "LightButton", "LineDial", "MarkdownDialog", "MarkdownEditor", "MarkdownView", "MenuBar", "MenuButton",
     "MenuWindow", "Menu_", "MultiBrowser", "MultiLabel", "MultilineInput",
     "MultilineOutput", "NativeFileChooser", "NiceSlider", "Output", "OverlayWindow",
     "PNMImage", "Pack", "PagedDevice", "Pixmap", "PngImage", "Positioner",
@@ -2575,7 +2902,7 @@ private string[] collectClassOverrideImports(Node[] nodes, bool[string] localCla
                     // A C++ `namespace::`-qualified name is never a
                     // valid bare D module/class name -- the same "raw,
                     // unconverted FLTK C++ .fl" signal
-                    // `emitSnippetLines()` guards against for
+                    // `emitSnippetBlock()` guards against for
                     // `#include` lines.
                     if (w.classOverride.canFind("::"))
                         throw new Exception(format(
@@ -2592,6 +2919,148 @@ private string[] collectClassOverrideImports(Node[] nodes, bool[string] localCla
     }
     walk(nodes);
     return result;
+}
+
+/**
+ * The code of each top-level node of the last `Writer.generate()` with
+ * this cache (`Writer.cache`), and of each widget-tree node inside one
+ * (a widget, a group, a window, a Comment or Conditional node among
+ * them), so the next one only generates the code that changed: the
+ * Code Editor generates the code again after every edit, and an edit in
+ * the properties panel changes one node. Then that node's code is
+ * written again, with the few lines of the nodes around it that hold
+ * it (their opening and closing code), and the code of every other
+ * node comes from the cache.
+ *
+ * A node's code is taken from the cache when nothing it depends on
+ * changed: its `.fl` text and everything under it (`fingerprint`), the
+ * state the code before it left the writer in (the `catgets()` message
+ * numbers, the image variable names, the nesting, whether it is in a
+ * window and in the program's main function, whether its function
+ * returns it), the project's folder, i18n and project settings, and the
+ * files of its images (their size and time). Its pieces, each node
+ * kept as its place in the node's subtree, and the names of its
+ * anonymous widgets are restored with it. The file's header (the imports, the i18n declarations) and the
+ * widget variables are generated every time.
+ */
+final class CodeCache
+{
+    /// The `.fl` text of node `root` and everything under it: two nodes
+    /// with the same text generate the same code. Null when it isn't
+    /// known, and that node is generated every time.
+    string delegate(Node root) fingerprint;
+
+    /// How many top-level nodes the last `generate()` took from the cache.
+    int reused;
+
+    /// How many nodes inside top-level nodes the last `generate()` took
+    /// from the cache.
+    int reusedInside;
+
+    /// Where a piece starts in a section's text, and what it is; its
+    /// node is the `node`th of the section's node and everything under
+    /// it in tree order (-1 for none).
+    package struct Mark
+    {
+        Piece kind;
+        int start;
+        int node;
+    }
+
+    package struct Section
+    {
+        string text;
+        Mark[] marks;
+        string[] anonNames;
+        int msgnumAfter, imageVarAfter;
+        string[] inner;
+    }
+
+    private Section[string] sections_; // from the last generate(), by key
+    private Section[string] kept_;     // this generate()'s
+    private string[] order_;           // the keys kept, in order
+    private string globals_;
+
+    package void begin(string globals)
+    {
+        globals_ = globals;
+        kept_ = null;
+        order_ = null;
+        reused = reusedInside = 0;
+    }
+
+    /// How many sections this `generate()` kept so far.
+    package size_t mark() const
+    {
+        return order_.length;
+    }
+
+    /// The keys kept since `mark()` gave `mark`.
+    package string[] keysSince(size_t mark) const
+    {
+        return order_[mark .. $].dup;
+    }
+
+    package void end()
+    {
+        sections_ = kept_;
+        kept_ = null;
+    }
+
+    /// The key of the code of `root` and everything under it, entering it
+    /// with the writer in `state` (its counters and nesting); null when
+    /// it can't be cached.
+    package string keyFor(Node root, string state, string projectDir)
+    {
+        string text = fingerprint !is null ? fingerprint(root) : null;
+        if (text is null) return null;
+        return format("%s\x02%s\x02%s\x02%s", text, state, globals_, imageFileStates(root, projectDir));
+    }
+
+    package const(Section)* find(string key)
+    {
+        return key in sections_;
+    }
+
+    package void keep(string key, const Section section)
+    {
+        kept_[key] = cast(Section) section;
+        order_ ~= key;
+    }
+
+    /// Keeps `section` under `key`, and the code kept inside it.
+    package void keepWithInner(string key, const Section section)
+    {
+        foreach (k; section.inner)
+            if (auto inner = k in sections_) keep(k, *inner);
+        keep(key, section);
+    }
+
+    /// The size and time of every image file under `n`.
+    private static string imageFileStates(Node n, string projectDir)
+    {
+        import std.file : getSize, timeLastModified;
+        import std.path : buildPath;
+
+        string states;
+        void add(string file)
+        {
+            string path = buildPath(projectDir, file);
+            try states ~= format("%s %d %s;", file, getSize(path), timeLastModified(path).stdTime);
+            catch (Exception) states ~= file ~ " -;";
+        }
+        void walk(Node m)
+        {
+            if (auto wn = cast(WidgetNode) m)
+            {
+                if (wn.hasImage && wn.imageFilename.length) add(wn.imageFilename);
+                if (wn.hasDeimage && wn.deimageFilename.length) add(wn.deimageFilename);
+            }
+            foreach (c; m.children) walk(c);
+        }
+        walk(n);
+        return states;
+    }
 }
 
 /// The text of every root-level Code node: the file's module-scope
@@ -2723,9 +3192,10 @@ unittest
 
     string text = new Writer().generate([declBlock, mainFn]);
 
-    assert(text.canFind("version (Windows) {"));
+    import std.regex : matchFirst;
+    assert(text.canFind("version (Windows)\n{\n"));
     assert(text.canFind("int winOnlyDecl;"));
-    assert(text.canFind("if (someCondition()) {"));
+    assert(matchFirst(text, `\n( *)if \(someCondition\(\)\)\n\1\{\n`));
     assert(text.canFind("writeln(\"inside\");"));
     assert(!text.canFind("} version"));
     assert(!text.canFind("} if"));
@@ -3196,8 +3666,9 @@ unittest
     assert(reader.notes.length == 1);
 
     string text = new Writer().generate(roots);
-    assert(text.canFind("version (Windows) {"));
-    assert(text.canFind("if (counter > 0) {"));
+    import std.regex : matchFirst;
+    assert(text.canFind("version (Windows)\n{\n"));
+    assert(matchFirst(text, `\n( *)if \(counter > 0\)\n\1\{\n`));
     assert(!text.canFind("while (false)"));
     assert(text.canFind("import Picture : Picture;"));
     assert(text.canFind("class Panel : Window"));
@@ -3250,12 +3721,45 @@ unittest
     string text = new Writer().generate([cast(Node) note, cast(Node) mainFn], ".",
         I18nSettings.init, true);
     assert(text.startsWith("/+ dub.sdl:\n"));
-    assert(text.canFind("\nsubConfiguration \"fldtk\" \"program\"\nstringImportPaths \".\"\n+/\n"));
+    // No `import(` in the code: no stringImportPaths, which dub would scan.
+    assert(text.canFind("\nsubConfiguration \"fldtk\" \"program\"\n+/\n"));
     assert(text.canFind("A file comment."));
+
+    // The positions of the code written after the header are those of the
+    // text without that line.
+    auto first = new CodeNode();
+    first.typeName = "code";
+    first.instanceName = "int a;";
+    mainFn.addChild(first);
+    auto pieces2_ = new Writer().generatePieces([cast(Node) note, cast(Node) mainFn], ".", I18nSettings.init, true);
+    text = joinPieces(pieces2_);
+    auto at = positionsOf(pieces2_);
+    auto sp = at[first].parts[BlockKind.code];
+    assert(text[sp.start .. sp.end].canFind("int a;\n"), text[sp.start .. sp.end]);
+    // The header is a piece no node wrote; the Code node's text is an
+    // editable piece of its own.
+    auto pieces = new Writer().generatePieces([cast(Node) note, cast(Node) mainFn], ".", I18nSettings.init, true);
+    assert(joinPieces(pieces) == text);
+    assert(pieces[0].node is null && pieces[0].text.startsWith("/+ dub.sdl:\n")
+        && !pieces[0].text.canFind("stringImportPaths"));
+    bool found;
+    foreach (p; pieces)
+        if (p.node is first && p.editable && p.block == BlockKind.code)
+            found = p.text.canFind("int a;\n") && p.indent == 4;
+    assert(found);
+    mainFn.children = null;
+    first.parent = null;
 
     assert(!new Writer().generate([cast(Node) mainFn]).canFind("dub.sdl"));
 
-    // A code file in another folder names the design's folder from there.
+    // A string import: the design's folder, also from a code file in
+    // another folder.
+    auto code = new CodeNode();
+    code.typeName = "code";
+    code.instanceName = `enum help = import("help.txt");`;
+    mainFn.addChild(code);
+    assert(new Writer().generate([cast(Node) mainFn], ".", I18nSettings.init, true)
+        .canFind("\nsubConfiguration \"fldtk\" \"program\"\nstringImportPaths \".\"\n+/\n"));
     auto w = new Writer();
     w.outputDir = "source";
     assert(w.generate([cast(Node) mainFn], ".", I18nSettings.init, true)
@@ -3392,271 +3896,6 @@ unittest
     string posixText = gen(posix);
     assert(posixText.canFind("version (HAVE_CATGETS)\n{\n    import mycatalog;\n}\nelse\n{\n"));
     assert(posixText.canFind("string catgets(C)(C catalog, int set, int msgid, string text)"));
-}
-
-unittest
-{
-    // MergeBack end to end: with the flag on, the generated file carries
-    // tag lines whose CRCs the reader recomputes exactly, so an unedited
-    // file analyses clean; edits to a widget callback, a menu-item
-    // callback and a `code {}` fragment are found and merged back with
-    // their relative indentation intact; edits elsewhere are structural.
-    import std.algorithm : canFind;
-    import std.string : indexOf;
-    import fluid.menu_owner_node : MenuOwnerNode;
-    import fluid.mergeback : Mergeback;
-    import fluid.project_settings : ProjectSettings;
-
-    auto mainFn = new FunctionNode();
-    mainFn.typeName = "Function";
-
-    auto win = new WindowNode();
-    win.typeName = "Fl_Window";
-    win.instanceName = "win";
-    win.x = 0; win.y = 0; win.w = 200; win.h = 100;
-    win.hasXywh = true;
-    mainFn.addChild(win);
-
-    auto btn = new WidgetNode();
-    btn.typeName = "Fl_Button";
-    btn.instanceName = "btn";
-    btn.x = 0; btn.y = 0; btn.w = 32; btn.h = 32;
-    btn.hasXywh = true;
-    btn.callback = "doThing();\nif (x)\n{\n    y();\n}";
-    win.addChild(btn);
-
-    auto menu = new MenuOwnerNode();
-    menu.typeName = "Fl_Menu_Button";
-    menu.instanceName = "menu";
-    menu.x = 0; menu.y = 40; menu.w = 100; menu.h = 24;
-    menu.hasXywh = true;
-    win.addChild(menu);
-
-    auto item = new MenuItemNode();
-    item.typeName = "MenuItem";
-    item.label = "Open";
-    item.hasLabel = true;
-    item.callback = "openIt();";
-    menu.addChild(item);
-
-    auto code = new CodeNode();
-    code.typeName = "code";
-    code.instanceName = "writeln(\"hi\");\n\nwriteln(\"there\");";
-    mainFn.addChild(code);
-
-    ProjectSettings on;
-    on.writeMergebackData = true;
-    string plain = new Writer().generate([mainFn]);
-    assert(!plain.canFind("ﬂ"));
-    string text = new Writer().generate([mainFn], ".", I18nSettings.init, false, on);
-    assert(text.canFind("ﬂ"));
-    // Callback text keeps its own indentation and blank lines.
-    assert(text.canFind("                if (x)\n                {\n                    y();\n                }\n"));
-
-    auto mb = new Mergeback([mainFn]);
-    assert(mb.analyse(text) == 0);
-    assert(mb.numChangedCode == 0 && mb.numChangedStructure == 0);
-    assert(mb.apply(text) == 0);
-
-    // Edit all three editable blocks in the generated file.
-    string edited = text
-        .replace("doThing();", "doOther();")
-        .replace("openIt();", "openThat();\n                        more();")
-        .replace("writeln(\"there\");", "writeln(\"you\");");
-    assert(mb.analyse(edited) == 0);
-    assert(mb.numChangedCode == 3 && mb.numUidNotFound == 0 && mb.numPossibleOverride == 0);
-    assert(mb.numChangedStructure == 0);
-    assert(mb.apply(edited) == 1);
-    assert(btn.callback == "doOther();\nif (x)\n{\n    y();\n}");
-    assert(item.callback == "openThat();\n    more();");
-    assert(code.instanceName == "writeln(\"hi\");\n\nwriteln(\"you\");");
-
-    // Regenerating from the merged project gives a file that analyses
-    // clean again.
-    string regenerated = new Writer().generate([mainFn], ".", I18nSettings.init, false, on);
-    assert(mb.analyse(regenerated) == 0 && mb.numChangedCode == 0 && mb.numChangedStructure == 0);
-
-    // An edit outside the editable blocks is structural.
-    string structural = regenerated.replace("import fl;", "import fl; // edited");
-    assert(mb.analyse(structural) == 0);
-    assert(mb.numChangedStructure == 1 && mb.numChangedCode == 0);
-    assert(mb.apply(structural) == 0);
-}
-
-unittest
-{
-    // A widget's `setup` code is tagged for MergeBack too. The file shows
-    // the widget's own name where the project says `o`, so an edit is
-    // merged back with `o` again, for a named and for an unnamed widget.
-    import std.algorithm : canFind;
-    import fluid.mergeback : Mergeback;
-    import fluid.project_settings : ProjectSettings;
-
-    auto mainFn = new FunctionNode();
-    mainFn.typeName = "Function";
-
-    auto win = new WindowNode();
-    win.typeName = "Fl_Window";
-    win.instanceName = "win";
-    win.x = 0; win.y = 0; win.w = 200; win.h = 100;
-    win.hasXywh = true;
-    mainFn.addChild(win);
-
-    auto named = new WidgetNode();
-    named.typeName = "Fl_Button";
-    named.instanceName = "okButton";
-    named.x = 0; named.y = 0; named.w = 32; named.h = 32;
-    named.hasXywh = true;
-    named.setupCode = "o.tooltip(\"ok\");\no.deactivate();";
-    named.hasSetupCode = true;
-    win.addChild(named);
-
-    auto anon = new WidgetNode();
-    anon.typeName = "Fl_Button";
-    anon.x = 40; anon.y = 0; anon.w = 32; anon.h = 32;
-    anon.hasXywh = true;
-    anon.setupCode = "o.tooltip(\"anon\");";
-    anon.hasSetupCode = true;
-    win.addChild(anon);
-
-    ProjectSettings on;
-    on.writeMergebackData = true;
-    string text = new Writer().generate([mainFn], ".", I18nSettings.init, false, on);
-    assert(text.canFind("okButton.deactivate();"));
-
-    auto mb = new Mergeback([mainFn]);
-    assert(mb.analyse(text) == 0);
-    assert(mb.numChangedCode == 0 && mb.numChangedStructure == 0);
-
-    string edited = text
-        .replace("okButton.deactivate();", "okButton.activate();")
-        .replace("o.tooltip(\"anon\");", "o.tooltip(\"other\");");
-    assert(mb.analyse(edited) == 0);
-    assert(mb.numChangedCode == 2 && mb.numUidNotFound == 0 && mb.numPossibleOverride == 0);
-    assert(mb.apply(edited) == 1);
-    assert(named.setupCode == "o.tooltip(\"ok\");\no.activate();");
-    assert(anon.setupCode == "o.tooltip(\"other\");");
-
-    // Merged: the file analyses as already applied, and regenerating gives
-    // a file that analyses clean.
-    assert(mb.analyse(edited) == 0 && mb.numChangedCode == 0);
-    string regenerated = new Writer().generate([mainFn], ".", I18nSettings.init, false, on);
-    assert(mb.analyse(regenerated) == 0 && mb.numChangedCode == 0 && mb.numChangedStructure == 0);
-
-    // A setup edited in the project after generation is a possible override.
-    named.setupCode = "o.tooltip(\"project\");";
-    string editedAgain = regenerated.replace("okButton.activate();", "okButton.hide();");
-    assert(mb.analyse(editedAgain) == 0);
-    assert(mb.numChangedCode == 1 && mb.numPossibleOverride == 1);
-}
-
-unittest
-{
-    // A widget's `finalize` code: written after its children and before a
-    // group's or window's `end()`, tagged for MergeBack (groups and
-    // windows included), and round-tripped through the .fl text.
-    import std.algorithm : canFind;
-    import std.string : indexOf;
-    import fluid.mergeback : Mergeback;
-    import fluid.project_reader : Reader;
-    import fluid.project_writer : ProjectWriter;
-
-    auto mainFn = new FunctionNode();
-    mainFn.typeName = "Function";
-
-    auto win = new WindowNode();
-    win.typeName = "Fl_Window";
-    win.instanceName = "win";
-    win.x = 0; win.y = 0; win.w = 200; win.h = 100;
-    win.hasXywh = true;
-    win.finalizeCode = "o.label(\"done\");";
-    win.hasFinalizeCode = true;
-    mainFn.addChild(win);
-
-    auto grp = new GroupNode();
-    grp.typeName = "Fl_Group";
-    grp.instanceName = "grp";
-    grp.x = 0; grp.y = 0; grp.w = 100; grp.h = 50;
-    grp.hasXywh = true;
-    grp.setupCode = "o.tooltip(\"before\");";
-    grp.hasSetupCode = true;
-    grp.finalizeCode = "o.tooltip(\"after\");";
-    grp.hasFinalizeCode = true;
-    win.addChild(grp);
-
-    auto btn = new WidgetNode();
-    btn.typeName = "Fl_Button";
-    btn.instanceName = "btn";
-    btn.x = 0; btn.y = 0; btn.w = 32; btn.h = 32;
-    btn.hasXywh = true;
-    btn.finalizeCode = "o.deactivate();";
-    btn.hasFinalizeCode = true;
-    grp.addChild(btn);
-
-    ProjectSettings on;
-    on.writeMergebackData = true;
-    string text = new Writer().generate([mainFn], ".", I18nSettings.init, false, on);
-    auto setupAt = text.indexOf(`grp.tooltip("before");`);
-    auto btnAt = text.indexOf("btn = new");
-    auto grpFinalAt = text.indexOf(`grp.tooltip("after");`);
-    auto grpEndAt = text.indexOf("grp.end();");
-    auto winFinalAt = text.indexOf(`win.label("done");`);
-    auto winEndAt = text.indexOf("win.end();");
-    assert(setupAt >= 0 && setupAt < btnAt && btnAt < grpFinalAt && grpFinalAt < grpEndAt);
-    assert(grpEndAt < winFinalAt && winFinalAt < winEndAt);
-    assert(text.canFind("btn.deactivate();"));
-
-    // Every `finalize` block merges back with `o` restored.
-    auto mb = new Mergeback([mainFn]);
-    assert(mb.analyse(text) == 0 && mb.numChangedCode == 0 && mb.numChangedStructure == 0);
-    string edited = text
-        .replace(`grp.tooltip("after");`, `grp.tooltip("later");`)
-        .replace(`win.label("done");`, `win.label("ready");`)
-        .replace("btn.deactivate();", "btn.hide();");
-    assert(mb.analyse(edited) == 0);
-    assert(mb.numChangedCode == 3 && mb.numUidNotFound == 0 && mb.numPossibleOverride == 0);
-    assert(mb.apply(edited) == 1);
-    assert(grp.finalizeCode == `o.tooltip("later");`);
-    assert(win.finalizeCode == `o.label("ready");`);
-    assert(btn.finalizeCode == "o.hide();");
-    assert(grp.setupCode == `o.tooltip("before");`);
-
-    // `finalize {}` survives a write and read of the .fl text.
-    string fl = new ProjectWriter().generate([mainFn], I18nSettings.init, [], "", null, false, false, on);
-    assert(fl.canFind("finalize {o.hide();}"));
-    auto again = new Reader(fl).readProject();
-    auto grp2 = cast(WidgetNode) again[0].children[0].children[0];
-    assert(grp2.hasFinalizeCode && grp2.finalizeCode == `o.tooltip("later");`);
-    assert(grp2.hasSetupCode && grp2.setupCode == `o.tooltip("before");`);
-}
-
-unittest
-{
-    // `mergeback 1` and every node's uid round-trip through the .fl text,
-    // and a project with duplicate uids is repaired on write.
-    import std.algorithm : canFind;
-    import fluid.project_reader : Reader;
-    import fluid.project_settings : ProjectSettings;
-    import fluid.project_writer : ProjectWriter;
-
-    auto roots = new Reader("version 1.0000\nFunction {} {open\n} {\n  code {foo();} {}\n}\n").readProject();
-    auto fn = roots[0];
-    fn.children[0].uid = fn.uid; // deliberate duplicate
-
-    ProjectSettings on;
-    on.writeMergebackData = true;
-    string text = new ProjectWriter().generate(roots, I18nSettings.init, [], "", null, false, false, on);
-    assert(text.canFind("\nmergeback 1\n"));
-    assert(fn.uid != fn.children[0].uid);
-
-    auto reader = new Reader(text);
-    auto reread = reader.readProject();
-    assert(reader.settings.writeMergebackData);
-    assert(reread[0].uid == fn.uid && reread[0].children[0].uid == fn.children[0].uid);
-
-    // Off: no flag, no uids.
-    string off = new ProjectWriter().generate(reread);
-    assert(!off.canFind("mergeback") && !off.canFind(" uid "));
 }
 
 unittest
@@ -3968,7 +4207,7 @@ unittest
         "top level": (Node c) => [c],
     ];
 
-    enum statements = ["code", "conditional", "comment", "Window"];
+    enum statements = ["code", "conditional", "comment", "Window", "widget"];
     enum declarations = ["Function", "code", "conditional", "comment", "class"];
     string[][string] allowed = [
         "main()": statements,
@@ -3991,7 +4230,9 @@ unittest
         {
             import std.conv : to;
             string marker = "marker" ~ to!string(i++);
-            string text = new Writer().generate(containers[where](child(kind, marker)));
+            auto pieces_ = new Writer().generatePieces(containers[where](child(kind, marker)));
+            string text = joinPieces(pieces_);
+            auto at = positionsOf(pieces_);
             if (!text.canFind(proof(kind, marker)))
                 missing ~= kind ~ " in " ~ where;
         }
@@ -4000,7 +4241,7 @@ unittest
 
 unittest
 {
-    // Every node written records where its code is, so the Code View can
+    // Every node written records where its code is, so the Code Editor can
     // highlight it: a function's span holds its header, a code block's
     // its opening line, a code node's its text.
     import std.algorithm.searching : canFind;
@@ -4016,7 +4257,9 @@ unittest
         ~ "Function {} {} {\n"
         ~ "  code {calculate();} {}\n"
         ~ "}\n").readProject();
-    string text = new Writer().generate(roots);
+    auto pieces_ = new Writer().generatePieces(roots);
+    string text = joinPieces(pieces_);
+    auto at = positionsOf(pieces_);
 
     string spanText(TextSpan s)
     {
@@ -4029,24 +4272,27 @@ unittest
     auto block = calc.children[0];
     auto code = block.children[0];
     auto mainFn = roots[2];
-    assert(spanText(decl.setupSpan).canFind("int counter;"));
-    assert(spanText(calc.setupSpan).canFind("calculate()"));
-    assert(spanText(calc.finalizeSpan).canFind("}"));
-    assert(text[calc.setupSpan.start .. calc.finalizeSpan.end].canFind("counter--;"));
-    assert(spanText(block.setupSpan).canFind("if (counter > 0) {"));
-    assert(spanText(code.setupSpan).canFind("counter--;"));
-    assert(spanText(mainFn.setupSpan).canFind("void main("));
-    assert(spanText(mainFn.finalizeSpan).canFind("fl.run();"));
+    assert(spanText(at[decl].opening).canFind("int counter;"));
+    assert(spanText(at[calc].opening).canFind("calculate()"));
+    assert(spanText(at[calc].closing).canFind("}"));
+    assert(text[at[calc].opening.start .. at[calc].closing.end].canFind("counter--;"));
+    assert(spanText(at[block].opening).canFind("if (counter > 0)\n"));
+    assert(spanText(at[code].opening).canFind("counter--;"));
+    assert(spanText(at[mainFn].opening).canFind("void main("));
+    assert(spanText(at[mainFn].closing).canFind("fl.run();"));
 }
 
 unittest
 {
-    // Every piece of code the user writes in the properties panel has a
-    // span holding exactly its text, with MergeBack on and off; a
-    // second generate() forgets a piece the node no longer has.
+    // Every piece of code the programmer writes has a span holding
+    // exactly its text, and its indentation; an empty Code node is one
+    // blank line; a second generate() forgets a piece the node no longer
+    // has. Setup and finalize code also round-trip through the .fl text.
     import std.algorithm : canFind;
     import std.string : strip;
-    import fluid.mergeback : Tag;
+    import fluid.code_block : BlockKind, blockToNodeText;
+    import fluid.project_reader : Reader;
+    import fluid.project_writer : ProjectWriter;
 
     static T mk(T)(string typeName, string name)
     {
@@ -4056,47 +4302,427 @@ unittest
         return n;
     }
 
-    foreach (mergeback; [false, true])
+    auto fn = mk!FunctionNode("Function", "");
+    auto code = mk!CodeNode("code", "int counter = 1;");
+    auto empty = mk!CodeNode("code", "");
+    auto win = mk!WindowNode("Window", "win");
+    win.w = 100; win.h = 100; win.hasXywh = true;
+    win.finalizeCode = "o.label = \"done\";";
+    win.hasFinalizeCode = true;
+    auto btn = mk!WidgetNode("Button", "btn");
+    btn.w = 50; btn.h = 20; btn.hasXywh = true;
+    btn.callback = "counter++;";
+    btn.setupCode = "o.tooltip = \"tip\";";
+    btn.hasSetupCode = true;
+    fn.addChild(code);
+    fn.addChild(empty);
+    fn.addChild(win);
+    win.addChild(btn);
+
+    auto writer = new Writer();
+    auto pieces_ = writer.generatePieces([cast(Node) fn], ".", I18nSettings.init, false);
+    string text = joinPieces(pieces_);
+    auto at = positionsOf(pieces_);
+
+    string block(Node n, BlockKind kind)
     {
-        auto fn = mk!FunctionNode("Function", "");
-        auto code = mk!CodeNode("code", "int counter = 1;");
-        auto win = mk!WindowNode("Window", "win");
-        win.w = 100; win.h = 100; win.hasXywh = true;
-        win.finalizeCode = "o.label = \"done\";";
-        win.hasFinalizeCode = true;
-        auto btn = mk!WidgetNode("Button", "btn");
-        btn.w = 50; btn.h = 20; btn.hasXywh = true;
-        btn.callback = "counter++;";
-        btn.setupCode = "o.tooltip = \"tip\";";
-        btn.hasSetupCode = true;
-        fn.addChild(code);
-        fn.addChild(win);
-        win.addChild(btn);
-
-        ProjectSettings settings;
-        settings.writeMergebackData = mergeback;
-        auto writer = new Writer();
-        string text = writer.generate([cast(Node) fn], ".", I18nSettings.init, false, settings);
-
-        string block(Node n, Tag kind)
-        {
-            auto sp = kind in n.blockSpans;
-            assert(sp !is null, "no span");
-            return text[sp.start .. sp.end].strip;
-        }
-        assert(block(code, Tag.code) == "int counter = 1;");
-        assert(block(btn, Tag.widgetCallback) == "counter++;");
-        // Setup and finalize code name the widget instead of `o`.
-        assert(block(btn, Tag.setup) == "btn.tooltip = \"tip\";");
-        assert(block(win, Tag.finalize) == "win.label = \"done\";");
-        assert(Tag.widgetCallback !in win.blockSpans);
-        // The block lies inside its node's own code.
-        auto sp = btn.blockSpans[Tag.widgetCallback];
-        assert(sp.start >= btn.setupSpan.start && sp.end <= btn.setupSpan.end);
-
-        btn.callback = null;
-        text = writer.generate([cast(Node) fn], ".", I18nSettings.init, false, settings);
-        assert(Tag.widgetCallback !in btn.blockSpans);
-        assert(block(btn, Tag.setup) == "btn.tooltip = \"tip\";");
+        auto sp = kind in at[n].parts;
+        assert(sp !is null, "no span");
+        return text[sp.start .. sp.end];
     }
+    assert(block(code, BlockKind.code) == "    int counter = 1;\n");
+    assert(at[code].indents[BlockKind.code] == 4);
+    assert(block(empty, BlockKind.code) == "\n");
+    assert(block(btn, BlockKind.widgetCallback).strip == "counter++;");
+    // Setup and finalize code name the widget instead of `o`.
+    assert(block(btn, BlockKind.setup).strip == "btn.tooltip = \"tip\";");
+    assert(block(win, BlockKind.finalize).strip == "win.label = \"done\";");
+    assert(blockToNodeText(btn, BlockKind.setup, block(btn, BlockKind.setup),
+        at[btn].indents[BlockKind.setup]) == btn.setupCode);
+    assert(BlockKind.widgetCallback !in at[win].parts);
+    // The block lies inside its node's own code.
+    auto sp = at[btn].parts[BlockKind.widgetCallback];
+    assert(sp.start >= at[btn].opening.start && sp.end <= at[btn].opening.end);
+
+    btn.callback = null;
+    auto pieces2_ = writer.generatePieces([cast(Node) fn], ".", I18nSettings.init, false);
+    text = joinPieces(pieces2_);
+    at = positionsOf(pieces2_);
+    assert(BlockKind.widgetCallback !in at[btn].parts);
+    assert(block(btn, BlockKind.setup).strip == "btn.tooltip = \"tip\";");
+
+    string fl = new ProjectWriter().generate([cast(Node) fn]);
+    auto again = new Reader(fl).readProject();
+    auto win2 = cast(WidgetNode) again[0].children[2];
+    auto btn2 = cast(WidgetNode) win2.children[0];
+    assert(win2.hasFinalizeCode && win2.finalizeCode == win.finalizeCode);
+    assert(btn2.hasSetupCode && btn2.setupCode == btn.setupCode);
+}
+
+unittest
+{
+    // A Code node's text is a block at every scope: the module, a
+    // Conditional node there, a class body and a function body.
+    import fluid.code_block : BlockKind;
+
+    static T mk(T)(string typeName, string name)
+    {
+        auto n = new T();
+        n.typeName = typeName;
+        n.instanceName = name;
+        return n;
+    }
+
+    auto atModule = mk!CodeNode("code", "import std.stdio;");
+    auto cond = mk!ConditionalNode("conditional", "version (linux)");
+    auto inCond = mk!CodeNode("code", "int linuxOnly;");
+    cond.addChild(inCond);
+    auto cls = mk!ClassNode("class", "Counter");
+    auto inClass = mk!CodeNode("code", "int count;");
+    cls.addChild(inClass);
+    auto fn = mk!FunctionNode("Function", "");
+    auto inFunction = mk!CodeNode("code", "writeln(1);");
+    fn.addChild(inFunction);
+
+    auto pieces_ = new Writer().generatePieces([cast(Node) atModule, cond, cls, fn], ".", I18nSettings.init, false);
+    string text = joinPieces(pieces_);
+    auto at = positionsOf(pieces_);
+    string block(Node n)
+    {
+        auto sp = BlockKind.code in at[n].parts;
+        assert(sp !is null, "no span");
+        return text[sp.start .. sp.end];
+    }
+    assert(block(atModule) == "import std.stdio;\n");
+    assert(block(inCond) == "    int linuxOnly;\n");
+    assert(block(inClass) == "    int count;\n");
+    assert(block(inFunction) == "    writeln(1);\n");
+}
+
+unittest
+{
+    // A node's comment, and a Comment node's text, are blocks too: the
+    // lines between the comment's delimiters.
+    import fluid.code_block : BlockKind, blockToNodeText;
+    import std.algorithm.searching : endsWith, startsWith;
+
+    auto fn = new FunctionNode();
+    fn.typeName = "Function";
+    auto win = new WindowNode();
+    win.typeName = "Window";
+    win.w = 100; win.h = 100; win.hasXywh = true;
+    auto btn = new WidgetNode();
+    btn.typeName = "Button";
+    btn.w = 50; btn.h = 20; btn.hasXywh = true;
+    btn.comment = "the only place\n\nwhere it is read";
+    auto note = new CommentNode();
+    note.typeName = "comment";
+    note.instanceName = "a note";
+    note.inSource_ = true;
+    fn.addChild(win);
+    win.addChild(btn);
+    win.addChild(note);
+
+    auto pieces_ = new Writer().generatePieces([cast(Node) fn], ".", I18nSettings.init, false);
+    string text = joinPieces(pieces_);
+    auto at = positionsOf(pieces_);
+    auto sp = at[btn].parts[BlockKind.comment];
+    assert(text[sp.start .. sp.end] == "        the only place\n\n        where it is read\n");
+    assert(text[0 .. sp.start].endsWith("/*\n") && text[sp.end .. $].startsWith("        */\n"));
+    assert(blockToNodeText(btn, BlockKind.comment, text[sp.start .. sp.end],
+        at[btn].indents[BlockKind.comment]) == btn.comment);
+    sp = at[note].parts[BlockKind.comment];
+    assert(text[sp.start .. sp.end] == "        a note\n");
+    assert(BlockKind.comment !in at[win].parts);
+}
+
+unittest
+{
+    // Every node kind whose properties page has a Comment field has its
+    // comment as a block in the generated code: Code nodes, Classes,
+    // Conditional nodes, Functions (plain, a method, the main one),
+    // windows, groups, widgets, menus and menu items, and Comment nodes
+    // at module scope, in a class and in a function body.
+    import fluid.code_block : BlockKind, blockText, blockToNodeText;
+    import fluid.project_reader : Reader;
+
+    auto roots = new Reader("version 1.0000\n"
+        ~ "comment {module note} {in_source}\n"
+        ~ "code {int a;} {comment {module code}}\n"
+        ~ "class Counter {comment {a class}} {\n"
+        ~ "  comment {class note} {in_source}\n"
+        ~ "  Function {this()} {comment {a method}} {}\n"
+        ~ "}\n"
+        ~ "conditional {version (linux)} {comment {a conditional}} {\n"
+        ~ "  code {int b;} {comment {conditional code}}\n"
+        ~ "}\n"
+        ~ "Function {helper()} {comment {a function}} {}\n"
+        ~ "Function {} {comment {main function}} {\n"
+        ~ "  code {a++;} {comment {function code}}\n"
+        ~ "  conditional {if (a > 1)} {comment {an if}} {}\n"
+        ~ "  Window w {comment {a window}\n    xywh {0 0 200 200}} {\n"
+        ~ "    Group g {comment {a group}\n      xywh {0 0 100 100}} {\n"
+        ~ "      Button b {comment {a button}\n        xywh {0 0 50 20}}\n"
+        ~ "    }\n"
+        ~ "    MenuBar m {comment {a menu bar}\n      xywh {0 100 100 20}} {\n"
+        ~ "      MenuItem i {label Item comment {a menu item}}\n"
+        ~ "      MenuItem j {label Other comment {an item with a callback} callback {a++;}}\n"
+        ~ "    }\n"
+        ~ "    comment {body note} {in_source}\n"
+        ~ "  }\n"
+        ~ "}\n").readProject();
+    auto pieces_ = new Writer().generatePieces(roots, ".", I18nSettings.init, false);
+    string text = joinPieces(pieces_);
+    auto at = positionsOf(pieces_);
+
+    int count;
+    void check(Node n)
+    {
+        string want = blockText(n, BlockKind.comment);
+        if (want.length)
+        {
+            auto sp = BlockKind.comment in at[n].parts;
+            assert(sp !is null, n.typeName ~ " " ~ want ~ ": no comment block");
+            assert(blockToNodeText(n, BlockKind.comment, text[sp.start .. sp.end],
+                at[n].indents[BlockKind.comment]) == want, want);
+            count++;
+        }
+        foreach (c; n.children) check(c);
+    }
+    foreach (r; roots) check(r);
+    assert(count == 18);
+
+    // A Conditional node's header is marked in its line, at module scope
+    // and in a function alike.
+    import fluid.conditional_node : ConditionalNode;
+    auto modCond = roots[3], fnCond = roots[5].children[1];
+    assert(cast(ConditionalNode) modCond && cast(ConditionalNode) fnCond);
+    foreach (cn; [modCond, fnCond])
+    {
+        auto sp = at[cn].parts[BlockKind.header];
+        assert(text[sp.start .. sp.end] == cn.instanceName, cn.instanceName);
+        assert(text[sp.end] == '\n');
+    }
+
+    // A named Function's signature and return type are marked in its
+    // header line; a constructor has no return type.
+    auto helper = roots[4], ctor = roots[2].children[1];
+    auto sig = at[helper].parts[BlockKind.signature];
+    assert(text[sig.start .. sig.end] == "helper()");
+    auto ret = at[helper].parts[BlockKind.returnType];
+    assert(text[ret.start .. ret.end] == "void" && ret.end + 1 == sig.start);
+    sig = at[ctor].parts[BlockKind.signature];
+    assert(text[sig.start .. sig.end] == "this()");
+    auto cls = at[roots[2]].parts[BlockKind.className];
+    assert(text[cls.start .. cls.end] == "Counter");
+    assert(BlockKind.returnType !in at[ctor].parts);
+}
+
+unittest
+{
+    // With a cache, generate() takes the code of the top-level nodes that
+    // didn't change from the last call, and its pieces are those of a
+    // writer without one: after no change,
+    // after an edit in one node, after a label that moves the catgets()
+    // numbers of the nodes after it, and with images.
+    import fluid.code_block : BlockKind;
+    import fluid.project_writer : ProjectWriter;
+
+    static T mk(T)(string typeName, string name, Node parent = null)
+    {
+        auto n = new T();
+        n.typeName = typeName;
+        n.instanceName = name;
+        if (parent !is null) parent.addChild(n);
+        return n;
+    }
+    WidgetNode widget(T = WidgetNode)(string typeName, string name, Node parent, string label)
+    {
+        auto w = mk!T(typeName, name, parent);
+        w.x = 5; w.y = 5; w.w = 80; w.h = 20; w.hasXywh = true;
+        if (label.length) { w.label = label; w.hasLabel = true; }
+        return w;
+    }
+
+    auto header = mk!CommentNode("comment", "A test design");
+    auto imports = mk!CodeNode("code", "import std.stdio;");
+    auto cls = mk!ClassNode("class", "Panel");
+    auto ctor = mk!FunctionNode("Function", "this()", cls);
+    auto clsWin = widget!WindowNode("Fl_Window", "panelWin", ctor, "Panel");
+    widget("Button", "panelOk", clsWin, "OK");
+    auto helper = mk!FunctionNode("Function", "makeAbout()");
+    auto aboutWin = widget!WindowNode("Fl_Window", "aboutWin", helper, "About");
+    auto logo = widget("Box", "logo", aboutWin, "");
+    logo.imageFilename = "desktop/sudoku-32.png";
+    logo.hasImage = true;
+    auto mainFn = mk!FunctionNode("Function", "");
+    auto win = widget!WindowNode("Fl_Window", "win", mainFn, "Main");
+    auto btn = widget("Button", "go", win, "Go");
+    btn.callback = "writeln(\"go\");";
+    auto icon = widget("Box", "icon", win, "");
+    icon.imageFilename = "desktop/sudoku-32.png";
+    icon.hasImage = true;
+    widget("Button", null, win, "Anonymous");
+    Node[] roots = [cast(Node) header, imports, cls, helper, mainFn];
+
+    I18nSettings posix;
+    posix.type = I18nType.posix;
+    posix.posixSet = "1";
+
+    auto cached = new Writer();
+    cached.cache = new CodeCache();
+    string projectText;
+    cached.cache.fingerprint = (Node r) => projectText[r.projSpan1.start .. r.projSpan2.end];
+
+    // Generates with the cache, checks its pieces against a writer
+    // without one, and returns how many top-level nodes came from the
+    // cache.
+    Piece[] pieces;
+    int check(I18nSettings i18n)
+    {
+        projectText = new ProjectWriter().generate(roots, i18n);
+        pieces = cached.generatePieces(roots, "source/test", i18n);
+        assert(pieces == new Writer().generatePieces(roots, "source/test", i18n));
+        return cached.cache.reused;
+    }
+
+    // The header comment is part of the file's header, not cached.
+    assert(check(I18nSettings.init) == 0);
+    assert(check(I18nSettings.init) == 4);
+    btn.callback = "writeln(\"gone\");";
+    assert(check(I18nSettings.init) == 3);
+    assert(BlockKind.widgetCallback in positionsOf(pieces)[btn].parts);
+    // Inside main(), only the button is written again: the window's
+    // other two widgets come from the cache.
+    assert(cached.cache.reusedInside == 2);
+
+    // catgets() numbers count on from node to node: a new label in the
+    // class moves those of the Functions after it.
+    assert(check(posix) == 0);
+    assert(check(posix) == 4);
+    (cast(WidgetNode) clsWin.children[0]).label = "Okay";
+    assert(check(posix) == 3);
+    widget("Button", "panelCancel", clsWin, "Cancel");
+    assert(check(posix) == 1); // the Code node only
+
+    // An image in the helper moves the image variables of main().
+    logo.hasImage = false;
+    assert(check(posix) == 2); // the Code node and the class
+
+    // A Function after main(), and main() becoming a named Function.
+    auto after = mk!FunctionNode("Function", "makeHelp()");
+    widget!WindowNode("Fl_Window", "helpWin", after, "Help");
+    roots ~= after;
+    assert(check(posix) == 4);
+    assert(check(posix) == 5);
+    mainFn.instanceName = "makeMain()";
+    assert(check(posix) == 4);
+    assert(check(I18nSettings.init) == 0);
+}
+
+unittest
+{
+    // In every design in the repository, an edit of one widget
+    // generates with the cache what a writer without one does: the same
+    // pieces. The edits: its position, its callback,
+    // its label (with and without translated labels, whose numbers count
+    // on through the file), its name (a new one, or none), its type, and
+    // its image.
+    import std.file : dirEntries, exists, read, SpanMode;
+    import std.path : buildPath, dirName;
+    import fluid.project_reader : Reader;
+    import fluid.project_writer : ProjectWriter;
+
+    immutable root = dirName(dirName(dirName(__FILE_FULL_PATH__)));
+    size_t edits;
+    bool[string] kinds;
+    foreach (sub; ["source/fluid/panels", "source/examples", "source/test", "smoke-tests"])
+    {
+        string dir = buildPath(root, sub);
+        if (!exists(dir)) continue;
+        foreach (f; dirEntries(dir, "*.fl", SpanMode.shallow))
+        foreach (posix; [false, true])
+        {
+            Reader reader;
+            Node[] roots;
+            try
+            {
+                reader = new Reader(cast(string) read(f.name));
+                roots = reader.readProject();
+            }
+            catch (Exception) continue; // not a design this dialect reads
+            I18nSettings i18n = reader.i18n;
+            if (posix)
+            {
+                i18n.type = I18nType.posix;
+                i18n.posixSet = "1";
+            }
+            string folder = dirName(f.name);
+            auto cached = new Writer();
+            cached.cache = new CodeCache();
+            string projectText;
+            cached.cache.fingerprint = (Node r) {
+                int s = r.projSpan1.start, e = r.projSpan2.end;
+                return s >= 0 && e >= s && e <= projectText.length ? projectText[s .. e] : null;
+            };
+            void check(string kind)
+            {
+                projectText = new ProjectWriter().generate(roots, i18n, [], "", null, false,
+                    reader.dubHeader, reader.settings);
+                auto pieces = cached.generatePieces(roots, folder, i18n, reader.dubHeader, reader.settings);
+                auto fresh = new Writer().generatePieces(roots, folder, i18n, reader.dubHeader, reader.settings);
+                assert(pieces == fresh, f.name ~ ": " ~ kind);
+                kinds[kind] = true;
+                edits++;
+            }
+            WidgetNode[] widgets;
+            void walk(Node[] nodes)
+            {
+                foreach (n; nodes)
+                {
+                    if (auto w = cast(WidgetNode) n) widgets ~= w;
+                    walk(n.children);
+                }
+            }
+            walk(roots);
+            check("none");
+            // Up to a dozen widgets, spread over the design.
+            size_t step = widgets.length / 12 + 1;
+            foreach (i; 0 .. widgets.length)
+            {
+                if (i % step) continue;
+                auto w = widgets[i];
+                w.x += 1;
+                check("position");
+                w.callback ~= "\n// edited";
+                check("callback");
+                w.label = w.label ~ "!";
+                w.hasLabel = true;
+                check("label");
+                string name = w.instanceName;
+                w.instanceName = name.length ? name ~ "2" : format("edited%d", i);
+                check("name");
+                w.instanceName = null;
+                check("no name");
+                w.instanceName = name;
+                if (w.typeName == "Button" || w.typeName == "Fl_Button")
+                {
+                    string type = w.typeName;
+                    w.typeName = "LightButton";
+                    check("type");
+                    w.typeName = type;
+                }
+                if (w.imageFilename.length)
+                {
+                    w.hasImage = !w.hasImage;
+                    check("image");
+                    w.hasImage = !w.hasImage;
+                    check("image");
+                }
+            }
+        }
+    }
+    assert(edits >= 500, "few edits tried");
+    foreach (kind; ["position", "callback", "label", "name", "no name", "type", "image"])
+        assert(kind in kinds, kind ~ " never tried");
 }

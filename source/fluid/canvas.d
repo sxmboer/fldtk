@@ -17,11 +17,13 @@
  * real -- `fluid.snap_action`'s `checkAll()`/
  * `drawAll()`, ported from `Window_Node::newdx()`'s own call sites
  * (window/group edge+margin snapping, sibling alignment, resize-to-ideal-
- * size feedback, and window/group grid snapping too;
- * Tabs-margin snapping is the one piece still deferred, see that
- * module's own top comment for the exact scope line) -- wired into
- * `Event.drag` (snaps `ddx`/`ddy` before
- * `applyDrag()` runs) and `drawOverlay()` (draws the winning guide).
+ * size feedback) -- wired into `Event.drag` (snaps `ddx`/`ddy` before
+ * `applyDrag()` runs) and `drawOverlay()` (draws every guide the
+ * dragged widget meets exactly).
+ * When the layout preset sets a grid, `draw()` shows it as dots in the
+ * window and in every plain Group (`drawGridDots()`, hidden along with
+ * the overlays by "Hide Overlays"), and a drag inside
+ * such a container snaps hard to that grid instead (`gridOf()`).
  *
  * This module covers every FLTK file that
  * decides click/double-click/right-click/drag semantics (the only 6 in
@@ -93,11 +95,12 @@ import fluid.widget_node : WidgetNode;
 import fluid.grid_proxy : GridProxy;
 import fluid.grid_node : GridNode;
 import fluid.flex_node : FlexNode;
-import fluid.layout_edit : flexInsertChildAt, flexKeyboardMoveChild, gridInsertChildAt,
+import fluid.layout_edit : syncAllLayoutsFromLive, flexInsertChildAt, flexKeyboardMoveChild, gridInsertChildAt,
     gridKeyboardMoveChild, gridChildResized, syncLayoutFromLive;
 import fluid.instantiate : instantiate, LiveTree, geometryFromLive, syncDescendantsFromLive, nestedWindowFactory, idealSizeFor, standsUp, menuItemNodeMap, applyMenuItems;
 import fluid.menu_item_node : MenuItemNode;
 import fluid.snap_action : SnapData, checkAll, drawAll, getMoveStepsize, getResizeStepsize;
+import fluid.layout_suite : layoutList;
 
 /// Which edge(s) (or plain move) a drag is currently manipulating --
 /// mirrors FLTK's `FD_DRAG`/`FD_LEFT`/`FD_RIGHT`/`FD_TOP`/
@@ -149,7 +152,9 @@ final class ProjectCanvas : OverlayWindow
     /// `overlays_invisible` is set** (`if (overlays_invisible && !drag)
     /// return;`) -- hiding the persistent selection outline, not live
     /// drag feedback -- replicated in `drawOverlay()`'s own check
-    /// below via `dragMode_`.
+    /// below via `dragMode_`. It also hides the grid dots, which `draw()`
+    /// paints in the window itself (`drawGridDots()`); those stay hidden
+    /// during a drag as well.
     bool overlaysHidden;
 
     /// Matches FLTK's own `Fluid.show_guides` (`Window_Node::
@@ -174,7 +179,7 @@ final class ProjectCanvas : OverlayWindow
     bool showRestricted = true;
 
     /// Matches FLTK's own `Fluid.proj.tree.allow_layout` (`&Layout/
-    /// Synchronized Resize`, `Tree.h`'s own `int allow_layout = 0;`) --
+    /// Resizing Applies Resizable Attribute`, `Tree.h`'s own `int allow_layout = 0;`) --
     /// gates whether interactively resizing a `Group`/`Window`-family
     /// widget on this canvas (via `applyDrag()`'s resize handles, or
     /// dragging this canvas's own OS window border) also resizes/
@@ -200,13 +205,10 @@ final class ProjectCanvas : OverlayWindow
     /// the generic `FlGroup.resize()` cascade this flag gates.
     bool allowLayout = false;
 
-    /// The most recent `SnapData` a `checkAll()` call produced during
-    /// `Event.drag` -- `drawOverlay()` re-runs `drawAll()` against this
-    /// same snapshot (matching FLTK's own class-static `Snap_
-    /// Action::eex`/`eey`-plus-per-instance-`ex`/`ey` state, read back
-    /// by a *separate* `draw_overlay()` call rather than passed
-    /// directly, since drag-handling and drawing are two different
-    /// entry points here too). Reset to `SnapData.init` at the top of
+    /// The `SnapData` of the current drag, with the dragged widget's
+    /// box after the move -- `drawOverlay()` runs `drawAll()` on it,
+    /// since drag handling and drawing are two different entry
+    /// points. Reset to `SnapData.init` at the top of
     /// every `Event.drag` (see that case's own comment) so a stale
     /// snap from a *previous* drag gesture never lingers into
     /// `drawOverlay()` once the current one no longer has any
@@ -472,7 +474,7 @@ final class ProjectCanvas : OverlayWindow
     }
 
     /// Resizing the design window through the window manager
-    /// (`gui_main.d`'s own `resizable(this)`) updates the project's
+    /// (its size range is 10x10 and up, see `instantiate()`) updates the project's
     /// `WindowNode.w`/`.h`, so the panel and the generated code follow
     /// the window's real size. The other direction, the Properties
     /// panel's W/H fields sizing the window, is `sizeToNode()`.
@@ -504,10 +506,31 @@ final class ProjectCanvas : OverlayWindow
         // regardless of `resizable()` (see that method's own doc
         // comment), so clearing it here has no effect on that case either
         // way -- no need to gate this on `sizeChanged` specifically.
+        // Sizing the window to its node (undo, redo, the W and H fields)
+        // never moves the children: they already stand where the design
+        // says.
+        bool layoutChildren = allowLayout && !restoring_;
+
+        // A run of synchronized resizes works from the layout the first
+        // one started from, as a running program does, so shrinking and
+        // growing back returns every widget to where it was. When
+        // anything was moved in between, the run starts again from the
+        // current layout.
+        if (layoutChildren && sizeChanged && liveGeometry() != syncedGeometry_)
+            forgetSizes(this);
+
         Widget savedResizable = resizable();
-        if (!allowLayout) resizable(null);
+        if (!layoutChildren) resizable(null);
         super.resize(X, Y, W, H);
-        if (!allowLayout) resizable(savedResizable);
+        if (!layoutChildren)
+        {
+            resizable(savedResizable);
+            // The window's size changed without its children following,
+            // so a layout remembered for resizing no longer applies.
+            initSizes();
+        }
+        else if (sizeChanged)
+            syncedGeometry_ = liveGeometry();
 
         if (sizeChanged && shown() && !restoring_)
         {
@@ -518,8 +541,44 @@ final class ProjectCanvas : OverlayWindow
                 wn.h = H;
                 wn.hasXywh = true;
             }
+            if (layoutChildren)
+            {
+                syncDescendantsFromLive(root_, live_);
+                syncAllLayoutsFromLive(root_, live_);
+            }
             if (onGeometryEdited !is null) onGeometryEdited();
         }
+    }
+
+    /// The geometry of every widget in this window as the last
+    /// synchronized resize left it. See `resize()`.
+    private int[4][] syncedGeometry_;
+
+    /// The current geometry of every widget in this window, in tree order.
+    private int[4][] liveGeometry()
+    {
+        int[4][] r;
+        void walk(FlGroup g)
+        {
+            foreach (i; 0 .. g.children())
+            {
+                auto c = g.child(i);
+                r ~= [c.x(), c.y(), c.w(), c.h()];
+                if (auto cg = c.asGroup()) walk(cg);
+            }
+        }
+        walk(this);
+        return r;
+    }
+
+    /// Makes `g` and every group in it take their current layout as the
+    /// starting point of the next resize (`FlGroup.initSizes()`).
+    private static void forgetSizes(FlGroup g)
+    {
+        g.initSizes();
+        foreach (i; 0 .. g.children())
+            if (auto cg = g.child(i).asGroup())
+                forgetSizes(cg);
     }
 
     /// The live widget tree this canvas rendered `root_` into --
@@ -722,6 +781,162 @@ final class ProjectCanvas : OverlayWindow
         else
             super.draw();
         if (showGhostedOutline) outlineNoBoxGroups(this);
+        if (!overlaysHidden)
+        {
+            drawGridDots(this);
+            drawResizableLines();
+        }
+    }
+
+    /// The snap grid of one container, see `gridOf()`.
+    private static struct SnapGrid
+    {
+        int ox, oy;       /// the first grid position: the left and top margin
+        int gx, gy;       /// the spacing
+        int lastX, lastY; /// the last grid position before the right and bottom margin
+        int cx, cy, cr, cb; /// the container's own edges
+    }
+
+    /// The snap grid that widgets placed directly in `container` follow,
+    /// if one is set. Its positions start at the container's left and
+    /// top margin and stop at the right and bottom margin, so the grid
+    /// moves with the margins and never reaches into them. Only the
+    /// window and plain Groups have one; the children of Flex, Grid,
+    /// Pack, Tile, Tabs, Wizard and Scroll are placed by their
+    /// container. `false` when guides are off or the current layout
+    /// preset's grid is 0 or 1.
+    private bool gridOf(Widget container, out SnapGrid sg)
+    {
+        import std.algorithm : max;
+        if (!showGuides || container is null) return false;
+        auto layout = layoutList.current();
+        int lm, tm, rm, bm;
+        if (container is this)
+        {
+            sg.cx = 0; sg.cy = 0;
+            lm = layout.leftWindowMargin; rm = layout.rightWindowMargin;
+            tm = layout.topWindowMargin; bm = layout.bottomWindowMargin;
+            sg.gx = layout.windowGridX;
+            sg.gy = layout.windowGridY;
+        }
+        else
+        {
+            auto n = live_.nodeOf.get(container, null);
+            if (n is null || n.typeName != "Group") return false;
+            sg.cx = container.x(); sg.cy = container.y();
+            lm = layout.leftGroupMargin; rm = layout.rightGroupMargin;
+            tm = layout.topGroupMargin; bm = layout.bottomGroupMargin;
+            sg.gx = layout.groupGridX;
+            sg.gy = layout.groupGridY;
+        }
+        if (sg.gx <= 1 || sg.gy <= 1) return false;
+        sg.cr = sg.cx + container.w();
+        sg.cb = sg.cy + container.h();
+        sg.ox = sg.cx + lm;
+        sg.oy = sg.cy + tm;
+        sg.lastX = sg.ox + max(0, (sg.cr - rm - sg.ox) / sg.gx) * sg.gx;
+        sg.lastY = sg.oy + max(0, (sg.cb - bm - sg.oy) / sg.gy) * sg.gy;
+        return true;
+    }
+
+    /// The grid position nearest to `v` on the positions `first`,
+    /// `first + grid` ... `last`, or one of `edges` when that is nearer:
+    /// the container's own edges, so a widget can still fill it.
+    private static int snapToGrid(int v, int first, int grid, int last, const(int)[] edges...)
+    {
+        import std.algorithm : clamp;
+        import std.math : abs, floor;
+        int k = cast(int) floor((v - first) / cast(double) grid + 0.5);
+        int g = first + clamp(k, 0, (last - first) / grid) * grid;
+        foreach (e; edges)
+            if (abs(e - v) < abs(g - v)) g = e;
+        return g;
+    }
+
+    /// The grid position after `v` in direction `dir` (+1 or -1), on the
+    /// positions `first`, `first + grid` ... `last`; `v` itself when
+    /// there is none that way. A `v` between two positions goes to the
+    /// one on that side.
+    private static int nextGridPos(int v, int dir, int first, int grid, int last)
+    {
+        import std.math : ceil, floor;
+        double k = (v - first) / cast(double) grid;
+        int n = dir > 0 ? cast(int) floor(k) + 1 : cast(int) ceil(k) - 1;
+        int p = first + n * grid;
+        if (p < first) p = first;
+        if (p > last) p = last;
+        return (dir > 0 ? p > v : p < v) ? p : v;
+    }
+
+    /// Puts the rectangle of a new widget about to go into `container` on
+    /// its grid, if it has one (see `gridOf()`): the top-left corner
+    /// moves to the next grid position right of and below it (at least
+    /// the margin), and the right and bottom edges to the nearest one,
+    /// at least one step on.
+    package(fluid) void snapNewToGrid(Widget container, ref int x, ref int y, ref int w, ref int h)
+    {
+        import std.algorithm : max;
+        import std.math : ceil;
+        SnapGrid sg;
+        if (!gridOf(container, sg)) return;
+        int nx = sg.ox + max(0, cast(int) ceil((x - sg.ox) / cast(double) sg.gx)) * sg.gx;
+        int ny = sg.oy + max(0, cast(int) ceil((y - sg.oy) / cast(double) sg.gy)) * sg.gy;
+        int nr = snapToGrid(nx + w, sg.ox, sg.gx, sg.lastX);
+        int nb = snapToGrid(ny + h, sg.oy, sg.gy, sg.lastY);
+        if (nr <= nx) nr = nx + sg.gx;
+        if (nb <= ny) nb = ny + sg.gy;
+        x = nx; y = ny; w = nr - nx; h = nb - ny;
+    }
+
+    /// The area `w` takes on screen including a label drawn outside it.
+    private static void labelBounds(Widget w, out int x, out int y, out int r, out int t)
+    {
+        x = w.x(); y = w.y(); r = w.x() + w.w(); t = w.y() + w.h();
+        if (w.alignment() & fl.enumerations.alignInside) return;
+        int ww, hh;
+        w.measureLabel(ww, hh);
+        if (w.alignment() & fl.enumerations.alignTop) y -= hh;
+        else if (w.alignment() & fl.enumerations.alignBottom) t += hh;
+        else if (w.alignment() & fl.enumerations.alignLeft) x -= ww + 4;
+        else if (w.alignment() & fl.enumerations.alignRight) r += ww + 4;
+    }
+
+    /// Draws the snap grid of `g` (see `gridOf()`) as dots wherever none
+    /// of its visible children or their outside labels are, then does
+    /// the same for every visible container inside it, so each area
+    /// shows the grid of the innermost container that holds it.
+    private void drawGridDots(FlGroup g)
+    {
+        int[4][] covered;
+        Widget[] containers;
+        foreach (i; 0 .. g.children())
+        {
+            auto c = g.child(i);
+            if (!c.visible() || cast(Window) c !is null) continue;
+            int x, y, r, t;
+            labelBounds(c, x, y, r, t);
+            covered ~= [x, y, r, t];
+            auto n = live_.nodeOf.get(c, null);
+            if (n !is null && n.canHaveChildren() && cast(FlGroup) c !is null)
+                containers ~= c;
+        }
+
+        SnapGrid sg;
+        if (gridOf(g, sg))
+        {
+            fl_color(fl.enumerations.red); // the colour of Fluid's other guides
+            for (int y = sg.oy; y <= sg.lastY; y += sg.gy)
+                for (int x = sg.ox; x <= sg.lastX; x += sg.gx)
+                {
+                    bool hidden;
+                    foreach (ref b; covered)
+                        if (x >= b[0] && x < b[2] && y >= b[1] && y < b[3]) { hidden = true; break; }
+                    if (!hidden) fl.draw.point(x, y);
+                }
+        }
+
+        foreach (c; containers)
+            drawGridDots(cast(FlGroup) c);
     }
 
     /// See `draw()`'s own doc comment. Recurses into every child,
@@ -826,7 +1041,7 @@ final class ProjectCanvas : OverlayWindow
     /// function (unlike `overlapHatch()` below) never skipped hidden
     /// widgets in the first place. Not `widget_panel.fl`-specific: any
     /// project with a `TextEditor`/`TextDisplay` on an inactive Tabs
-    /// page hits this once "Show Restricted Areas" is on. Treating
+    /// page hits this once "Show Overlapping Areas" is on. Treating
     /// `TextDisplay` as an opaque leaf (matching how FLTK's own
     /// node-tree walk implicitly treats it, having no way to do
     /// otherwise) is the fix, not fixing the scrollbars' own placeholder
@@ -846,7 +1061,8 @@ final class ProjectCanvas : OverlayWindow
         foreach (i; 0 .. g.children())
         {
             if (auto cg = cast(FlGroup) g.child(i))
-                if (cast(Scroll) cg is null && cast(TextDisplay) cg is null && cast(Window) cg is null)
+                if (cast(Scroll) cg is null && cast(TextDisplay) cg is null
+                    && cast(MarkdownEditor) cg is null && cast(Window) cg is null)
                     outOfBoundsHatch(cg, cg.x(), cg.y(), cg.w(), cg.h());
         }
     }
@@ -912,7 +1128,8 @@ final class ProjectCanvas : OverlayWindow
             widgets ~= c;
             depths ~= depth;
             if (auto cg = cast(FlGroup) c)
-                if (cast(TextDisplay) cg is null && cast(Window) cg is null)
+                if (cast(TextDisplay) cg is null && cast(MarkdownEditor) cg is null
+                    && cast(Window) cg is null)
                     collectWithDepth(cg, depth + 1, widgets, depths);
         }
     }
@@ -943,13 +1160,71 @@ final class ProjectCanvas : OverlayWindow
         }
     }
 
+    /// Marks the resizable widget of the window and of every group in
+    /// it with orange dotted lines just outside its edges, running across
+    /// the whole window or group: widgets between the vertical lines grow
+    /// and shrink in width, those right of them move, and likewise
+    /// vertically. Drawn under the widgets, like the grid dots: only the
+    /// gaps between them show the lines. An edge of the resizable widget
+    /// that reaches the window's or group's edge has its line drawn just
+    /// inside that edge, so a resizable widget filling the whole window
+    /// shows a dotted frame along the window's border. Nothing is drawn where everything
+    /// scales (no resizable child) or nothing resizes (a window without
+    /// one), and not for a flex or grid, which lay out their children
+    /// themselves.
+    private void drawResizableLines()
+    {
+        import std.algorithm : min, max;
+        enum spacing = 3;
+        auto col = useColor(rgbColor(255, 140, 0));
+        void visit(Node n)
+        {
+            auto g = cast(FlGroup) live_.widgetOf.get(n, null);
+            if (g !is null && (n is root_ || g.visibleR())
+                && cast(Flex) g is null && cast(Grid) g is null)
+            {
+                auto r = g.resizable();
+                if (r !is null && r !is g && r.visible())
+                {
+                    int[4][] covered;
+                    foreach (i; 0 .. g.children())
+                    {
+                        auto c = g.child(i);
+                        // The resizable widget itself doesn't hide its
+                        // lines: one that reaches the container's edge
+                        // has that line drawn just inside it.
+                        if (c is r || !c.visible() || cast(Window) c !is null) continue;
+                        int x, y, rt, t;
+                        labelBounds(c, x, y, rt, t);
+                        covered ~= [x, y, rt, t];
+                    }
+                    void dot(int x, int y)
+                    {
+                        foreach (ref b; covered)
+                            if (x >= b[0] && x < b[2] && y >= b[1] && y < b[3]) return;
+                        fl.draw.point(x, y);
+                    }
+                    int gx = n is root_ ? 0 : g.x(), gy = n is root_ ? 0 : g.y();
+                    int gr = gx + g.w() - 1, gb = gy + g.h() - 1;
+                    int left = max(r.x() - 1, gx), right = min(r.x() + r.w(), gr);
+                    int top = max(r.y() - 1, gy), bottom = min(r.y() + r.h(), gb);
+                    for (int y = gy; y <= gb; y += spacing) { dot(left, y); dot(right, y); }
+                    for (int x = gx; x <= gr; x += spacing) { dot(x, top); dot(x, bottom); }
+                }
+            }
+            foreach (c; n.children)
+                if (cast(WindowNode) c is null) visit(c);
+        }
+        visit(root_);
+    }
+
     override void drawOverlay()
     {
         if (overlaysHidden && dragMode_ == dragNone) return;
 
         fl_color(fl.enumerations.red);
 
-        // "Show Restricted Areas" (`Fluid.show_restricted`).
+        // "Show Overlapping Areas" (`Fluid.show_restricted`).
         // Matches FLTK's own placement in `Window_Node
         // ::draw_overlay()` exactly: after the `overlaysHidden` guard
         // above, but *before* the rubber-band box-select check below,
@@ -964,6 +1239,7 @@ final class ProjectCanvas : OverlayWindow
             overlapHatch(this);
             fl_color(fl.enumerations.red);
         }
+
 
         // Rubber-band box-select in progress -- draws just the box
         // outline and returns, skipping the persistent per-widget
@@ -1068,9 +1344,9 @@ final class ProjectCanvas : OverlayWindow
         // Ported from `Window_Node::draw_overlay()`'s own trailing
         // `if (Fluid.show_guides && (drag & (FD_DRAG|FD_TOP|FD_LEFT|
         // FD_BOTTOM|FD_RIGHT))) { ... Snap_Action::draw_all(data); }` --
-        // draws whichever guide(s) `checkAll()` found to be the winning
-        // match during the current drag (`lastSnapData_`, populated by
-        // `Event.drag` right before this same `redrawOverlay()` fires).
+        // draws every guide the dragged widget meets exactly
+        // (`lastSnapData_`, populated by `Event.drag` right before this
+        // same `redrawOverlay()` fires).
         if (showGuides && dragMode_ != dragNone)
             drawAll(lastSnapData_);
     }
@@ -1128,16 +1404,8 @@ final class ProjectCanvas : OverlayWindow
             if (wp is null) continue;
             auto wgt = *wp;
             any = true;
-            int x = wgt.x(), y = wgt.y(), r = wgt.x() + wgt.w(), t = wgt.y() + wgt.h();
-            if (!(wgt.alignment() & fl.enumerations.alignInside))
-            {
-                int ww, hh;
-                wgt.measureLabel(ww, hh);
-                if (wgt.alignment() & fl.enumerations.alignTop) y -= hh;
-                else if (wgt.alignment() & fl.enumerations.alignBottom) t += hh;
-                else if (wgt.alignment() & fl.enumerations.alignLeft) x -= ww + 4;
-                else if (wgt.alignment() & fl.enumerations.alignRight) r += ww + 4;
-            }
+            int x, y, r, t;
+            labelBounds(wgt, x, y, r, t);
             if (x < bx) bx = x;
             if (y < by) by = y;
             if (r > br) br = r;
@@ -1165,6 +1433,9 @@ final class ProjectCanvas : OverlayWindow
             auto wgt = live_.widgetOf.get(n, null);
             if (wgt is null) continue;
             dragOrigins_ ~= DragOrigin(wn, wgt.x(), wgt.y(), wgt.w(), wgt.h());
+            // A synchronized resize of a group works from its layout as
+            // the drag starts.
+            if (auto g = wgt.asGroup()) forgetSizes(g);
         }
     }
 
@@ -1716,6 +1987,36 @@ final class ProjectCanvas : OverlayWindow
             lastSnapData_ = SnapData.init;
             SnapData data;
             bool haveGuideData = showGuides && dragMode_ != dragNone && dragOrigins_.length > 0;
+
+            // With a grid set for the container the selection is in, the
+            // dragged edges always land on a grid position (or on one of
+            // the container's own edges), and the other guides
+            // are not used: they would pull edges off the grid.
+            if (haveGuideData)
+            {
+                Widget pw;
+                if (auto pn = dragOrigins_[0].node.parent)
+                    pw = live_.widgetOf.get(pn, null);
+                SnapGrid sg;
+                if (gridOf(pw, sg))
+                {
+                    int bw = dragBr_ - dragBx_, bh = dragBt_ - dragBy_;
+                    if (dragMode_ & dragMove)
+                    {
+                        ddx = snapToGrid(dragBx_ + ddx, sg.ox, sg.gx, sg.lastX, sg.cx, sg.cr - bw) - dragBx_;
+                        ddy = snapToGrid(dragBy_ + ddy, sg.oy, sg.gy, sg.lastY, sg.cy, sg.cb - bh) - dragBy_;
+                    }
+                    else
+                    {
+                        if (dragMode_ & dragLeft) ddx = snapToGrid(dragBx_ + ddx, sg.ox, sg.gx, sg.lastX, sg.cx) - dragBx_;
+                        if (dragMode_ & dragRight) ddx = snapToGrid(dragBr_ + ddx, sg.ox, sg.gx, sg.lastX, sg.cr) - dragBr_;
+                        if (dragMode_ & dragTop) ddy = snapToGrid(dragBy_ + ddy, sg.oy, sg.gy, sg.lastY, sg.cy) - dragBy_;
+                        if (dragMode_ & dragBottom) ddy = snapToGrid(dragBt_ + ddy, sg.oy, sg.gy, sg.lastY, sg.cb) - dragBt_;
+                    }
+                    haveGuideData = false;
+                }
+            }
+
             if (haveGuideData)
             {
                 data.dx = ddx; data.dy = ddy;
@@ -1723,6 +2024,9 @@ final class ProjectCanvas : OverlayWindow
                 data.drag = dragMode_;
                 data.wgt = live_.widgetOf.get(dragOrigins_[0].node, null);
                 data.win = this;
+                foreach (o; dragOrigins_)
+                    if (auto dw = o.node in live_.widgetOf)
+                        data.dragged ~= *dw;
                 int pw, ph;
                 if (auto pn = dragOrigins_[0].node.parent)
                     if (auto pwid = pn in live_.widgetOf)
@@ -1739,7 +2043,9 @@ final class ProjectCanvas : OverlayWindow
                 if (data.yDist < 4) ddy = data.dyOut;
             }
 
-            if (ddx != 0 || ddy != 0)
+            // Once the drag has moved anything, a delta back to 0 (snapped onto
+            // the starting position) must still be applied.
+            if (ddx != 0 || ddy != 0 || dragMoved_)
             {
                 if (!dragMoved_)
                 {
@@ -1901,11 +2207,10 @@ final class ProjectCanvas : OverlayWindow
             dragOrigins_ = [];
             // `lastSnapData_` must be reset here, at the end of this
             // drag, not only at the *start* of the
-            // next `Event.drag`: otherwise the winning snap guide's widget reference (`bestMatch`,
-            // cached on the module-level `SnapAction` instances in
-            // `fluid.snap_action`, keyed off this same `SnapData`'s own
-            // `matches()` check) would survive indefinitely past this drag's
-            // own completion. `drawOverlay()` unconditionally re-runs
+            // next `Event.drag`: otherwise its widget references (`wgt`,
+            // `dragged`, and the sibling guides `drawAll()` finds from
+            // them) would survive indefinitely past this drag's own
+            // completion. `drawOverlay()` unconditionally re-runs
             // `drawAll(lastSnapData_)` on *every* overlay repaint, drag
             // or not -- so if that referenced widget were later destroyed
             // by anything else entirely (Delete, Cut, Group/Ungroup, ...)
@@ -1935,11 +2240,11 @@ final class ProjectCanvas : OverlayWindow
             // `FL_KEYBOARD`/`ARROW:` case -- Shift resizes (grows/shrinks
             // the bottom-right corner) instead of moving, matching
             // FLTK's own `drag = event_state(FL_SHIFT) ? (FD_RIGHT|
-            // FD_BOTTOM) : FD_DRAG` exactly. Ctrl/Cmd steps by the
-            // project's own move/resize snap-grid size (`fluid.snap_
-            // action.getMoveStepsize()`/`getResizeStepsize()`, the same
-            // ones a mouse-drag already snaps to) instead of 1px, ported
-            // from FLTK's own `Fl::event_state(FL_COMMAND)` check.
+            // FD_BOTTOM) : FD_DRAG` exactly. In a container with a grid
+            // (`gridOf()`) the step goes to the next grid position and
+            // Ctrl/Cmd makes it 1 pixel; elsewhere the step is 1 pixel and
+            // Ctrl/Cmd makes it the preset's move/resize step size
+            // (`fluid.snap_action.getMoveStepsize()`/`getResizeStepsize()`).
             // Reuses `beginDrag()`/`applyDrag()` (the same machinery a
             // real mouse-drag uses) rather than duplicating the edge-
             // clamping math -- matches FLTK's own reuse of `newdx()`
@@ -1959,23 +2264,51 @@ final class ProjectCanvas : OverlayWindow
                 int sbx, sby, sbr, sbt;
                 if (selectionBounds(sbx, sby, sbr, sbt))
                 {
-                    int step = 1;
-                    if (fl.core.eventState() & stateCommand)
-                    {
-                        int xStep, yStep;
-                        if (fl.core.eventShift())
-                            getResizeStepsize(xStep, yStep);
-                        else
-                            getMoveStepsize(xStep, yStep);
-                        step = ndx != 0 ? xStep : yStep;
-                    }
-
+                    bool ctrl = (fl.core.eventState() & stateCommand) != 0;
                     DragFlag flag = fl.core.eventShift() ? (dragRight | dragBottom) : dragMove;
                     beginDrag(flag, sbx, sby, sbr, sbt, eventX(), eventY());
                     if (dragOrigins_.length)
                     {
+                        // In a container with a grid, the moved (or, with
+                        // Shift, the resized right or bottom) edge goes to
+                        // the next grid position; Ctrl steps 1 pixel
+                        // instead. Without a grid, Ctrl steps by the
+                        // preset's move or resize step.
+                        Widget pw;
+                        if (auto pn = dragOrigins_[0].node.parent)
+                            pw = live_.widgetOf.get(pn, null);
+                        SnapGrid sg;
+                        int mdx = ndx, mdy = ndy;
+                        if (!ctrl && gridOf(pw, sg))
+                        {
+                            bool resize = (flag & dragRight) != 0;
+                            if (ndx != 0)
+                            {
+                                int v = resize ? sbr : sbx;
+                                int nv = nextGridPos(v, ndx, sg.ox, sg.gx, sg.lastX);
+                                if (resize && nv <= sbx) nv = v;
+                                mdx = nv - v;
+                            }
+                            if (ndy != 0)
+                            {
+                                int v = resize ? sbt : sby;
+                                int nv = nextGridPos(v, ndy, sg.oy, sg.gy, sg.lastY);
+                                if (resize && nv <= sby) nv = v;
+                                mdy = nv - v;
+                            }
+                        }
+                        else if (ctrl && !gridOf(pw, sg))
+                        {
+                            int xStep, yStep;
+                            if (fl.core.eventShift())
+                                getResizeStepsize(xStep, yStep);
+                            else
+                                getMoveStepsize(xStep, yStep);
+                            mdx = ndx * xStep;
+                            mdy = ndy * yStep;
+                        }
                         if (onBeforeGeometryEdit !is null) onBeforeGeometryEdit();
-                        applyDrag(ndx * step, ndy * step);
+                        applyDrag(mdx, mdy);
                         relayoutDraggedChildren(fl.core.eventShift() ? 0 : key);
                         redraw();
                         commitDragGeometry();
@@ -2249,6 +2582,65 @@ unittest
     assert(opened is btn1);
 
     fl.core.eventX(0); fl.core.eventY(0); fl.core.eventClicks(0);
+}
+
+unittest
+{
+    // Resizing Applies Resizable Attribute: the children follow the window by its
+    // resizable widget, from the layout as it stands when the run of
+    // resizes starts; with it off, and when the window is sized to its
+    // node (undo, redo, the W and H fields), they stay put.
+    import fl.group : FlGroup;
+    FlGroup.current(null);
+
+    auto win = new WindowNode();
+    win.typeName = "Window";
+    win.x = 0; win.y = 0; win.w = 400; win.h = 160;
+    win.hasXywh = true;
+
+    WidgetNode mk(int x, int y, int w, int h)
+    {
+        auto n = new WidgetNode();
+        n.typeName = "Input";
+        n.x = x; n.y = y; n.w = w; n.h = h;
+        n.hasXywh = true;
+        win.addChild(n);
+        return n;
+    }
+    auto name = mk(96, 12, 288, 24);
+    auto city = mk(252, 84, 132, 24);
+    city.resizableFlag = true;
+    auto canvas = new ProjectCanvas(win);
+    auto nameW = canvas.liveTree().widgetOf[name];
+    auto cityW = canvas.liveTree().widgetOf[city];
+
+    // Off: only the window changes.
+    canvas.resize(0, 0, 500, 160);
+    assert(nameW.w() == 288 && cityW.x() == 252 && cityW.w() == 132);
+
+    // On: City takes the extra width, Name (spanning City) widens with
+    // it, measured from the layout at 500 wide, not at 400.
+    canvas.allowLayout = true;
+    canvas.resize(0, 0, 600, 160);
+    assert(cityW.x() == 252 && cityW.w() == 232);
+    assert(nameW.x() == 96 && nameW.w() == 388);
+
+    // Shrinking and growing back returns everything to where it was.
+    canvas.resize(0, 0, 300, 160);
+    canvas.resize(0, 0, 600, 160);
+    assert(cityW.x() == 252 && cityW.w() == 232);
+    assert(nameW.x() == 96 && nameW.w() == 388);
+
+    // A widget moved in between: the next resize starts from there.
+    cityW.resize(262, 84, 222, 24);
+    canvas.resize(0, 0, 650, 160);
+    assert(cityW.x() == 262 && cityW.w() == 272);
+
+    // Sized to the node: the children stay put.
+    win.w = 400;
+    canvas.sizeToNode();
+    assert(canvas.w() == 400);
+    assert(cityW.x() == 262 && cityW.w() == 272);
 }
 
 unittest

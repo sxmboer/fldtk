@@ -933,6 +933,7 @@ abstract class Browser_ : FlGroup
 
         if (super.handle(event)) return 1;
         if (wp.deleted()) return 1;
+        if (event == Event.mouseWheel) return wheelToScrollbars(scrollbar, hscrollbar);
 
         int X, Y, W, H;
         bbox(X, Y, W, H);

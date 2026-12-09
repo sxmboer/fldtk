@@ -4,6 +4,12 @@
  * unchanged from Forms", per FLTK's own comment) showing all 256
  * legacy colormap entries as an 8x32 grid of swatches; click, drag, or
  * arrow-key/Enter/Escape to pick one and return it as a `Color`.
+ * Hovering over a swatch shows a tooltip with its number, its name if
+ * it has one, its current RGB value, and, for the colors that can come
+ * from the desktop (foreground, background 2, selection, the background
+ * color) or are computed from the background color (the gray ramp),
+ * where they come from: the desktop's colors where the program reads
+ * them (`fl.core.getSystemColors()`), otherwise fldtk's defaults.
  *
  * `ColorMenu` holds `fl.core.grab()` while open: a single-widget grab
  * owner, like `fl.menu_popup`'s popup engine, not the `modal()`
@@ -18,6 +24,7 @@ import fl.group : FlGroup;
 import fl.window : Window;
 import fl.draw : drawBoxAt;
 import fl.core;
+static import fl.tooltip;
 
 private enum boxsize = 14;
 private enum border = 4;
@@ -72,7 +79,26 @@ private final class ColorMenu : Window
         int c = which_;
         switch (event)
         {
+        case Event.move:
+            {
+                int X = fl.core.eventX() - border, Y = fl.core.eventY() - border;
+                if (X >= 0 && X < 8 * boxsize && Y >= 0 && Y < 32 * boxsize)
+                {
+                    X /= boxsize;
+                    Y /= boxsize;
+                    fl.tooltip.enterArea(this, X * boxsize + border, Y * boxsize + border,
+                        boxsize, boxsize, swatchTip(8 * Y + X));
+                }
+                else
+                    fl.tooltip.exit(this);
+            }
+            return 1;
+        case Event.leave:
+            fl.tooltip.exit(this);
+            return 1;
         case Event.push:
+            fl.tooltip.dismissNow();
+            goto case Event.drag;
         case Event.drag:
             {
                 int X = fl.core.eventXRoot() - x() - border;
@@ -143,8 +169,88 @@ private final class ColorMenu : Window
         done_ = false;
         while (!done_) fl.core.wait();
         fl.core.grab(null);
+        fl.tooltip.dismissNow();
         return which_;
     }
+}
+
+/// The tooltip of swatch `c`: its number and name, a note for the colors
+/// computed from the system's colors, and its current RGB value.
+private string swatchTip(int c)
+{
+    import std.format : format;
+
+    static immutable string[16] basic = ["Foreground", "Red", "Green", "Yellow", "Blue",
+        "Magenta", "Cyan", "Background 2", "Inactive", "Muted red", "Muted green",
+        "Muted yellow", "Muted blue", "Muted magenta", "Muted cyan", "Selection"];
+    enum source = "the desktop's if the program reads it,\notherwise fldtk's default.";
+    string name, note;
+    if (c < 16)
+    {
+        name = basic[c];
+        if (c == foregroundColor) note = "The text color: " ~ source;
+        else if (c == background2Color) note = "The background of text fields and lists:\n" ~ source;
+        else if (c == selectionColor) note = "The selection color: " ~ source;
+    }
+    else if (c < grayRamp)
+    {
+        name = "Free color";
+        note = "For a program's own colors (fl.core.setColor()).";
+    }
+    else if (c < colorCube)
+    {
+        switch (c)
+        {
+        case gray0: name = "Gray 0"; break;
+        case dark3: name = "Dark 3"; break;
+        case dark2: name = "Dark 2"; break;
+        case dark1: name = "Dark 1"; break;
+        case backgroundColor: name = "Background"; break;
+        case light1: name = "Light 1"; break;
+        case light2: name = "Light 2"; break;
+        case light3: name = "Light 3"; break;
+        default: name = format("Gray %d of %d", c - grayRamp, numGray - 1); break;
+        }
+        note = c == backgroundColor
+            ? "The window background color: " ~ source ~ "\nThe grays 32 to 55 are computed from it."
+            : "Computed from the window background color (49):\nit changes when that color changes.";
+    }
+    else
+    {
+        switch (c)
+        {
+        case black: name = "Black"; break;
+        case red: name = "Red"; break;
+        case green: name = "Green"; break;
+        case yellow: name = "Yellow"; break;
+        case blue: name = "Blue"; break;
+        case magenta: name = "Magenta"; break;
+        case cyan: name = "Cyan"; break;
+        case darkRed: name = "Dark red"; break;
+        case darkGreen: name = "Dark green"; break;
+        case darkYellow: name = "Dark yellow"; break;
+        case darkBlue: name = "Dark blue"; break;
+        case darkMagenta: name = "Dark magenta"; break;
+        case darkCyan: name = "Dark cyan"; break;
+        case white: name = "White"; break;
+        default: break;
+        }
+    }
+    ubyte r, g, b;
+    getColor(cast(Color) c, r, g, b);
+    string text = name.length ? format("Color %d: %s", c, name) : format("Color %d", c);
+    if (note.length) text ~= "\n" ~ note;
+    return text ~ format("\n#%02x%02x%02x", r, g, b);
+}
+
+unittest
+{
+    assert(swatchTip(white) == "Color 255: White\n#ffffff");
+    assert(swatchTip(215) == "Color 215\n#ffffbf");
+    import std.algorithm : canFind;
+    assert(swatchTip(46).canFind("Gray 14 of 23") && swatchTip(46).canFind("window background color (49)"));
+    assert(swatchTip(light2).canFind("Light 2"));
+    assert(swatchTip(backgroundColor).canFind("otherwise fldtk's default"));
 }
 
 /**

@@ -156,6 +156,7 @@ static this()
     registry["HtmlView"] = () => cast(Node) new WidgetNode();
     // A Group in the library, a leaf here, like HtmlView.
     registry["MarkdownView"] = () => cast(Node) new WidgetNode();
+    registry["MarkdownEditor"] = () => cast(Node) new WidgetNode();
     reg("Check_Browser", () => cast(Node) new WidgetNode());
     registry["CheckBrowser"] = () => cast(Node) new WidgetNode();
     reg("File_Browser", () => cast(Node) new WidgetNode());

@@ -241,7 +241,6 @@ void outputWin(SimpleGl3Window gl)
     auto lb = new LightButton(300, 280, 500, 20, "Double-Buffered");
     lb.callback((w) { toggleDouble(w, gl); });
     lb.value(true);
-    output.buffer(new TextBuffer());
 }
 
 void addOutput(string text)

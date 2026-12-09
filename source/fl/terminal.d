@@ -2816,6 +2816,7 @@ class Terminal : FlGroup
     override int handle(Event e)
     {
         int ret = super.handle(e);
+        if (e == Event.mouseWheel && !ret) ret = wheelToScrollbars(scrollbar, hscrollbar);
         if (fl.core.eventInside(scrollbar)) return ret;
         if (fl.core.eventInside(hscrollbar)) return ret;
         switch (e)

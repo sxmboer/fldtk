@@ -28,7 +28,7 @@
  * root, and `load()`/`save()` back a standalone `.fll` file the same
  * way (a `Preferences` opened directly against a file path, vendor
  * `layout.fluid.fldtk`). One deliberate simplification, shared
- * with the Settings dialog's User tab: `menuLabel()` is FLTK's
+ * with the Settings dialog's Style tab: `menuLabel()` is FLTK's
  * `menu_label`, the name prefixed with the `@fd_beaker`/`@fd_user`/
  * `@fd_project`/`@fd_file` symbol for its storage location.
  */
@@ -498,6 +498,8 @@ final class LayoutList
         if (ix < 0 || ix >= list_.length) return;
         if (list_[ix].storage == ToolStore.internal) return;
         list_ = list_.remove(ix);
+        // The selection stays on the same suite when one before it goes.
+        if (ix < currentSuite_) currentSuite_--;
         if (currentSuite_ >= list_.length) currentSuite_ = cast(int) list_.length - 1;
     }
 
@@ -930,4 +932,18 @@ unittest
     r.readValue();
     assert(r.readToken() == "current_suite");
     assert(r.readValue() == "Proj");
+}
+
+unittest
+{
+    // Removing a suite listed before the selected one keeps the same
+    // suite selected.
+    auto list = new LayoutList();
+    int proj = list.add("Proj");
+    list[proj].storage = ToolStore.project;
+    int mine = list.add("Mine");
+    list[mine].storage = ToolStore.user;
+    list.currentSuite(mine);
+    list.removeAll(ToolStore.project);
+    assert(list[list.currentSuiteIndex()].name == "Mine");
 }

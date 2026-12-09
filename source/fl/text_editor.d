@@ -117,10 +117,7 @@ class TextEditor : TextDisplay
     {
         super(x, y, w, h, label);
 
-        showCursor(true); // buffer() is null here, so this only sets
-                           // cursorOn_ -- see fl.text_display's
-                           // showCursor(), matching FLTK's direct
-                           // `mCursorOn = 1;` assignment exactly.
+        showCursor(true);
         insertMode_ = true;
         keyBindings_ = null;
         setFlag(Flag.macUseAccentsMenu);
@@ -134,7 +131,11 @@ class TextEditor : TextDisplay
     /// If non-zero, new text is inserted before the current cursor
     /// position; otherwise new text replaces text at the current cursor
     /// position (overstrike mode).
-    void insertMode(bool b) { insertMode_ = b; }
+    void insertMode(bool b)
+    {
+        insertMode_ = b;
+        redrawCursorArea(); // the cursor is a box in overwrite mode
+    }
     bool insertMode() const { return insertMode_; }
 
     /// Enables (val=true) or disables (val=false, the default) Tab
@@ -485,10 +486,13 @@ class TextEditor : TextDisplay
     static int kfIgnore(int, TextEditor) { return 0; }
 
     /// Deletes the selection, or the character to the left of the
-    /// cursor if there is no selection.
+    /// cursor if there is no selection; with Ctrl held, back to the start
+    /// of the word (or the one before), where Ctrl+Left goes.
     static int kfBackspace(int, TextEditor e)
     {
-        if (!e.buffer().selected() && e.moveLeft())
+        if (!e.buffer().selected() && ctrlHeld())
+            selectWordAside(e, false);
+        else if (!e.buffer().selected() && e.moveLeft())
         {
             int p1 = e.insertPosition();
             int p2 = e.buffer().nextChar(p1);
@@ -499,6 +503,27 @@ class TextEditor : TextDisplay
         e.setChanged();
         if (e.when() & whenChanged) e.doCallback(CallbackReason.changed);
         return 1;
+    }
+
+    // Whether Ctrl is held without Alt or Meta (Ctrl+Backspace and
+    // Ctrl+Delete delete by word).
+    private static bool ctrlHeld()
+    {
+        int st = fl.core.eventState();
+        return (st & stateCtrl) && !(st & (stateAlt | stateMeta));
+    }
+
+    // Selects from the cursor to where Ctrl+Right (forward) or Ctrl+Left
+    // moves it: to the next word's start, or to the start of the word
+    // the cursor is in or the one before.
+    private static void selectWordAside(TextEditor e, bool forward)
+    {
+        int p = e.insertPosition();
+        if (forward) e.nextWord();
+        else e.previousWord();
+        int q = e.insertPosition();
+        e.insertPosition(p);
+        if (q != p) e.buffer().select(p < q ? p : q, p < q ? q : p);
     }
 
     /// Inserts a newline at the current cursor position.
@@ -694,6 +719,10 @@ class TextEditor : TextDisplay
     /// Moves the text cursor down one page. Same as kfMove(pageDown, e).
     static int kfPageDown(int, TextEditor e) { return kfMove(pageDown, e); }
 
+    // In overwrite mode the cursor is a box around the character it
+    // replaces.
+    override protected bool overwriteCursor() const { return !insertMode_; }
+
     /// Toggles insert/overstrike mode.
     static int kfInsert(int, TextEditor e)
     {
@@ -702,10 +731,13 @@ class TextEditor : TextDisplay
     }
 
     /// Deletes the selection, or the character under the cursor if
-    /// there is no selection.
+    /// there is no selection; with Ctrl held, up to the next word's
+    /// start, where Ctrl+Right goes.
     static int kfDelete(int, TextEditor e)
     {
-        if (!e.buffer().selected())
+        if (!e.buffer().selected() && ctrlHeld())
+            selectWordAside(e, true);
+        else if (!e.buffer().selected())
         {
             int p1 = e.insertPosition();
             int p2 = e.buffer().nextChar(p1);
@@ -1160,4 +1192,49 @@ unittest
 
     FlGroup.current(null);
     fl.core.resetForTest();
+}
+
+unittest
+{
+    // Ctrl+Backspace and Ctrl+Delete delete by word.
+    import fl.group : FlGroup;
+    FlGroup.current(null);
+    scope (exit)
+    {
+        FlGroup.current(null);
+        fl.core.eState_ = 0;
+    }
+    auto e = new TextEditor(0, 0, 200, 100);
+    auto buf = new TextBuffer();
+    e.buffer(buf);
+    buf.text("one two, three");
+    fl.core.eState_ = stateCtrl;
+    e.insertPosition(6);                     // in "two"
+    TextEditor.kfBackspace(backSpace, e);
+    assert(buf.text() == "one o, three", buf.text());
+    assert(e.insertPosition() == 4);
+    TextEditor.kfDelete(deleteKey, e);       // to the next word's start
+    assert(buf.text() == "one three", buf.text());
+    e.insertPosition(4);
+    TextEditor.kfBackspace(backSpace, e);    // back over the space, to "one"'s start
+    assert(buf.text() == "three", buf.text());
+    fl.core.eState_ = 0;
+    e.insertPosition(5);
+    TextEditor.kfBackspace(backSpace, e);    // without Ctrl, one character
+    assert(buf.text() == "thre");
+}
+
+unittest
+{
+    // In overwrite mode the cursor is a box.
+    import fl.group : FlGroup;
+    FlGroup.current(null);
+    scope (exit) FlGroup.current(null);
+    auto e = new TextEditor(0, 0, 200, 100);
+    e.buffer(new TextBuffer());
+    assert(!e.overwriteCursor());
+    TextEditor.kfInsert(insert, e);
+    assert(e.overwriteCursor() && !e.insertMode());
+    TextEditor.kfInsert(insert, e);
+    assert(!e.overwriteCursor());
 }

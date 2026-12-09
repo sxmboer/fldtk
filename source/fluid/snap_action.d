@@ -2,10 +2,12 @@
  * Ported from FLTK's `fluid::app::Snap_Action` (`fluid/app/
  * Snap_Action.h`/`.cxx`) -- the drag-time alignment/size-hint guide
  * system: while dragging or resizing a selected widget on the design
- * canvas, FLTK finds and draws snap points against the window's
- * own margins/grid, the parent group's margins/grid, and sibling
- * widgets' edges/centers, and actually snaps the drag to the closest
- * one. `fluid.canvas.ProjectCanvas`'s own drag code has real move/resize
+ * canvas, it finds and draws snap points against the window's
+ * own edges and margins, the parent group's edges and margins, and
+ * sibling widgets' edges, and snaps the drag to the closest one. A
+ * layout grid is not handled here: the canvas shows it and snaps to it
+ * itself (`ProjectCanvas.gridOf()`), and these actions are not used in
+ * a container that has one. `fluid.canvas.ProjectCanvas`'s own drag code has real move/resize
  * and real snapping and guide-line drawing.
  *
  * See `fluid.layout_suite`'s own top comment for what's ported of the
@@ -146,13 +148,10 @@ unittest
 // `Event.drag` case, where `checkAll()` now runs, and `drawOverlay()`,
 // where `drawAll()` now runs).
 //
-// **Scope: all 30 snap actions FLTK registers (`Snap_Action::list[]`)**:
-// window edge/margin (8), group edge/margin (8), tabs margin (2), sibling
-// alignment (8), widget-ideal-size resize feedback (2), and grid snapping
-// (`SnapGrid`/`SnapWindowGrid`/`SnapGroupGrid`, ported from
-// `Fd_Snap_Grid`/`_Window_Grid`/`_Group_Grid`, plus the `drawGrid()`
-// crosshair-cluster helper -- `Snap_Action.cxx`'s own file-static
-// `draw_grid()`) are ported. `SnapWidgetIdealWidth`/`Height` are the
+// **Scope**: window edge/margin (8), group edge/margin (8), tabs margin
+// (2), sibling alignment (8) and widget-ideal-size resize feedback (2).
+// The layout grid is the canvas's own (see the top comment).
+// `SnapWidgetIdealWidth`/`Height` are the
 // *only* place
 // FLTK's own `draw_width()`/`draw_height()` size-hint labels are
 // ever actually invoked from (confirmed by grepping every call site
@@ -187,16 +186,11 @@ struct SnapData
     /// into the parsed-tree layer. Defaults match FLTK's own
     /// `int iw = 15, ih = 15;` fallback.
     int wgtIdealW = 15, wgtIdealH = 15;
-}
 
-/// Matches FLTK's own `Snap_Action::eex`/`eey` -- `static` class
-/// members there (so, in effect, module-wide/shared across every
-/// concrete action instance, not per-instance) holding the *winning*
-/// snap coordinate from the most recent `checkAll()` pass, consulted
-/// by every action's own `matches()` to decide whether *it* was the
-/// one that won (and so should draw its own guide).
-private int eex = 0x7fff;
-private int eey = 0x7fff;
+    /// Every widget being dragged along with `wgt` (a multiple
+    /// selection). They move together, so sibling guides ignore them.
+    Widget[] dragged;
+}
 
 /// Ported from `fluid::app::Snap_Action`.
 abstract class SnapAction
@@ -205,7 +199,7 @@ abstract class SnapAction
     int type;
     int mask;
 
-    protected void clr() { ex = dx = 0x7fff; }
+    protected void clr() { ex = ey = dx = dy = 0x7fff; }
 
     protected int checkX(ref SnapData d, int xRef, int xSnap)
     {
@@ -251,14 +245,15 @@ abstract class SnapAction
     abstract void check(ref SnapData d);
     void draw(ref SnapData d) {}
 
-    bool matches(ref SnapData d)
+    /// Whether the last `check()` found a match: it sets `ex` (type 1,
+    /// horizontal), `ey` (type 2, vertical) or both (type 3).
+    bool hit() const
     {
         switch (type)
         {
-        case 1: return (d.drag & mask) != 0 && eex == ex && d.dx == dx;
-        case 2: return (d.drag & mask) != 0 && eey == ey && d.dy == dy;
-        case 3: return (d.drag & mask) != 0
-            && eex == ex && d.dx == dx && eey == ey && d.dy == dy;
+        case 1: return ex != 0x7fff;
+        case 2: return ey != 0x7fff;
+        case 3: return ex != 0x7fff && ey != 0x7fff;
         default: return false;
         }
     }
@@ -592,133 +587,45 @@ private final class SnapBottomTabsMargin : SnapBottomGroupMargin
     }
 }
 
-// ---- grid snapping --------------------------------------------------------
-
-/// Ported from `Fd_Snap_Grid` -- base class for window/group grid
-/// snapping (`SnapWindowGrid`/`SnapGroupGrid` below).
-/// `type = 3` (both X and Y checked via `checkXY()`, matching `Fd_Snap_
-/// Grid`'s own `type = 3`), but `matches()` overrides the generic
-/// type-3 rule (both axes must match the winning snap) with a relaxed,
-/// single-axis check when only *one* axis is actually being dragged
-/// (`d.drag == fdLeft`/`fdTop` alone -- resizing just one edge, not
-/// moving the whole widget) -- ported letter for letter from `Fd_Snap_
-/// Grid::matches()`, not the inherited default.
-private abstract class SnapGrid : SnapAction
-{
-    protected int nearestX, nearestY;
-
-    this() { type = 3; mask = fdLeft | fdTop | fdMove; }
-
-    protected void checkGrid(ref SnapData d, int left, int gridX, int right, int top, int gridY, int bottom)
-    {
-        if (gridX <= 1 || gridY <= 1) return;
-        int suggestedX = d.bx + d.dx;
-        nearestX = nearestGrid(suggestedX, left, gridX, right);
-        int suggestedY = d.by + d.dy;
-        nearestY = nearestGrid(suggestedY, top, gridY, bottom);
-        if (d.drag == fdLeft)
-            checkX(d, d.bx, nearestX);
-        else if (d.drag == fdTop)
-            checkY(d, d.by, nearestY);
-        else
-            checkXY(d, d.bx, nearestX, d.by, nearestY);
-    }
-
-    override bool matches(ref SnapData d)
-    {
-        if (d.drag == fdLeft) return eex == ex;
-        if (d.drag == fdTop) return eey == ey && d.dx == dx;
-        return (d.drag & mask) != 0 && eex == ex && d.dx == dx && eey == ey && d.dy == dy;
-    }
-}
-
-/// Ported from `Fd_Snap_Window_Grid`.
-private final class SnapWindowGrid : SnapGrid
-{
-    override void check(ref SnapData d)
-    {
-        auto layout = layoutList.current();
-        clr();
-        if (inWindow(d))
-            checkGrid(d, layout.leftWindowMargin, layout.windowGridX, d.win.w() - layout.rightWindowMargin,
-                layout.topWindowMargin, layout.windowGridY, d.win.h() - layout.bottomWindowMargin);
-    }
-    override void draw(ref SnapData d)
-    {
-        auto layout = layoutList.current();
-        drawGrid(nearestX, nearestY, layout.windowGridX, layout.windowGridY);
-    }
-}
-
-/// Ported from `Fd_Snap_Group_Grid`.
-private final class SnapGroupGrid : SnapGrid
-{
-    override void check(ref SnapData d)
-    {
-        if (inGroup(d))
-        {
-            auto layout = layoutList.current();
-            clr();
-            auto g = parentOf(d);
-            checkGrid(d, g.x() + layout.leftGroupMargin, layout.groupGridX, g.x() + g.w() - layout.rightGroupMargin,
-                g.y() + layout.topGroupMargin, layout.groupGridY, g.y() + g.h() - layout.bottomGroupMargin);
-        }
-    }
-    override void draw(ref SnapData d)
-    {
-        auto layout = layoutList.current();
-        drawGrid(nearestX, nearestY, layout.groupGridX, layout.groupGridY);
-    }
-}
-
 // ---- sibling snapping ---------------------------------------------------
 
-/// Ported from `Fd_Snap_Sibling` -- scans every *other* child of the
-/// dragged widget's own live parent group, keeping whichever one
-/// `siblingCheck()` reports as the closest real match (`sret < 1` --
-/// matches FLTK's own `check_x_`/`check_y_` return convention:
-/// `1` means "out of range", `0`/`-1` both mean "a real candidate").
+/// Ported from `Fd_Snap_Sibling` -- checks the dragged widget against
+/// every other child of its parent group that is not being dragged
+/// along, and keeps each one `siblingCheck()` reports in range
+/// (`sret < 1`: `1` means "out of range", `0`/`-1` both mean "a real
+/// candidate"). `drawAll()` checks at distance 0, so there `hits` holds
+/// exactly the siblings the widget lines up with, and all of them get
+/// a brace.
 private abstract class SnapSibling : SnapAction
 {
-    protected Widget bestMatch;
+    protected Widget[] hits;
 
     override void check(ref SnapData d)
     {
         clr();
-        bestMatch = null;
+        hits.length = 0;
         if (d.wgt is null) return;
         auto g = cast(FlGroup) d.wgt.parent();
         if (g is null) return;
-        int dsibMin = 1024;
-        foreach (i; 0 .. g.children())
+        outer: foreach (i; 0 .. g.children())
         {
             auto c = g.child(i);
             if (c is d.wgt) continue;
-            int sret = siblingCheck(d, c);
-            if (sret < 1)
-            {
-                int dsib = (type == 1)
-                    ? absInt((d.by + d.bt) / 2 + d.dy - (c.y() + c.h() / 2))
-                    : absInt((d.bx + d.br) / 2 + d.dx - (c.x() + c.w() / 2));
-                if (sret == -1 || dsib < dsibMin)
-                {
-                    dsibMin = dsib;
-                    bestMatch = c;
-                }
-            }
+            foreach (m; d.dragged)
+                if (c is m) continue outer;
+            if (siblingCheck(d, c) < 1)
+                hits ~= c;
         }
     }
 
     protected abstract int siblingCheck(ref SnapData d, Widget s);
 }
 
-private int absInt(int v) { return v < 0 ? -v : v; }
-
 private final class SnapSiblingsLeftSame : SnapSibling
 {
     this() { type = 1; mask = fdLeft | fdMove; }
     override protected int siblingCheck(ref SnapData d, Widget s) { return checkX(d, d.bx, s.x()); }
-    override void draw(ref SnapData d) { if (bestMatch !is null) drawLeftBrace(bestMatch); }
+    override void draw(ref SnapData d) { foreach (h; hits) drawLeftBrace(h); }
 }
 
 private final class SnapSiblingsLeft : SnapSibling
@@ -730,14 +637,14 @@ private final class SnapSiblingsLeft : SnapSibling
         auto b = checkX(d, d.bx, s.x() + s.w() + layoutList.current().widgetGapX);
         return a < b ? a : b;
     }
-    override void draw(ref SnapData d) { if (bestMatch !is null) drawRightBrace(bestMatch); }
+    override void draw(ref SnapData d) { foreach (h; hits) drawRightBrace(h); }
 }
 
 private final class SnapSiblingsRightSame : SnapSibling
 {
     this() { type = 1; mask = fdRight | fdMove; }
     override protected int siblingCheck(ref SnapData d, Widget s) { return checkX(d, d.br, s.x() + s.w()); }
-    override void draw(ref SnapData d) { if (bestMatch !is null) drawRightBrace(bestMatch); }
+    override void draw(ref SnapData d) { foreach (h; hits) drawRightBrace(h); }
 }
 
 private final class SnapSiblingsRight : SnapSibling
@@ -749,14 +656,14 @@ private final class SnapSiblingsRight : SnapSibling
         auto b = checkX(d, d.br, s.x() - layoutList.current().widgetGapX);
         return a < b ? a : b;
     }
-    override void draw(ref SnapData d) { if (bestMatch !is null) drawLeftBrace(bestMatch); }
+    override void draw(ref SnapData d) { foreach (h; hits) drawLeftBrace(h); }
 }
 
 private final class SnapSiblingsTopSame : SnapSibling
 {
     this() { type = 2; mask = fdTop | fdMove; }
     override protected int siblingCheck(ref SnapData d, Widget s) { return checkY(d, d.by, s.y()); }
-    override void draw(ref SnapData d) { if (bestMatch !is null) drawTopBrace(bestMatch); }
+    override void draw(ref SnapData d) { foreach (h; hits) drawTopBrace(h); }
 }
 
 private final class SnapSiblingsTop : SnapSibling
@@ -768,14 +675,14 @@ private final class SnapSiblingsTop : SnapSibling
         auto b = checkY(d, d.by, s.y() + s.h() + layoutList.current().widgetGapY);
         return a < b ? a : b;
     }
-    override void draw(ref SnapData d) { if (bestMatch !is null) drawBottomBrace(bestMatch); }
+    override void draw(ref SnapData d) { foreach (h; hits) drawBottomBrace(h); }
 }
 
 private final class SnapSiblingsBottomSame : SnapSibling
 {
     this() { type = 2; mask = fdBottom | fdMove; }
     override protected int siblingCheck(ref SnapData d, Widget s) { return checkY(d, d.bt, s.y() + s.h()); }
-    override void draw(ref SnapData d) { if (bestMatch !is null) drawBottomBrace(bestMatch); }
+    override void draw(ref SnapData d) { foreach (h; hits) drawBottomBrace(h); }
 }
 
 private final class SnapSiblingsBottom : SnapSibling
@@ -787,7 +694,7 @@ private final class SnapSiblingsBottom : SnapSibling
         auto b = checkY(d, d.bt, s.y() - layoutList.current().widgetGapY);
         return a < b ? a : b;
     }
-    override void draw(ref SnapData d) { if (bestMatch !is null) drawTopBrace(bestMatch); }
+    override void draw(ref SnapData d) { foreach (h; hits) drawTopBrace(h); }
 }
 
 // ---- widget-ideal-size snapping -----------------------------------------
@@ -801,30 +708,6 @@ private int nearestGrid(int x, int left, int grid, int right = 0x7fff)
     if (gridX < left + grid / 2) return left;
     if (gridX > right - grid / 2) return right;
     return gridX;
-}
-
-/// Ported from `Snap_Action.cxx`'s own file-static `draw_grid()` --
-/// draws a small diamond-shaped cluster of tiny crosshair marks around
-/// the nearest grid intersection `(x, y)`, spaced `dx`/`dy` apart
-/// (`SnapWindowGrid`/`SnapGroupGrid`'s own `draw()`, above the sibling
-/// section). `n = 2` and the `abs(i)+abs(j) < 4` diamond cutoff are
-/// FLTK's own literal constants, not derived from anything.
-private void drawGrid(int x, int y, int dx, int dy)
-{
-    enum dx2 = 1, dy2 = 1;
-    enum n = 2;
-    for (int i = -n; i <= n; i++)
-    {
-        for (int j = -n; j <= n; j++)
-        {
-            if (absInt(i) + absInt(j) < 4)
-            {
-                int xx = x + i * dx, yy = y + j * dy;
-                fl_xyline(xx - dx2, yy, xx + dx2);
-                fl_yxline(xx, yy - dy2, yy + dy2);
-            }
-        }
-    }
 }
 
 /// Ported from `Fd_Snap_Widget_Ideal_Width` -- resize-to-ideal-width
@@ -937,8 +820,6 @@ static this()
         new SnapBottomGroupMargin(),
         new SnapTopTabsMargin(),
         new SnapBottomTabsMargin(),
-        new SnapWindowGrid(),
-        new SnapGroupGrid(),
         new SnapSiblingsLeftSame(),
         new SnapSiblingsLeft(),
         new SnapSiblingsRightSame(),
@@ -953,22 +834,29 @@ static this()
 }
 
 /// Ported from `Snap_Action::check_all()` -- runs every registered
-/// snap action whose own `mask` overlaps the current drag, then
-/// records the overall winning coordinate (`eex`/`eey`) for `drawAll()`
-/// (via each action's own `matches()`) to consult afterward.
+/// snap action whose own `mask` overlaps the current drag; the closest
+/// match within `xDist`/`yDist` ends up in `dxOut`/`dyOut`.
 package(fluid) void checkAll(ref SnapData data)
 {
     foreach (a; snapActions)
         if ((a.mask & data.drag) != 0)
             a.check(data);
-    eex = data.exOut;
-    eey = data.eyOut;
 }
 
-/// Ported from `Snap_Action::draw_all()`.
+/// Draws the guide of every snap action the dragged widget meets
+/// exactly. `data.bx`/`by`/`br`/`bt` hold the widget's current box (after
+/// the drag moved it), so each action is checked again at distance 0
+/// with no further delta: margins, edges and siblings that all line up
+/// at once are all drawn, not only the one that won the snap.
 package(fluid) void drawAll(ref SnapData data)
 {
+    SnapData d = data;
+    d.dx = d.dy = 0;
+    d.xDist = d.yDist = 0;
     foreach (a; snapActions)
-        if (a.matches(data))
-            a.draw(data);
+    {
+        if ((a.mask & d.drag) == 0) continue;
+        a.check(d);
+        if (a.hit()) a.draw(d);
+    }
 }

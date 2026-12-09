@@ -2099,8 +2099,7 @@ if (helpwin is null)
     FlGroup.current(null);  // ensure we don't become child of other win
     helpwin = new Window(600, 600, "Test Suggestions");
     helpdisp = new TextDisplay(0, 0, helpwin.w(), helpwin.h());
-    helpbuff = new TextBuffer();
-    helpdisp.buffer(helpbuff);
+    helpbuff = helpdisp.buffer();
     helpdisp.textfont(courier);
     helpdisp.textsize(12);
     helpbuff.text(helpmsg);

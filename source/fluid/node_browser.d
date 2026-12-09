@@ -76,7 +76,7 @@ private string truncatedComment(string s, size_t maxChars = 80)
 /// FLTK: `Node_Browser`'s own 6 `static Fl_Color`/`Fl_Font` role
 /// pairs (`fluid/widgets/Node_Browser.h`/`.cxx`) -- per-role text
 /// styling for the project tree, editable from the Settings dialog's
-/// User tab (`settings_panel.fl`) and consulted by `NodeBrowserItem.
+/// Style tab (`settings_panel.fl`) and consulted by `NodeBrowserItem.
 /// drawItemContent()` below. Default values copied verbatim from
 /// `Node_Browser.cxx`'s own static initializers, not guessed:
 /// `labelColor = 72` is a real, deliberate accent color (a dark red in
@@ -158,7 +158,7 @@ void savePrefs()
     p.flush();
 }
 
-/// Applies one of the User tab's per-role quick-pick colors (ported from
+/// Applies one of the Style tab's per-role quick-pick colors (ported from
 /// `cb_Color_Choice()` + `colormenu[]`, `settings_panel.cxx`/
 /// `widget_panel_callbacks.cxx`) to a role color field: updates the
 /// in-memory value, the swatch `Button`'s own displayed color, and
@@ -181,7 +181,7 @@ void applyPresetColor(ref Color field, Color preset, Button swatch)
     savePrefs();
 }
 
-/// The User tab's own color-chip swatch button (as opposed to its
+/// The Style tab's own color-chip swatch button (as opposed to its
 /// companion quick-pick menu, `applyPresetColor()` just above) --
 /// ported from `cb_Color_Chip()`'s own STORE branch (`settings_panel.cxx`).
 /// Not FLTK's own shape verbatim: FLTK reuses one shared C
@@ -330,10 +330,24 @@ final class NodeBrowserItem : TreeItem
         return 1;
     }
 
+    /// Whether `wn` is the resizable widget of its window or group: marked
+    /// Resizable, and for a window, with no widget directly in it marked
+    /// (that one takes precedence).
+    private static bool isEffectiveResizable(WidgetNode wn)
+    {
+        if (wn is null || !wn.resizableFlag) return false;
+        if (cast(WindowNode) wn is null) return true;
+        foreach (c; wn.children)
+            if (auto cw = cast(WidgetNode) c)
+                if (cw.resizableFlag && cast(WindowNode) c is null) return false;
+        return true;
+    }
+
     /// FLTK: the tags `Node_Browser::item_draw()` draws on top of the type
     /// icon: a lock for a private node, a "protected" mark for a protected
     /// one, and an "invisible" mark for a hidden widget (except in a Tabs or
-    /// Wizard, where only one child shows at a time).
+    /// Wizard, where only one child shows at a time). An orange frame
+    /// around the icon marks the resizable widget.
     private void drawOverlayIcons()
     {
         auto prefs = tree().prefs();
@@ -351,6 +365,13 @@ final class NodeBrowserItem : TreeItem
         }
 
         auto wn = cast(WidgetNode) node_;
+        if (typeIcon !is null && isEffectiveResizable(wn))
+        {
+            // The orange of the resizable widget's lines in the design
+            // window and of the Resizable button.
+            auto col = useColor(rgbColor(255, 140, 0));
+            fl_rect(x - 1, y - 1, iconW + 2, iconH + 2);
+        }
         if (wn !is null && cast(WindowNode) wn is null && wn.hidden && invisiblePixmap !is null)
         {
             string parentType = node_.parent !is null ? node_.parent.typeName : "";
@@ -550,6 +571,11 @@ final class NodeBrowser : Tree
             if (onContextMenu !is null) onContextMenu(*n);
             return 1;
         }
+        // Ctrl+A and Ctrl+Shift+A are Fluid's Edit > Select All / Select
+        // None, which keep the design windows in step; the tree's own
+        // Ctrl+A (which also takes Ctrl+Shift+A) would select every row.
+        if (e == Event.keyDown && fl.eventState(stateCtrl) && fl.eventKey() == 'a')
+            return 0;
         return super.handle(e);
     }
 

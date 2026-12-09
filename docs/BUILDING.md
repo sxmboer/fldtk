@@ -81,13 +81,6 @@ is right: it builds and starts Fluid from the fldtk on code.dlang.org.
     fluid file.fl          # open the interactive editor
     fluid -c file.fl       # generate file.d instead
     fluid -c -o out.d file.fl
-    fluid -m file.fl       # merge edits made in the generated file.d back into file.fl
-    fluid -mb file.fl       # same (--merge-back-if-safe), but only if nothing conflicts
-    fluid -mi file.fl       # only report what -m would merge (--merge-back-info)
-
-The merge options need `mergeback 1` in the project (Settings, Project tab). They
-read the code file last written for the project, or the one named with -o,
-and combine with -c to merge first and then regenerate.
 
 
 ## fldtk-options
@@ -105,12 +98,16 @@ Wayland) and the X11 graphics (Xlib or Cairo). The demo program's
     fldtk-options -UshowTooltips=off     # change your own value
     fldtk-options -UshowTooltips=default # remove it again
     fldtk-options -Uscheme=gleam -Uzoom=1.5
+    fldtk-options "-Ubell=paplay /usr/share/sounds/freedesktop/stereo/bell.oga"
     fldtk-options -h                     # all switches and settings
 
-Your value comes before the system value. For the scheme, zoom, backend
-and graphics an environment variable comes before both, for a single run
-or a script: `FLDTK_SCHEME`, `FLDTK_SCALING_FACTOR`, `FLDTK_BACKEND`,
-`FLDTK_GRAPHICS`. Ctrl +/-/0 in any fldtk program store your zoom.
+Your value comes before the system value. For the cursor's blinking,
+scheme, zoom, backend, graphics and bell command an environment variable
+comes before both, for a single run or a script: `FLDTK_CURSOR_BLINK`
+(milliseconds, 0 for a steady cursor), `FLDTK_SCHEME`,
+`FLDTK_SCALING_FACTOR`, `FLDTK_BACKEND`, `FLDTK_GRAPHICS`,
+`FLDTK_BELL_COMMAND`. The bell command
+is run for every beep, for a computer whose system bell can't sound. Ctrl +/-/0 in any fldtk program store your zoom.
 
 
 ## The demo programs
@@ -293,16 +290,36 @@ the program's; Stop ends either, and the next Run ends a program still
 running from the last one. Double-clicking a compiler message about the
 generated code (`hello.d(12,5): Error: ...`, or gdc's `hello.d:12:5:
 error: ...`) selects the node that wrote that line, opens its
-properties, and shows the Code View scrolled to that line; a message
+properties, and shows the Code Editor scrolled to that line; a message
 about a hand-written module does nothing. When a build fails, Fluid
-does this by itself for the first error in the generated code. The Code View (Edit > Show
-Code View) marks the compiler's messages about the generated code: their
+does this by itself for the first error in the generated code.
+
+A program that crashes prints a stack trace, and the Run window says it
+crashed or ended with an error, in red. Double-clicking a line of the
+trace that is in the generated code (`source/hello.d:18 void
+hello.main()...`) works as for a compiler message, and after a crash
+Fluid goes to the first such line by itself and marks it in the Code
+View with the crash's error message, as it marks a compiler message.
+
+An uncaught error or exception in a callback (an array index out of
+bounds: `index [20] is out of bounds for array of length 3`) ends the
+program like this, and so do two mistakes the operating system catches,
+which fldtk turns into an error with a stack trace: using a variable
+that holds no object (`segmentation fault: null pointer read/write
+operation` on Linux, `access violation: null pointer read/write
+operation` on Windows) and an integer division by zero (`integer
+division by zero`). On Linux `fl.crash_report` does this, on Windows
+`fl.platform_win32`'s crash handler; the program ends with exit status 1
+in all of these cases.
+
+The Code Editor (Edit > Show
+Code Editor) marks the compiler's messages about the generated code: their
 line numbers are red and the word each one points at is red and
 underlined, until the design changes. The messages themselves, as the
 compiler wrote them, show in two ways, set in Settings > General >
 Errors, both on by default: as a tooltip with the mouse on such a line
 (Show as Tooltips), and among the code, each under the line it is about
-on a light red background (Show in Code View). `dub` must be on the PATH.
+on a light red background (Show in Code Editor). `dub` must be on the PATH.
 
 What gets built depends on the dub header and on where the .fl file is:
 

@@ -264,6 +264,11 @@ static this()
         o.value("# MarkdownView Widget\n\nThis is a **MarkdownView** widget.\n");
         return cast(Widget) o;
     };
+    registry["MarkdownEditor"] = (x, y, w, h, l) {
+        auto o = new MarkdownEditor(x, y, w, h, l);
+        o.value("# MarkdownEditor\n\nThis is a **MarkdownEditor** widget.\n");
+        return cast(Widget) o;
+    };
     reg("Check_Browser", (x, y, w, h, l) {
         auto o = new CheckBrowser(x, y, w, h, l);
         foreach (i; 1 .. 21)
@@ -470,17 +475,13 @@ LiveTree instantiate(WindowNode root, Window into, string projectDir = ".")
                                          // as a real top-level window;
                                          // don't reapply the root's own
                                          // recorded editor-session xywh
-    // xclass/size_range: added alongside `panels/widget_panel.fl`'s own
-    // "Window:" section. `modal`/
-    // `non_modal` are deliberately still not live-applied here -- the
-    // canvas is a design surface, not shown modally, so there is
-    // nothing for that flag to visibly do on it (matches this
-    // function's own existing scope: only properties with an actual
-    // observable effect on the live canvas get applied).
+    // `modal`/`non_modal` and the design's Size Range are not applied:
+    // the canvas is a design surface, not shown modally, and it can
+    // always be resized, down to 10x10, as FLTK's `Window_Node` makes
+    // its design windows (`w->size_range(10, 10)`). The Size Range goes
+    // into the generated code, and Live Resize shows it.
     if (root.xclass.length) into.xclass(root.xclass);
-    if (root.hasSizeRange)
-        into.sizeRange(root.sizeRangeMinW, root.sizeRangeMinH,
-            root.sizeRangeMaxW, root.sizeRangeMaxH);
+    into.sizeRange(10, 10);
     live.widgetOf[root] = into;
     live.nodeOf[into] = root;
 
@@ -488,8 +489,57 @@ LiveTree instantiate(WindowNode root, Window into, string projectDir = ".")
     foreach (child; root.children)
         instantiateChild(child, live, projectDir);
     into.end();
+    applyResizable(root, live);
 
     return live;
+}
+
+/// Gives the live group of `container` the resizable widget the design
+/// gives it, as the generated code does: the child marked Resizable, else,
+/// for a window marked Resizable, the window itself (everything scales),
+/// else nothing for a window and the group itself for another group.
+/// Also makes the group take its current layout as the starting point of
+/// its next resize. A window inside `container` is not a candidate: its
+/// own Resizable mark applies inside it.
+void applyResizable(Node container, ref LiveTree live)
+{
+    auto g = cast(FlGroup) live.widgetOf.get(container, null);
+    if (g is null) return;
+    Widget pick;
+    foreach (c; container.children)
+    {
+        auto cw = cast(WidgetNode) c;
+        if (cw is null || !cw.resizableFlag || cast(WindowNode) c !is null) continue;
+        if (auto w = live.widgetOf.get(c, null)) pick = w;
+    }
+    if (pick is null)
+    {
+        if (auto win = cast(WindowNode) container)
+            pick = win.resizableFlag ? g : null;
+        else
+            pick = g;
+    }
+    g.resizable(pick);
+    g.initSizes();
+}
+
+/// Turns `wn`'s Resizable mark on or off. A group has one resizable
+/// widget, so turning it on clears the mark of `wn`'s siblings. A
+/// window's own mark is a level of its own and stays: a resizable widget
+/// in the window takes precedence over it, and when none is left, the
+/// window's mark makes everything in it scale. The live group involved
+/// follows at once (`applyResizable()`).
+void markResizable(WidgetNode wn, bool on, ref LiveTree live)
+{
+    wn.resizableFlag = on;
+    Node container = cast(WindowNode) wn !is null ? wn : wn.parent;
+    if (container is null) return;
+    if (on && container !is wn)
+        foreach (c; container.children)
+            if (auto cw = cast(WidgetNode) c)
+                if (cw !is wn && cast(WindowNode) c is null)
+                    cw.resizableFlag = false;
+    applyResizable(container, live);
 }
 
 /// Builds a standalone, freestanding live widget (plus every
@@ -933,20 +983,33 @@ Widget instantiateOne(WidgetNode wn, string projectDir = ".")
 /// The widget classes whose text font and size a node can set: the ones
 /// FLTK's `Widget_Node::textstuff()` overrides cover (inputs, valuator
 /// text, menus, browsers, text displays, counters, spinners, HTML and Markdown views,
-/// terminals). Each has its own unrelated `textfont()`/`textsize()`.
+/// Markdown editors, terminals). Each has its own unrelated `textsize()`,
+/// and all but the Markdown editor a `textfont()` and `textcolor()`.
 private alias TextStuffTypes = AliasSeq!(Input_, ValueOutput, ValueInput, ValueSlider,
-    Menu_, Browser_, Counter, Spinner, TextDisplay, HtmlView, MarkdownView, Terminal, InputChoice);
+    Menu_, Browser_, Counter, Spinner, TextDisplay, HtmlView, MarkdownView, MarkdownEditor,
+    Terminal, InputChoice);
 
-/// Reads `w`'s text font and size; `false` if `w` has none.
+/// Reads `w`'s text font and size; `false` if `w` has none. A widget
+/// with a text size but no text font of its own gets the default font.
 bool getTextStuff(Widget w, out Font font, out int size)
 {
     foreach (T; TextStuffTypes)
         if (auto t = cast(T) w)
         {
-            font = t.textfont();
+            static if (__traits(compiles, t.textfont()))
+                font = t.textfont();
             size = t.textsize();
             return true;
         }
+    return false;
+}
+
+/// Whether `w` has a text font of its own, not only a text size.
+bool hasTextFont(Widget w)
+{
+    foreach (T; TextStuffTypes)
+        if (auto t = cast(T) w)
+            return __traits(compiles, t.textfont());
     return false;
 }
 
@@ -1062,9 +1125,9 @@ void clearDefaultProperties(WidgetNode n)
     if (n.hasDownBoxtype && getDownBox(d, downBox))
         if (auto p = n.downBoxtype in boxtypeMap)
             if (*p == downBox) { n.downBoxtype = null; n.hasDownBoxtype = false; }
-    if (n.color >= 0 && n.color == cast(int) d.color()) n.color = -1;
-    if (n.selectionColor >= 0 && n.selectionColor == cast(int) d.selectionColor()) n.selectionColor = -1;
-    if (n.labelcolorRaw >= 0 && n.labelcolorRaw == cast(int) d.labelcolor()) n.labelcolorRaw = -1;
+    if (n.color != -1 && n.color == cast(int) d.color()) n.color = -1;
+    if (n.selectionColor != -1 && n.selectionColor == cast(int) d.selectionColor()) n.selectionColor = -1;
+    if (n.labelcolorRaw != -1 && n.labelcolorRaw == cast(int) d.labelcolor()) n.labelcolorRaw = -1;
     if (n.labelfont >= 0 && n.labelfont == cast(int) d.labelfont()) n.labelfont = -1;
     if (n.labelsize >= 0 && n.labelsize == d.labelsize()) n.labelsize = -1;
     if (n.labeltype.length)
@@ -1081,7 +1144,7 @@ void clearDefaultProperties(WidgetNode n)
         if (n.textsize >= 0 && n.textsize == size) n.textsize = -1;
     }
     Color textColor;
-    if (n.textcolorRaw >= 0 && getTextColor(d, textColor) && n.textcolorRaw == cast(int) textColor)
+    if (n.textcolorRaw != -1 && getTextColor(d, textColor) && n.textcolorRaw == cast(int) textColor)
         n.textcolorRaw = -1;
 
     if (n.hLabelMargin >= 0 && n.hLabelMargin == d.horizontalLabelMargin()) n.hLabelMargin = -1;
@@ -1163,7 +1226,8 @@ private void setTextFont(Widget w, Font font)
     foreach (T; TextStuffTypes)
         if (auto t = cast(T) w)
         {
-            t.textfont(font);
+            static if (__traits(compiles, t.textfont(font)))
+                t.textfont(font);
             return;
         }
 }
@@ -1252,8 +1316,8 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
             w.type(*p);
     }
 
-    if (n.color >= 0) w.color(cast(Color) n.color);
-    if (n.selectionColor >= 0) w.selectionColor(cast(Color) n.selectionColor);
+    if (n.color != -1) w.color(cast(Color) n.color);
+    if (n.selectionColor != -1) w.selectionColor(cast(Color) n.selectionColor);
 
     // labelfont/labelsize: added alongside panels/widget_panel.fl's own
     // matching edit fields so a
@@ -1304,8 +1368,8 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     // the live canvas. A widget can only be one of these 5 unrelated
     // hierarchies at once, so a plain `if`/`else if` chain is exhaustive
     // and unambiguous.
-    if (n.labelcolorRaw >= 0) w.labelcolor(cast(Color) n.labelcolorRaw);
-    if (n.textcolorRaw >= 0) setTextColor(w, cast(Color) n.textcolorRaw);
+    if (n.labelcolorRaw != -1) w.labelcolor(cast(Color) n.labelcolorRaw);
+    if (n.textcolorRaw != -1) setTextColor(w, cast(Color) n.textcolorRaw);
     if (n.textfont >= 0) setTextFont(w, cast(Font) n.textfont);
     if (n.textsize >= 0) setTextSize(w, n.textsize);
     if (n.hLabelMargin >= 0) w.horizontalLabelMargin(n.hLabelMargin);
@@ -1671,7 +1735,7 @@ private void appendMenuItems(WidgetNode n, ref MenuItem[] items, ref Node[] item
             labeltype,
             mi.labelfont >= 0 ? cast(Font) mi.labelfont : 0,
             mi.labelsize >= 0 ? mi.labelsize : 0,
-            mi.labelcolorRaw >= 0 ? cast(Color) mi.labelcolorRaw : 0);
+            mi.labelcolorRaw != -1 ? cast(Color) mi.labelcolorRaw : 0);
         if (img !is null) items[$ - 1].image(img);
         itemNodes ~= mi;
         if (mi.canHaveChildren())
@@ -1970,6 +2034,9 @@ package(fluid) void idealSizeFor(string typeName, out int w, out int h,
         break;
     case "HtmlView": case "MarkdownView": case "Table":
         w = 160; h = 120;
+        break;
+    case "MarkdownEditor": // two panes side by side
+        w = 320; h = 160;
         break;
 
     case "Slider": case "ValueSlider": case "Scrollbar": case "Roller":
@@ -2453,5 +2520,97 @@ unittest
     assert(cw !is null);
     assert(cw.size() == 15); // 14 colors + sentinel
 
+    FlGroup.current(null);
+}
+
+unittest
+{
+    // A group has one resizable widget: marking another one clears the
+    // first, the live group follows at once, and a window marked
+    // Resizable itself (nothing inside marked) scales as a whole.
+    import fl.window : Window;
+    FlGroup.current(null);
+
+    auto win = new WindowNode();
+    win.typeName = "Window";
+    win.w = 200; win.h = 100; win.hasXywh = true;
+    WidgetNode mk(int x)
+    {
+        auto n = new WidgetNode();
+        n.typeName = "Input";
+        n.x = x; n.y = 10; n.w = 50; n.h = 20; n.hasXywh = true;
+        win.addChild(n);
+        return n;
+    }
+    auto a = mk(10), b = mk(100);
+    a.resizableFlag = true;
+
+    auto into = new Window(200, 100);
+    auto live = instantiate(win, into);
+    assert(into.resizable() is live.widgetOf[a]);
+
+    markResizable(b, true, live);
+    assert(!a.resizableFlag && b.resizableFlag);
+    assert(into.resizable() is live.widgetOf[b]);
+
+    // The window's own mark stays beside a resizable widget, which
+    // takes precedence; with that widget's mark off, the window scales.
+    markResizable(win, true, live);
+    assert(b.resizableFlag && win.resizableFlag);
+    assert(into.resizable() is live.widgetOf[b]);
+    markResizable(b, false, live);
+    assert(into.resizable() is into);
+
+    markResizable(a, true, live);
+    assert(win.resizableFlag);
+    assert(into.resizable() is live.widgetOf[a]);
+
+    markResizable(win, false, live);
+    markResizable(a, false, live);
+    assert(into.resizable() is null);
+    FlGroup.current(null);
+}
+
+unittest
+{
+    // Editing a Grid's margin or gap in the properties panel shows in
+    // the design window: the live grid lays its children out again.
+    import fluid.project_reader : Reader;
+    import fluid.function_node : FunctionNode;
+    import fl.window : Window;
+    import fluid.layout_edit : syncLayoutFromLive;
+    FlGroup.current(null);
+    string source = "version 1.0000\n"
+        ~ "Function {} {open\n} {\n"
+        ~ "  Window w {xywh {0 0 400 160} size_range {400 160 0 160}} {\n"
+        ~ "    Grid form {xywh {0 0 400 160} resizable dimensions {4 3}\n"
+        ~ "      margin {96 12 16 16} gap {12 12} rowheights {24 24 24 24}\n"
+        ~ "      rowweights {0 0 0 0} colwidths {96 36 132} colweights {0 0 100}} {\n"
+        ~ "      Input a {xywh {96 12 288 24} parent_properties {location {0 0} colspan 3}}\n"
+        ~ "      Input b {xywh {96 48 288 24} parent_properties {location {1 0} colspan 3}}\n"
+        ~ "    }\n"
+        ~ "  }\n"
+        ~ "}\n";
+    auto roots = new Reader(source).readProject();
+    auto win = cast(WindowNode) (cast(FunctionNode) roots[0]).children[0];
+    auto gn = cast(GridNode) win.children[0];
+    auto a = cast(WidgetNode) gn.children[0];
+    auto into = new Window(400, 160);
+    auto live = instantiate(win, into);
+    auto la = live.widgetOf[a];
+    assert(la.x() == 96 && la.y() == 12, "start");
+
+    gn.marginLeft = 60;
+    gn.marginTop = 30;
+    syncLayoutToLive(gn, live);
+    syncLayoutFromLive(gn, live);
+    import std.conv : text;
+    assert(la.x() == 60 && la.y() == 30, text("margin: ", la.x(), " ", la.y(), " ", la.w()));
+
+    gn.gapRow = 0;
+    syncLayoutToLive(gn, live);
+    syncLayoutFromLive(gn, live);
+    auto lb = live.widgetOf[cast(WidgetNode) gn.children[1]];
+    assert(lb.y() == 30 + 24, text("gap: ", lb.y()));
     FlGroup.current(null);
 }

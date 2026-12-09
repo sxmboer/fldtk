@@ -185,9 +185,15 @@ Event state (`e_number`/`e_state`/`e_x`/`e_y`/... and their accessors),
 preferences (`fl.preferences`, `fldtk`/`options`) on first use.
 `optionKey()` and `optionDefault()` give each option's preferences key
 and default. The same preferences group holds the startup settings
-`Backend`, `Graphics`, `Scheme` and `Zoom`, which `startupSetting()`
-reads after their environment variables (`FLDTK_BACKEND`,
-`FLDTK_GRAPHICS`, `FLDTK_SCHEME`, `FLDTK_SCALING_FACTOR`).
+`Backend`, `Graphics`, `Scheme`, `Zoom`, `Bell` and `CursorBlink`, which
+`startupSetting()` reads after their environment variables
+(`FLDTK_BACKEND`, `FLDTK_GRAPHICS`, `FLDTK_SCHEME`, `FLDTK_SCALING_FACTOR`,
+`FLDTK_BELL_COMMAND`, `FLDTK_CURSOR_BLINK`). `beep()` runs the `Bell` command in the background
+when one is set, else the platform's bell. `cursorBlink()` is how fast
+the text cursor blinks (530 ms by default, 0 for a steady cursor); the
+focused `Input`, `TextEditor` or editable `MarkdownView` asks
+`cursorShown()` whether to draw its cursor, and one timer shows and hides
+it, restarted by every key press and click.
 `simpleZoomShortcut` is deprecated and has no effect: Ctrl and '=' always
 zoom in. `visibleFocus()`/`dndTextOps()` are shortcuts for two
 options. The `fldtk-options` program (`source/options/`) writes the
@@ -559,6 +565,10 @@ Old-name compatibility header; no content of its own.
 `showColormap()`/`ColorMenu`: a 256-swatch color picker, holding
 `fl.core.grab()` while it is open. It opens with the initial swatch
 under the mouse, or centred on the mouse for a true-color value.
+Hovering over a swatch shows a tooltip with its number, name, current
+RGB value and, for the colors that can come from the desktop
+(foreground, background 2, selection, background) or are computed from
+the background color (the gray ramp), where they come from.
 
 ### `FL/fl_show_input.H`
 
@@ -1379,6 +1389,13 @@ The class is `FlGroup`, since `Group` would collide with Phobos's
 - `handle(Event.focus)` without a navigation key tries the saved focus
   and then the children in order, so `takeFocus()` on a group outside a
   key press (`fl.core.throwFocus()`) finds a child.
+- `handle(Event.mouseWheel)` gives the wheel to the child under the
+  mouse only, and drops it when that child doesn't take it, so a wheel
+  turned over an empty spot changes nothing elsewhere in the window.
+  Groups that scroll an area of their own (`Browser_`, `Table`, `Tree`,
+  `Terminal`, `HtmlView`) pass an unclaimed wheel to their scrollbars
+  with `wheelToScrollbars()`; `Scroll` does the same for its children's
+  area.
 - `FlGroup`'s own code uses the non-virtual `rawArray()`/`rawChildren()`,
   so a subclass overriding `array()`/`children()` (`Table`) doesn't
   change how the group draws, handles events or resizes.
@@ -1431,6 +1448,10 @@ override-redirect window on X11). Also `clearModalStates()`,
 - `hotspot()` keeps the window inside the work area of the monitor the
   mouse is on, leaving room for the frame: estimated sizes on X11, the
   system metrics on Windows.
+- `showAndWait()` shows the window modal and handles events until a
+  plain push button in it without a callback is pressed (returned) or the
+  window is closed (`null`), then hides it. It reads the button from
+  `readqueue()` and puts other entries found there back afterwards.
 
 ### `FL/Fl_Double_Window.H`
 
@@ -1813,6 +1834,8 @@ through the clipboard.
   a `FloatInput` a point and an exponent (`1e5`, `2.5E-3`). Typing
   (`Input.handleKey()`) and pasting (`Input_.handle()`, `Event.paste`,
   which replaces the whole text) accept the same numbers.
+- The cursor blinks while the field has the focus
+  (`fl.core.cursorBlink()`).
 
 ### `FL/Fl_Input.H`
 
@@ -1919,7 +1942,8 @@ movement, forward and backward search, and loading and saving files
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Text_Display.H),
 [src/Fl_Text_Display.cxx](https://github.com/fltk/fltk/blob/master/src/Fl_Text_Display.cxx))
 
-Shows a `TextBuffer`: line starts and ends, word wrap, scrolling, the
+Shows a `TextBuffer`, an empty one of its own until `buffer()` gives
+it another: line starts and ends, word wrap, scrolling, the
 cursor and its blinking, selection, a style buffer for syntax
 highlighting, mouse and keyboard movement, conversions between positions,
 rows and columns, and pixels, underline and strikethrough, the clipboard
@@ -1948,6 +1972,26 @@ functions, `handle()` (mouse, keyboard, focus, shortcuts, drag and drop),
 
 - `Key_Func` is a plain function pointer.
 - The default bindings are the same on every platform.
+- Ctrl+Backspace deletes to the word's start, Ctrl+Delete to the next
+  word's start. In overwrite mode (Insert, `insertMode(false)`) the
+  cursor is a box around the character typing replaces.
+- The cursor blinks while the editor has the focus
+  (`fl.core.cursorBlink()`).
+
+### `fl.piece_editor` (no FLTK header: a text made of pieces)
+
+**Status:** Complete — `fl.piece_editor`
+
+`PieceEditor(Piece)`, a `TextEditor` whose text is a list of pieces of
+the program's own struct (`text`, `editable`, `annotation`,
+`keepsNewline`), shown joined. Every change, from a key, a paste, a drag
+or an undo, has to lie inside one editable piece, which it changes
+(`onPieceEdited`, `pieceEdited()`); any other change is taken back with
+a beep. A piece's place in the buffer is worked out from the lengths of
+the pieces before it. The program replaces, inserts, removes or splits
+pieces, or shows a new list, and only the part of the buffer that
+differs changes. `document()` is the text without the annotations. Used
+by Fluid's Code Editor (`fluid.code_editor.CodeEditor`).
 
 ### `FL/Fl_Terminal.H`
 
@@ -2550,9 +2594,9 @@ programs written for fldtk 1.0.2.
   after the last one.
 - Not ported: `show(int argc, char **argv)`.
 
-### `fl.markdown`, `fl.markdown_view`, `fl.markdown_dialog` (no FLTK header: Markdown documents)
+### `fl.markdown`, `fl.markdown_view`, `fl.markdown_dialog`, `fl.markdown_editor` (no FLTK header: Markdown documents)
 
-**Status:** Complete, apart from a placement bug on Windows (below) — `fl.markdown`, `fl.markdown_view`, `fl.markdown_dialog`
+**Status:** Complete, apart from a placement bug on Windows (below) — `fl.markdown`, `fl.markdown_view`, `fl.markdown_dialog`, `fl.markdown_editor`
 
 A Markdown reader: `parseMarkdown()` turns the text into a document
 tree, `MarkdownView` lays it out and draws it, and `MarkdownDialog` is
@@ -2593,21 +2637,129 @@ tutorials' finished designs) opens that design in Fluid, and
   source line shows: exactly for a block's first line and each table
   row, estimated from the line's share of the block inside a paragraph
   or code block; `topSourceLine()` is the other way round, the source
-  line at the view's top. `build/markdown_editor` keeps its page and its
-  editor at the same line with them, whichever is scrolled.
+  line at the view's top. `MarkdownEditor` keeps its page and its text
+  pane at the same line with them, whichever is scrolled.
+- Every inline records where in the source it was written: the byte
+  offset of each byte of its text (`MdInline.at`, `plainAt()` for a run
+  of inlines) and the stretch of the source it takes, markup included
+  (`MdInline.start`, `end`); a code block's text has the places of its
+  bytes in `MdBlock.textAt`.
 - Images are loaded from files only. An image given by URL is shown
   when the same file is under the document's folder (the URL's path,
   or its tail end); otherwise its description is shown. Text given
   with `value(md, directory)` uses that folder as the document's, as
-  `build/markdown_editor` does for the file it edits.
+  `MarkdownEditor.value()` and `directory()` do.
 - Selection, copy (Ctrl+C, right-click menu) and `find()` work on the
   document's text, with list markers and table cells (tab-separated)
   included.
-- Not there yet: editing.
-- On Windows, code text is placed badly: inline code, and the
-  highlighted D code in code blocks, overlaps the text next to it after
-  the text size or the window scale is changed. Linux draws the same
-  pages correctly.
+- `MarkdownView.sourcePlace()` gives where in the Markdown text a
+  character of the page's text (the text `selection()` and `find()`
+  count in) was written, and `pagePosition()` which character of the page
+  shows a place of the text. List markers, table cell separators and the
+  line breaks between blocks have no place.
+- `MarkdownView.editable(true)` makes the page editable, as in a word
+  processor, with the Markdown text in a `TextBuffer` (`buffer()`) that
+  a `TextEditor` can share: typing in either shows in both, with one
+  undo. The cursor (`insertPosition()`): a click places it (Ctrl+click
+  follows a link), the arrow keys move it by character and by line (Up
+  and Down keep the column), Home and End to the line's start and end,
+  Ctrl+Home and Ctrl+End to the document's, Page Up and Page Down by a
+  page, Shift selects. It goes only where the page shows text of the
+  Markdown text, not into list markers; in a code block, onto its empty
+  lines too, and into every table cell, empty ones included (not into
+  a cell its row leaves out, with fewer cells than the header). It blinks
+  (`fl.core.cursorBlink()`). Insert switches to overwriting
+  (`insertMode()`): a typed character replaces the one after the cursor,
+  within its paragraph, and the cursor is a box around it.
+- Typing (`typeText()`): text takes on the style of the character before
+  the cursor (at a code span's end it goes on in the code), except after
+  a link (and before one, at a line's start), where it goes outside it
+  (text typed at the end of a link's text, once in it, goes on in the
+  link); characters that would be
+  Markdown are written escaped (`\*`), not inside a code span. Backspace
+  and Delete remove a character with its escape or character reference,
+  and markup left around nothing; at a block's start or end they join it
+  to the block before or after (taking off a heading's `#` or a list
+  marker), not across a code block or an image, and never between a
+  table's cells or rows. A selection typed over or deleted joins the
+  blocks it spans; over a table it takes the cells' text and keeps the
+  table. Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y,
+  Ctrl+X. Each edit is one replace in the buffer, one step to undo.
+- Every change of the buffer parses the whole text again, but lays out
+  only the top-level blocks whose source text changed; the others keep
+  their layout, moved to their new place (`layoutTop()`). A keystroke in
+  the 217 KB `docs/TECHNICAL_REFERENCE.md` takes about 25 ms in a debug
+  build, most of it parsing.
+- Enter: a new paragraph, a new quote paragraph in a quote, or a new
+  list item (the next number in a numbered list), with the bold, italic
+  or link around the cursor closed before the break and opened again
+  after it; a heading split in the middle gives two headings. On an
+  empty list item or quote line, Enter ends the list or the quote.
+  Shift+Enter is a line break in the paragraph (`\` at the line's end).
+  Not in a table or a code span.
+- Ctrl+Enter: a new, empty paragraph after the outermost block the
+  cursor is in, the way out of a code block, table, list or quote.
+- `insertPlace()` gives the cursor's place in the Markdown text, and
+  `insertPlace(place)` puts the cursor where the page shows a place (on
+  markup or a link's address: after the text shown before
+  it), so a program can move between the page and a `TextEditor` on the
+  same buffer: `MarkdownEditor` does it with Tab.
+  `selectionPlaces()` and `selectPlaces()` do the same for the selection
+  (`MarkdownEditor`'s Format commands work on the page with them).
+- Ctrl+Left and Ctrl+Right move by word (to the next word's start, as
+  `TextEditor` does), Ctrl+Backspace deletes to the word's start and
+  Ctrl+Delete to the next word's start.
+- Paste (Ctrl+V, Shift+Insert, `pasteText()`): plain text, shown as it
+  is (markup characters escaped); each line break starts a paragraph or
+  list item as Enter does, empty lines and indentation are left out, and
+  in a code span or table cell the lines join with spaces. Copy (Ctrl+C,
+  Ctrl+X) on the page takes the page's plain text, without formatting;
+  copying in a `TextEditor` on the Markdown text takes the markup along.
+- Where the Markdown text has something the page doesn't show (spaces
+  typed at a line's end, an empty paragraph after Enter, an empty list
+  item), the cursor is at that place in the text and drawn where the
+  next typed character will show.
+- Enter on an empty item of a nested list makes it an item of the list
+  around it (the marker taken from that list's item on an earlier line,
+  the next number in a numbered list); on an empty item of an outer list
+  it ends the list.
+- In a code block, text is written as typed (not escaped), Enter starts
+  a new line after the same quote or list markers, paste keeps the code
+  as it is, and Backspace at a line's start or Delete at its end joins
+  two lines of the block (not the block to the text around it).
+- `MarkdownEditor` is the editor in one widget: a `Tile` with a
+  `TextEditor` on the Markdown text and an editable `MarkdownView`, on
+  one buffer. Its own keys: the Format keys (Ctrl+B bold, Ctrl+I italic,
+  Ctrl+Shift+X strikethrough, Ctrl+` code, Ctrl+K link (the selection
+  or the word around the cursor becomes `[text]()` with the text pane's
+  cursor in the address; with no text, `[]()` with the cursor in it,
+  typing on the page going on in the link; Tab from the end of a link's
+  text on the page goes into its empty address, and Tab from a link's
+  address back to the page after the link; pressed in a link, the
+  cursor goes after it),
+  Ctrl+Shift+I image (the same as a link, `![text]()`; with no text,
+  `![figure]()` with "figure" selected), Ctrl+1..6 and Ctrl+0 headings, Ctrl+Shift+U and Ctrl+Shift+O
+  lists, Ctrl+Shift+Q quote, Ctrl+Shift+K code block (pressed in a code
+  block: on to a new paragraph after it), Ctrl+T table), also
+  as methods for menus and toolbars (`bold()`, `heading()`, `addRule()`,
+  ...), table rows and columns inserted and deleted at the cursor's
+  cell (`insertRowAbove()`, `insertColumnRight()`, `deleteRow()`,
+  `deleteColumn()`..., also from a right click on a table in either
+  pane), Tab to the other pane (with one pane shown, Tab shows the
+  other instead) and Shift+Tab to hide or show the other pane. `showText()` and `showPage()` show or hide each pane;
+  text typed on the page brings the text pane's cursor to it, and an
+  editable page keeps a line's room under its end for a new paragraph's
+  cursor; `textsize()` sets both panes' text size (Ctrl with the
+  wheel changes it); the callback (`whenChanged`) follows typing.
+  `build/markdown_editor` (`source/test/markdown_editor.fl`, a Fluid
+  design) is a program around it with files and a View menu (panes,
+  text size, blinking).
+  `MarkdownEditor` is in Fluid's widget bin (Text, Markdown Editor),
+  with Text Size in its properties, and in `build/widget_gallery`.
+- The page is measured at the scale it is drawn at: a change of the
+  drawing scale lays it out again, also when its width stays the same.
+  Pieces of text placed one after another add up their exact widths, so
+  above 100% a code span or bold text stays clear of the text before it.
 
 ### `FL/Fl_Tooltip.H`
 
@@ -2630,6 +2782,8 @@ text, word wrap, and `@` symbols.
   the widget. A key press hides it at once (`dismissNow()`). While the
   mouse is over the tooltip, the auto-hide (`hidedelay()`, 12 s) waits.
 - On Windows a tooltip is shown without activating its window.
+- While a window holds `fl.core.grab()` (an open menu, say), only that
+  window's own widgets show tooltips (`fl.show_colormap`'s swatches).
 - The `_NET_WM_WINDOW_TYPE_MENU` hint (which only stops compositor
   animations) is not set.
 
@@ -3044,7 +3198,8 @@ How the `.fl` dialect and the generated code work (details in
   `stateCommand`/`stateControl`; otherwise they are written as
   `stateCtrl|'s'` and so on. `do_not_include_H_from_C`, `utf8_in_src` and
   `avoid_early_includes` are read and dropped.
-- `mergeback 1` (Options) turns on MergeBack (see `fluid/app/`).
+- `mergeback 1` (Options), a setting of earlier versions, is read and
+  ignored, and not written.
 - A widget has three code slots: `setup` (after the widget is made,
   before its children), `finalize` (after its children, before `end()`;
   groups and windows only) and `callback`, stored as
@@ -3058,7 +3213,11 @@ project (`gui_main.d`'s `runProject()`/`setUpDubProject()`,
 `fluid.dub_project`, `fluid.run_program`, `panels/run_window.fl`;
 `BUILDING.md`, "Running a design from Fluid"). The Run window shows
 dub's output, compiler errors included, and the program's output as
-plain text. A `dub.json` recipe is not edited; Set Up dub Project shows
+plain text, ending with whether the program ended normally, with an
+error or by a crash. Double-clicking a compiler message or a stack-trace
+line about the generated code goes to the node that wrote it, as Fluid
+does by itself for a failed build's first error and a crash's first
+line in the generated code (`fluid.compiler_errors`). A `dub.json` recipe is not edited; Set Up dub Project shows
 the entries to add.
 
 ### Not ported
@@ -3090,10 +3249,25 @@ panels, and the canvases.
 
 - `confirmDiscardChanges()` asks before discarding a modified project;
   panel positions are kept in `Preferences`.
-- `flushTextWidgets()` makes the property panel's text field that is
-  being edited apply its text before saving, writing code or strings,
-  MergeBack, cut, copy, duplicate, a selection change, the panel's Close
-  and quitting.
+- Every change to the project, from a menu command, a design window,
+  the properties panel, the Code Editor, an external editor or the
+  Settings dialog, ends in `projectChanged(Change, Origin)`: it marks
+  the project modified and brings the project tree, the design windows,
+  the properties panel and the Code Editor up to date, all but the window
+  the change came from, at once. A change of `structure` builds the
+  tree again; a change of `code` reloads only the panel's code editors;
+  with a list of nodes it also makes them the selection. New, Open,
+  Undo and Redo call `projectReplaced()`. The undo step is still taken
+  before the change (`checkpoint()`, `checkpointTextEdit()`), and the
+  live widgets of a design window are updated by the code that made
+  the change.
+- `flushTextWidgets()` makes the text field being edited in the
+  properties panel or the Settings window (`commitFocusedField()`, which
+  runs the field's callback as leaving it would), and a block edited in
+  the Code Editor (`fluid.code_editing.ceApplyEdit()`), apply their text
+  before saving,
+  writing code or strings, cut, copy, duplicate, a selection change, the
+  panel's Close and quitting.
 - **Edit menu:** Cut, Copy, Paste, Duplicate and Delete through an
   in-memory clipboard of `.fl` text (`clipboardText_`), and Select All /
   Select None, which widen from the current selection's parent and stay
@@ -3113,14 +3287,11 @@ panels, and the canvases.
   `docs/TECHNICAL_REFERENCE.md` at the section whose heading shows the
   node's Fluid icon (`referenceSection()`, `fluid.pixmaps.iconNameFor()`);
   a node without a section (code nodes) opens the reference at the top.
-  "Rapid development with FLUID..." and "FLTK Programmers
-  Manual..." open in `fl.html_dialog`, or `fl.openUri()` for
-  `index.html` (`showHelp()`). The built-in `fluid.html` page describes
-  the D workflow, with a flow chart
-  (`source/fluid/documentation/fluid_flow_chart.svg`, embedded with its
-  text as outlines, `fluid_flow_chart_paths.svg`): one generated module
-  with images and data embedded, imported by the program's own modules,
-  compiled with `libfldtk`, and MergeBack back into the `.fl` file.
+  The Help menu's Getting Started..., Tutorials..., Technical
+  Reference... and fldtk README... open `docs/GETTING_STARTED.md`,
+  `docs/TUTORIALS.md`, `docs/TECHNICAL_REFERENCE.md` and `README.md`,
+  next to Fluid, in a `MarkdownDialog` (`showDocument()`); a click on a
+  link to a `.fl` file there opens that design.
 - **File/Print...** (`printSnapshots()`) prints each shown design window
   on its own page through `fl.printer.Printer` and
   `PagedDevice.printWindow()` (with the title bar), scaled down to fit and
@@ -3135,7 +3306,7 @@ panels, and the canvases.
 Reading a `.fl` file into a tree and writing it back (see `fluid/io/`).
 The rest of the project state (file name, modified flag, settings) is
 kept in `gui_main.d`; `dirty_` and `updateShelfTitle()` track and show
-changes.
+changes, set through `projectChanged()` and `projectReplaced()`.
 
 ### `fluid/nodes/` (28 files)
 
@@ -3155,7 +3326,7 @@ The node kinds:
 - `CodeNode`: raw D at any scope, written where it stands in the tree.
   At the top of the file and directly in a Class it is written as
   declarations; in a Function, or among a window's widgets, as
-  statements, tagged for MergeBack. Its comment is
+  statements. Its comment is
   written before it, and the text keeps its own indentation.
 - `ConditionalNode`: a header line (`if`, `else`, `static if`, `debug`,
   `version (...)`) and its children inside braces, at any scope. In a
@@ -3262,7 +3433,9 @@ On the canvas:
 
 - `project_reader.d` reads `.fl` files into a tree, with FLTK's escape
   rules (`\n\t\r\a\b\f\v`, `\xHH`, `\NNN`, line continuation, comments).
-- `code_writer.d` writes the D module.
+- `code_writer.d` writes the D module, as a list of pieces each owned
+  by the node that wrote it (`Writer.generatePieces()`, `fluid.code_piece`);
+  `generate()` joins them.
 - `project_writer.d` writes the tree back as `.fl` text, keeping every
   field the reader knows (a load-save-load unit test checks it).
 - `string_writer.d` writes every label and tooltip to a strings file
@@ -3324,15 +3497,91 @@ uses `make_widget_panel()`, `load()`, `current()`,
 - `run_window.fl`: File > Run's output, with Stop and Close.
 - `template_panel.fl`: New from Template and Save As Template (see
   `fluid/app/`).
-- `codeview_panel.fl`: Source and Project tabs, Find, and two-way
-  position sync: selecting a node scrolls both views to its block and
-  highlights it, and Reveal selects the node at the text position
-  (`cvOnReveal`). The code choice has instantiate, setup and finalize.
-  Auto-Refresh (`codeviewAutoRefresh()`, called from every change to the
-  project, including `onEditSettled` after each finished property edit)
-  updates the views at once; Refresh always does, and keeps the
-  highlight. Both read the current project through `cvLoadProject`,
-  which `gui_main.d` sets (`codeviewRefreshCurrent()`).
+- `code_editor_panel.fl`: Source and Project tabs, Find, and two-way
+  position sync: selecting a node highlights its block in both views
+  and scrolls to it, and putting the cursor in a node's code selects
+  that node (`ceOnReveal`). The Follow light button switches both
+  directions off together: selecting a node elsewhere leaves the views
+  where they are, and moving the cursor leaves the selection alone. The code choice has
+  instantiate, setup and finalize. The views follow every change to the project
+  (`gui_main.projectChanged()`, below), changing only the text that
+  differs (`CodeEditor.showPieces()`), so the view stays where it is.
+  The Source tab keeps the pieces the code writer produced
+  (`Writer.generatePieces()`, `fluid.code_piece`) and finds a node's
+  code, the node under the cursor and the parts the programmer edits
+  in them (`CodeEditor.nodeStretch()`, `nodeAt()`), so another writer
+  (Run's, Save's) can't move them.
+  The Source tab writes again only the code of the nodes whose `.fl`
+  text changed, with the opening and closing lines of the nodes holding
+  them; every other top-level node and widget-tree node comes from the
+  cache (`fluid.code_writer.CodeCache`, keyed by the Project tab's text
+  of each node and the writer's state there). The file's header and
+  the widget variables are generated every time. Both
+  read the current project through `ceLoadProject`, which `gui_main.d`
+  sets (`codeEditorRefreshCurrent()`).
+  - The Source tab is editable in the code the programmer wrote: each
+    Code node's text (in a function, among widgets, at module scope, in
+    a class or a Conditional node), callback, setup and finalize
+    code, each node's comment and each Comment node's text (the lines
+    between the comment's delimiters), and each Conditional node's
+    header in its line before `{` (`BlockKind.header`; an empty header
+    or one broken over lines goes back to the last valid one when the
+    cursor leaves it), and each named Function's return type and
+    signature (`BlockKind.returnType`, `BlockKind.signature`; a signature
+    without a valid name or with unbalanced parentheses goes back to the
+    last valid one, and a new function name is renamed in all the
+    project's code with `renameInProject()` when the cursor leaves it),
+    and each Class node's name and base class (`BlockKind.className`,
+    `BlockKind.baseClass`; a base written as an fl class such as
+    `FlGroup` stays locked; a new class name is renamed with
+    `renameClassInProject()`: in the code, the Class of widgets, other
+    classes' base class, and Function signatures and return types; the
+    Class page's Name field renames the same way)
+    (`fluid.code_editing`): these are the editable pieces of the view,
+    `fluid.code_editor.CodeEditor`, an `fl.piece_editor.PieceEditor`.
+    Everything else is fixed: a change outside one editable piece is
+    taken back, with a beep. Arrow keys skip the fixed code and the
+    message lines from block to block. Entering a
+    widget's block shows its tab and page in the properties panel
+    (`ceOnBlockEntered`, `showBlockPage()`): the GUI tab for its
+    constructor arguments, the D tab for its name, and the comment,
+    setup, finalize or callback page for that code. Each
+    keystroke goes into the block's node at once
+    (`fluid.code_block.setBlockText()`; one undo step per visit to a
+    block) and into the properties panel's code editors
+    (`refreshCodeFromNode()`); the code around it is generated again
+    when the cursor leaves the block, when the view loses the focus, and
+    before anything reads the project. Typing in the properties panel
+    updates the Code Editor at every keystroke too, except in the fields
+    whose text is rewritten when stored: a widget's or class's name
+    (renamed in all the code), the X, Y, W, H, size, margin and image
+    scale formulas, and image file names; those store their text when
+    they are left or Enter is pressed. A named widget's name
+    in its construction line (`BlockKind.name`) is edited the same way;
+    when the cursor leaves it, the new name is renamed in all the
+    project's code (`fluid.code_block.renameInProject()`), and a name
+    that isn't a valid identifier is taken back. The D tab's Name field
+    renames the same way when its edit is done, and the Function page's
+    Name field renames a function's calls when the field is left. A widget's constructor
+    arguments (`BlockKind.args`: position, size, label; only the size for
+    a top-level window) are edited the same way too: each keystroke that
+    leaves a valid list (`fluid.code_block.setCtorArgs()`) goes into the
+    widget, its design window and the GUI tab; an invalid list goes back
+    to the widget's values when the cursor leaves it. A label translated
+    with i18n isn't editable there. Setup and finalize code gets
+    `o` back for the widget's name (`renameIdentifier()`: only uses as
+    code, not text in strings, character literals or comments, and not
+    a member access). Enter keeps the line's indentation, Tab inserts
+    spaces. A Conditional node's header isn't editable there. The last
+    Run's compiler messages (`gui_main.markBuildErrors()`) stay marked
+    while the code is edited and generated again, until the next Run or
+    the Clear Errors button: the messages about a line are a piece of
+    their own after it, not part of the code, and stay after the same
+    line of the same node's code; the text a message points at is
+    marked in its piece (`CodeEditor.markErrors()`, `showPieces()`). A
+    message line, and the newline before it, can't be edited or
+    deleted. The Project tab is read-only and shows the `.fl` text
+    File > Save writes (`gui_main.projectFileText()`).
 - `settings_panel.fl`: FLTK's six tabs at its 360×585 size, with tab
   icons drawn from SVG (`panels/pixmaps/`).
   - General and Locale work. General's fldtk Folder
@@ -3372,35 +3621,11 @@ uses `make_widget_panel()`, `load()`, `current()`,
   FLTK `.fl` file is written as a comment. Menu items are translated at
   the array element, since the generated `MenuItem[]` is built at run
   time. fldtk ships no translation module (see "Not ported" above).
-- **`mergeback.h`/`.cxx`**: `fluid.mergeback` (`Mergeback`, `Crc32`,
-  `formatTag()`), the tag writing in `code_writer.d`, and
-  `ProjectSettings.writeMergebackData`.
-  - With the project flag on, each `code {}` fragment, widget and
-    menu-item callback, and widget `setup` and `finalize` code is put
-    between CRC-tagged `//` lines. `Mergeback.analyse()`/`apply()`
-    recompute the CRCs from a generated file, report edits, and copy
-    edited blocks back into the nodes by `uid`.
-  - `&File/MergeBack Code` (shown only with the flag on) asks before
-    merging; merging also runs when a project is opened and when the
-    program is activated (`Event.appActivate`, X11 under an EWMH window
-    manager). The last code file written for a project is remembered
-    (`rememberCodePath()`, also by `fluid -c`), so a file generated by a
-    build step is found.
-  - Blocks keep their indentation and are un-indented by the tag line's
-    indentation. `setup` and `finalize` code is written with the widget's
-    name for `o`, and merged back with `o`
-    (`fluid.code_highlight.renameIdentifier()`): only uses as code are
-    renamed, not text in strings, character literals or comments, and
-    not a member access (`x.o`). Merging back also turns a use of the
-    widget's name that was written out in the `.fl` file into `o`, which
-    means the same. D's token strings (`q{...}`) count as code.
-    `FINALIZE` blocks are written for every widget, and menu-item
-    callbacks merge back.
-  - Command line: `-m`/`--merge-back`, `-mb`/`--merge-back-if-safe` and
-    `-mi`/`--merge-back-info` (`compile.d`'s `mergeBackProject()`) merge
-    into the `.fl` file and save it (the info mode only reports), exit
-    with 1 on an unreadable tag or an unsafe `--merge-back-if-safe`
-    merge, and combine with `-c` to merge before regenerating.
+- **`mergeback.h`/`.cxx`**: not ported. Code is edited in the Code
+  View instead, where it goes straight into the project (see
+  `code_editor_panel.fl` above), so there are no tag lines in generated
+  code, no File > MergeBack Code and no merge options on the command
+  line.
 
 ### `fluid/app/`
 
@@ -3415,8 +3640,8 @@ uses `make_widget_panel()`, `load()`, `current()`,
   - `-c`/`--compile`, `-o`, `-cs`/`--compile-strings` (also write the
     strings file), `-s <name>`/`--strings-file` (its name, or its
     extension when it starts with '.'), `-u` (load, normalize and save a
-    `.fl` file, keeping its shell commands and layout suites), the
-    MergeBack options (see `fluid/proj/`), and `-v`/`--version`.
+    `.fl` file, keeping its shell commands and layout suites), and
+    `-v`/`--version`.
   - `-bg`/`-fg`/`--scheme`/`-sf` (`--scaling-factor`) style the editor;
     other standard switches (`-geometry`, `-display`, ...) go to
     `fl.core.args()`.
@@ -3431,8 +3656,8 @@ uses `make_widget_panel()`, `load()`, `current()`,
   FLTK's order, with its shortcuts and dividers. File also has Run (F5)
   and Set Up dub Project.
   - **File:** New, Open, Save, Save As, New From Template, Save As
-    Template, Write Code (`writeCodeFile()`), MergeBack Code (only when
-    the project uses MergeBack), Write Strings, Print, Revert, Insert (the
+    Template, Write Code (`writeCodeFile()`), Write Strings, Print,
+    Revert, Insert (the
     file's nodes are placed as a paste would be and its options applied;
     into an empty project it loads the file), Save a Copy, the recent
     files, Quit. Quit asks first while a shell command is running, and
@@ -3440,15 +3665,16 @@ uses `make_widget_panel()`, `load()`, `current()`,
     Don't Save.
   - **Edit:** Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Select
     All, Select None, Sort, Earlier, Later, Group, Ungroup, Hide Overlays
-    (`toggleOverlays()`, shared with the property panel's button), Hide
-    Guides, Hide Restricted, Show Widget Bin..., Show Code View, Settings,
+    (`toggleOverlays()`, shared with the property panel's button), Use
+    Positioning Guides and Show Overlapping Areas (check boxes, in step
+    with Settings > General), Show Widget Bin..., Show Code Editor, Settings,
     and Properties (F1: opens the selected node's editor, or says "Please
     select a widget").
   - **Layout:** Align, Space Evenly, Make Same Size, Center In Group; a
-    Presets submenu listing the layout suites (`rebuildLayoutMenu()`, so
+    Layouts submenu listing the layout suites (`rebuildLayoutMenu()`, so
     suites added in Settings appear), and Application/Dialog/Toolbox
     beside it to pick the preset within the suite; "Grid and Size
-    Settings..." opens the Settings Layout tab. **Synchronized Resize**
+    Settings..." opens the Settings Layout tab. **Resizing Applies Resizable Attribute**
     (`ProjectCanvas.allowLayout`, one preference mirrored by every
     canvas): when on, resizing a group or window on the canvas also
     resizes its unselected children as at run time. Moving always moves
@@ -3460,8 +3686,8 @@ uses `make_widget_panel()`, `load()`, `current()`,
     Button"). Menus has all eight of FLTK's entries, including Menu Item,
     Submenu, Checkbox Menu Item and Radio Menu Item.
   - **Shell:** see `shell_command` below.
-  - **Help:** Rapid development with FLUID..., FLTK Programmers
-    Manual..., About.
+  - **Help:** Getting Started..., Tutorials..., Technical Reference...,
+    fldtk README..., About.
   - The dividers before Quit and Customize... are placed by the index
     `Menu_.add()` returns, so entries with the same text can't confuse
     them.
@@ -3512,11 +3738,28 @@ uses `make_widget_panel()`, `load()`, `current()`,
   them takes a key from Fluid.
 - **Snap_Action** (`fluid.snap_action`): moving with the mouse,
   resizing from eight directions, arrow-key nudging and rubber-band
-  selection, each an undo step. All 30 of FLTK's snap actions (window and
-  group edges and margins, tabs margins, which replace the group margins
-  inside a `Tabs`, sibling alignment, ideal widget size, window and group
-  grids with the grid dots drawn while dragging) snap and draw when
-  guides are shown (`ProjectCanvas.showGuides`). Resizing a selection
+  selection, each an undo step. The snap actions (window and group edges
+  and margins, tabs margins, which replace the group margins inside a
+  `Tabs`, sibling alignment, ideal widget size) snap and draw when guides
+  are shown (`ProjectCanvas.showGuides`).
+  When the layout preset sets a grid (spacing above 1), the window and
+  every plain Group show their grid as dots at all times, from the left
+  and top margin up to the right and bottom margin, each area the
+  grid of the innermost container holding it, never under a widget or
+  its label (`ProjectCanvas.drawGridDots()`), in red like the other
+  guides. Dragged edges of a widget in such a container always land on a
+  grid position or on one of the container's own edges, and the
+  other snap actions are not used there (`ProjectCanvas.gridOf()`). A
+  new widget added to such a container starts on the grid
+  (`ProjectCanvas.snapNewToGrid()`), except a container filling a
+  `Tabs` page and a menu bar spanning the window's top. A new widget with
+  no selected neighbour goes at the parent's left and top margin, grid
+  or not; one added next to a selected widget goes the preset's widget
+  gap to its right, or below it on a new row (0 for touching). There the
+  arrow keys move the selection to the next grid position, and with
+  Shift move its right or bottom edge there; Ctrl makes either step 1
+  pixel. Without a grid, the arrow keys step 1 pixel and Ctrl makes the
+  step the preset's move or resize step. Resizing a selection
   moves the widgets on the dragged edge with it and keeps the others
   within the new bounds. Moving the selection with Ctrl held moves a copy
   of it instead, made the way Duplicate makes one, and the copy and its
@@ -3578,7 +3821,7 @@ Fluid's own widgets, built on `fl.*`.
   without `Fl_`, then the instance name, or the label in quotes; an
   optional dark green comment line above; a thin line under each
   unselected row. Function, top-level or in-class Conditional, Comment and
-  Code nodes have their own single-part rows in the User tab's
+  Code nodes have their own single-part rows in the Style tab's
   fonts and colors (`rowKind()`/`nodeTitle()`). The type icon gets a lock
   for a private widget or function, a mark for a protected one, and an "invisible" mark for a
   hidden widget outside a Tabs or Wizard. Selecting on a canvas scrolls
@@ -3613,8 +3856,12 @@ Fluid's own widgets, built on `fl.*`.
   sample data, it accepts children (the first one brings FLTK's "not
   recommended" message), and generated code creates a plain `Table`.
 - **Adding nodes:** code nodes through `addNode()`, widgets through
-  `insertWidget()`/`addWidget()` ("Please select a group widget or
-  window" when there is no place for one), windows through
+  `insertWidget()`/`addWidget()` (with no window or group above the
+  selection: into the selected function's last window, else offering to
+  create a window, in a new function when needed). Pasted widgets also
+  go directly into a function, made in the group current where it is
+  called ("Please select a group widget, a window or a function" when
+  there is no place for one). Windows through
   `createWindowNode()` (in the nearest Function, Conditional node or window, or
   offering to create a Function). A window created inside another window
   is a subwindow at 10,10, 480×320 capped to fit its parent; its canvas is
@@ -3660,9 +3907,12 @@ Fluid's own widgets, built on `fl.*`.
   background, `enableHighlighting()` (a style buffer for any `TextDisplay`, restyled
   on each change) and `enableAutoIndent()` (Enter keeps the indentation).
   Used by the panel's D code fields (callback, setup code, code text,
-  function name and return type) and Code View's Source pane.
-  `fluid.code_viewer.CodeViewer` draws the selection in light gray, so
-  the node highlight stays readable over the colors.
+  function name and return type) and Code Editor's Source pane.
+  `fluid.code_editor.CodeEditor` draws its text on a gray, the node
+  highlight on white and the editable parts of the highlight on a pale
+  yellow, so the highlight stays readable over the colors and the
+  editable text is marked. The three colors are a User setting
+  (Settings > Style, Code Editor).
 - Not ported: `App_Menu_Bar` and `Text_Viewer`.
 
 ## Samples

@@ -223,7 +223,7 @@ Fluid then selects the item the first error is about, opens its
 properties and shows the D code at that line, marked in red, with the
 compiler's message under it; a
 double-click on another error message does the same for that one.
-Correct it in Fluid and press F5 again. (Edit > Show Code View shows the
+Correct it in Fluid and press F5 again. (Edit > Show Code Editor shows the
 D code Fluid writes, with the part belonging to the selected item
 highlighted.)
 

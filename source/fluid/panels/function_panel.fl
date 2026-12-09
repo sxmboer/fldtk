@@ -599,10 +599,10 @@ Function makeWidgetBin()
                     box THIN_UP_BOX
                     compact {1}
                     class BinButton
-                    setup {o.typeName("TextDisplay");}
-                    tooltip {Text Display}
+                    setup {o.typeName("MarkdownEditor");}
+                    tooltip {Markdown Editor}
                     scale_image {16 16}
-                    image {../pixmaps_svg/flTextDisplay.svg}
+                    image {../pixmaps_svg/flMarkdownEditor.svg}
                     compress_image 1
                   }
                 Button {}
@@ -866,9 +866,16 @@ Function makeWidgetBin()
                   }
                 Button {}
                   {
+                    callback {binButtonCb(o);}
                     xywh {484 70 24 24}
                     box THIN_UP_BOX
                     compact {1}
+                    class BinButton
+                    setup {o.typeName("TextDisplay");}
+                    tooltip {Text Display}
+                    scale_image {16 16}
+                    image {../pixmaps_svg/flTextDisplay.svg}
+                    compress_image 1
                   }
                 Button {}
                   {

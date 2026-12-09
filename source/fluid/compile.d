@@ -1,5 +1,5 @@
 /*
- * The real body of `fluid`'s headless `-c`/`-s`/`-u`/`-m` flags -- factored
+ * The real body of `fluid`'s headless `-c`/`-s`/`-u` flags -- factored
  * out of `fluid.app`'s own `main()` so it has exactly one
  * implementation, shared by two different binaries: the full
  * interactive `fluid` app (`app.d`, still the only place the GUI
@@ -28,14 +28,9 @@ import fluid.node : Node;
 import fluid.project_reader : Reader;
 import fluid.project_writer : ProjectWriter;
 import fluid.code_writer : Writer;
-import fluid.mergeback : Mergeback, rememberCodePath, rememberedCodePath;
 import fluid.layout_suite : LayoutList;
 import fluid.raw_cpp_guard : looksLikeRawCpp;
 import fluid.i18n : I18nType, I18nSettings;
-
-/// What to do with a project's MergeBack data (`-m`, `--merge-back-if-safe`,
-/// `--merge-back-info`).
-enum MergeMode { merge, ifSafe, info }
 
 /// The command line shared by `fluid` (`app.d`) and `fluid-bootstrap`
 /// (`bootstrap.d`), filled in by `parseCommandLine()`.
@@ -44,9 +39,6 @@ struct CommandLine
     bool compile;           /// -c: generate the .d file
     bool strings;           /// -cs, --strings: also write the i18n strings file
     bool update;            /// -u: load, normalize and resave the .fl file
-    bool mergeBack;         /// -m: merge edits from the generated file back
-    bool mergeBackIfSafe;   /// only when nothing conflicts
-    bool mergeBackInfo;     /// only report what would be merged
     bool dubHeader;         /// --dub-header
     bool showVersion;       /// -v
     string output;          /// -o: code file name
@@ -56,13 +48,6 @@ struct CommandLine
     float scalingFactor = 1.0f; /// -sf: scale the editor's windows
     string inPath;          /// the .fl file, or null
     bool helpShown;         /// --help: usage was printed, nothing else to do
-
-    /// The merge to run, if any.
-    bool wantsMerge() const { return mergeBack || mergeBackIfSafe || mergeBackInfo; }
-    MergeMode mergeMode() const
-    {
-        return mergeBackInfo ? MergeMode.info : mergeBackIfSafe ? MergeMode.ifSafe : MergeMode.merge;
-    }
 }
 
 // The option strings, `"short|long"`, shared by the `getopt()` call and the
@@ -74,9 +59,6 @@ private enum optStringsFile = "s|strings-file";
 private enum optOutput = "o|output";
 private enum optDubHeader = "dub-header";
 private enum optUpdate = "u|update";
-private enum optMerge = "m|merge-back";
-private enum optMergeIfSafe = "mb|merge-back-if-safe";
-private enum optMergeInfo = "mi|merge-back-info";
 private enum optVersion = "v|version";
 private enum optBackground = "bg|background";
 private enum optForeground = "fg|foreground";
@@ -84,11 +66,11 @@ private enum optScheme = "scheme";
 private enum optScalingFactor = "sf|scaling-factor";
 
 private immutable string[] allOptions = [optCompile, optCompileStrings, optStrings, optStringsFile, optOutput,
-    optDubHeader, optUpdate, optMerge, optMergeIfSafe, optMergeInfo, optVersion,
+    optDubHeader, optUpdate, optVersion,
     optBackground, optForeground, optScheme, optScalingFactor];
 
 /// `std.getopt` matches only single-letter options after one dash. FLTK
-/// programs write `-scheme`, and fluid has `-cs`, `-mb`, `-bg`, ...: a
+/// programs write `-scheme`, and fluid has `-cs`, `-sf`, `-bg`, ...: a
 /// single-dash word that names one of the options above (either spelling)
 /// is rewritten to its long form, `--name`.
 private string longSpelling(string arg)
@@ -109,7 +91,7 @@ private string longSpelling(string arg)
 /// Parses `args` (consuming every option, so `args[1]` is the input file
 /// if any). Short and long spellings come from one `"short|long"` option
 /// string each, and `--help` lists them with the descriptions given here.
-/// A single-dash multi-letter spelling (`-cs`, `-mb`, `-scheme`) is
+/// A single-dash multi-letter spelling (`-cs`, `-sf`, `-scheme`) is
 /// accepted too, see `longSpelling()`.
 /// With `allowUnknown`, options this parser doesn't know stay in `args`
 /// for the caller (`fluid` hands them to `fl.core.args()`, which takes
@@ -137,9 +119,6 @@ bool parseCommandLine(ref string[] args, out CommandLine cl, string usageLine, b
             optOutput, "name of the generated D file (default: the project's code file, else <input>.d)", &c.output,
             optDubHeader, "with -c: prepend a dub single-file-package comment so the file builds with `dub build --single`", &c.dubHeader,
             optUpdate, "load, normalize and resave the .fl file", &c.update,
-            optMerge, "merge edits made in the generated file back into the .fl file", &c.mergeBack,
-            optMergeIfSafe, "like -m, but only when no block was also changed in the project (exit status 1 otherwise)", &c.mergeBackIfSafe,
-            optMergeInfo, "report what -m would merge, change nothing", &c.mergeBackInfo,
             optVersion, "print the version", &c.showVersion,
             optBackground, "color of the editor's windows, e.g. red or #c0c0c0", &c.bg,
             optForeground, "color of the editor's text", &c.fg,
@@ -159,14 +138,9 @@ bool parseCommandLine(ref string[] args, out CommandLine cl, string usageLine, b
     }
     cl = c;
 
-    if (int(cl.mergeBack) + int(cl.mergeBackIfSafe) + int(cl.mergeBackInfo) > 1)
+    if (cl.update && cl.compile)
     {
-        stderr.writefln("%s: --merge-back, --merge-back-if-safe and --merge-back-info cannot be combined", prog);
-        return false;
-    }
-    if (cl.update && (cl.compile || cl.wantsMerge()))
-    {
-        stderr.writefln("%s: -u cannot be combined with -c or merging", prog);
+        stderr.writefln("%s: -u cannot be combined with -c", prog);
         return false;
     }
     if (!(cl.scalingFactor >= 0.25f && cl.scalingFactor <= 4.0f))
@@ -273,7 +247,7 @@ bool compileFile(string inPath, string outPath, bool alsoWriteStrings, bool forc
     catch (Exception e)
     {
         // A hard, loud failure here is deliberate -- see code_writer.d's
-        // own `emitSnippetLines()`/`collectClassOverrideImports()` doc
+        // own `emitSnippetBlock()`/`collectClassOverrideImports()` doc
         // comments for the incident (`panels/widget_panel.fl`) this
         // guards against: a raw, unconverted FLTK-C++ `.fl` file used to
         // run through `fluid -c` in total silence and produce
@@ -297,10 +271,6 @@ bool compileFile(string inPath, string outPath, bool alsoWriteStrings, bool forc
         return false;
     }
     writefln("fluid: %s -> %s", inPath, outPath);
-    // Lets the interactive editor's MergeBack find this file even when
-    // it was written away from the project (e.g. by a build step).
-    if (reader.settings.writeMergebackData)
-        rememberCodePath(absolutePath(inPath), absolutePath(outPath));
 
     if (alsoWriteStrings)
         writeStringsFor(inPath, roots, reader.i18n, stringsName);
@@ -327,90 +297,6 @@ bool normalizeProject(string path)
     write(path, projectText(reader, roots));
     writefln("fluid: normalized %s", path);
     return true;
-}
-
-/// `-m`/`--merge-back-if-safe`/`--merge-back-info`: merges edits made directly in the generated `.d` file
-/// back into the `.fl` project and saves the project, without a GUI.
-/// `codePathArg` (`-o`) names the code file; without it the file most
-/// recently written for this project (`rememberCodePath()`) is used if
-/// it still exists, else the default location `-c` would write to.
-/// `MergeMode.ifSafe` refuses to merge when a block was also changed
-/// in the project or the file has edits outside the editable blocks;
-/// `MergeMode.merge` (`-m`) merges regardless and only warns;
-/// `MergeMode.info` only reports. Returns the process
-/// exit status: 0 when the merge succeeded, nothing needed merging,
-/// MergeBack is not enabled or there is no code file yet (so a build
-/// script can run this before every `-c`), 1 for an unreadable tag or
-/// an unsafe merge under `--merge-back-if-safe`.
-int mergeBackProject(string inPath, string codePathArg, MergeMode mode)
-{
-    auto reader = new Reader(readText(inPath));
-    auto roots = reader.readProject();
-    if (!reader.settings.writeMergebackData)
-    {
-        stderr.writefln("fluid: %s: MergeBack is not enabled for this project (no `mergeback 1`)", inPath);
-        return 0;
-    }
-
-    string codePath = codePathArg;
-    if (codePath.length == 0)
-    {
-        codePath = rememberedCodePath(absolutePath(inPath));
-        if (codePath.length == 0 || !exists(codePath))
-            codePath = defaultCodePath(inPath, reader.codeFileName);
-    }
-    if (!exists(codePath))
-    {
-        writefln("fluid: %s: no code file found, nothing to merge", codePath);
-        return 0;
-    }
-
-    string code = cast(string) read(codePath);
-    auto mergeback = new Mergeback(roots);
-    mergeback.analyse(code);
-    if (mergeback.tagError)
-    {
-        stderr.writefln("fluid: %s: unreadable MergeBack tag in line %d; nothing merged",
-            codePath, mergeback.lineNo);
-        return 1;
-    }
-    if (mergeback.numChangedStructure)
-        stderr.writefln("fluid: %s: %d edit(s) outside the editable blocks cannot be merged back and "
-            ~ "will be lost when the code is generated again", codePath, mergeback.numChangedStructure);
-    if (mergeback.numUidNotFound)
-        stderr.writefln("fluid: %s: %d edited block(s) belong to nodes not in the project and cannot "
-            ~ "be merged back", codePath, mergeback.numUidNotFound);
-    if (mergeback.numPossibleOverride)
-        stderr.writefln("fluid: %s: %d edited block(s) also changed in the project; merging overrides "
-            ~ "the project's text", codePath, mergeback.numPossibleOverride);
-
-    int mergeable = mergeback.numChangedCode - mergeback.numUidNotFound;
-    if (mode == MergeMode.ifSafe && (mergeback.numChangedStructure || mergeback.numPossibleOverride))
-    {
-        stderr.writefln("fluid: %s: not merging (conflicts found, see above)", codePath);
-        return 1;
-    }
-    if (mergeable <= 0)
-    {
-        writefln("fluid: %s: no external modifications to merge", codePath);
-        return 0;
-    }
-    if (mode == MergeMode.info)
-    {
-        writefln("fluid: %s: %d block(s) can be merged back; nothing changed", codePath, mergeable);
-        return 0;
-    }
-    if (looksLikeRawCpp(roots))
-    {
-        stderr.writefln("fluid: %s: contains raw FLTK C++, not this project's D-embedded `.fl` "
-            ~ "dialect; not rewritten", inPath);
-        return 1;
-    }
-
-    mergeback.apply(code);
-    write(inPath, projectText(reader, roots));
-    writefln("fluid: %s -> %s (%d block(s) merged)", codePath, inPath, mergeable);
-    return 0;
 }
 
 /// `-cs`'s own second output -- ported from FLTK's `Project::
@@ -444,64 +330,16 @@ private void writeStringsFor(string inPath, Node[] roots, I18nSettings i18n, str
 
 unittest
 {
-    // -m/--merge-back-if-safe/--merge-back-info end to end on real files, with the remembered-code-path
-    // record pointed at a private config directory; and -u keeping the
-    // project's shell commands.
+    // -u keeps the project's shell commands.
     import std.algorithm : canFind;
     import std.file : mkdirRecurse, rmdirRecurse, tempDir;
     import std.path : buildPath;
-    import std.process : environment;
-    import std.string : replace;
     import fluid.shell_command : ShellCommand, ToolStore;
 
     string dir = buildPath(tempDir(), "fluid_compile_unittest");
     mkdirRecurse(dir);
     scope (exit) rmdirRecurse(dir);
-    string saved = environment.get("XDG_CONFIG_HOME");
-    environment["XDG_CONFIG_HOME"] = buildPath(dir, "cfg");
-    scope (exit)
-    {
-        if (saved is null) environment.remove("XDG_CONFIG_HOME");
-        else environment["XDG_CONFIG_HOME"] = saved;
-    }
 
-    string fl = buildPath(dir, "demo.fl");
-    string d = buildPath(dir, "demo.d");
-    write(fl, "version 1.0000\nmergeback 1\nFunction {} {open\n} {\n"
-        ~ "  Fl_Window w {open\n    xywh {0 0 100 50}\n  } {\n"
-        ~ "    Fl_Button b {\n      uid 00a1\n      label Go\n      callback {run();}\n"
-        ~ "      xywh {5 5 40 20}\n    }\n  }\n}\n");
-
-    // No code file yet: nothing to do, not an error.
-    assert(mergeBackProject(fl, "", MergeMode.merge) == 0);
-
-    compileFile(fl, "", false);
-    assert(exists(d));
-    assert(mergeBackProject(fl, "", MergeMode.merge) == 0);
-    assert(readText(fl).canFind("callback {run();}"));
-
-    // An edit in the generated file is merged back.
-    write(d, readText(d).replace("run();", "runFaster();"));
-    // ...but the info mode only reports it.
-    assert(mergeBackProject(fl, "", MergeMode.info) == 0);
-    assert(readText(fl).canFind("run();") && !readText(fl).canFind("runFaster();"));
-    assert(mergeBackProject(fl, "", MergeMode.ifSafe) == 0);
-    assert(readText(fl).canFind("runFaster();"));
-
-    // Now the project side changes too: --merge-back-if-safe refuses, -m overrides.
-    write(fl, readText(fl).replace("runFaster();", "projectSide();"));
-    write(d, readText(d).replace("runFaster();", "codeSide();"));
-    assert(mergeBackProject(fl, "", MergeMode.ifSafe) == 1);
-    assert(readText(fl).canFind("projectSide();"));
-    assert(mergeBackProject(fl, "", MergeMode.merge) == 0);
-    assert(readText(fl).canFind("codeSide();"));
-
-    // Without `mergeback 1` nothing happens.
-    string plain = buildPath(dir, "plain.fl");
-    write(plain, "version 1.0000\nFunction {} {open\n} {\n}\n");
-    assert(mergeBackProject(plain, "", MergeMode.merge) == 0);
-
-    // -u keeps project shell commands.
     auto reader = new Reader("version 1.0000\nFunction {} {open\n} {\n}\n");
     auto roots = reader.readProject();
     auto cmd = new ShellCommand("build");

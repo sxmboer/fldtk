@@ -68,11 +68,10 @@ class UtUnicodeBoxTest : FlGroup
     {
         super(x, y, w, h);
         // Fl_Text_Display
-        textbuffer = new TextBuffer();
-        textbuffer.text(utf8BoxTest);
         textdisplay = new TextDisplay(x + 5, y + 20, 250, 250, "TextDisplay");
+        textbuffer = textdisplay.buffer();
+        textbuffer.text(utf8BoxTest);
         textdisplay.textfont(courier);
-        textdisplay.buffer(textbuffer);
         textdisplay.tooltip(helptext);
         // Fl_Multiline_Input
         multilineinput = new MultilineInput(x + 250 + 15, y + 20, 250, 250, "MultilineInput");

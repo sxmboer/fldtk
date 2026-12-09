@@ -1,17 +1,19 @@
 /*
  * fldtk-options: shows and changes the settings every fldtk program
  * reads when it starts, for this user or for every user of the computer:
- * the on/off options (`fl.core.Option`) and the scheme, zoom, display
- * backend and graphics (`fl.core.startupSetting()`).
+ * the on/off options (`fl.core.Option`) and the cursor's blinking, scheme,
+ * zoom, display backend, graphics and bell command
+ * (`fl.core.startupSetting()`).
  *
  * Build: dub build :options        (puts ./fldtk-options in the repo root)
  *
  * Each setting has a "System" and a "User" value, either one of its
  * choices or "default". A program takes the user value if there is one,
- * otherwise the system value, otherwise the default. For the scheme,
- * zoom, backend and graphics an environment variable (`FLDTK_SCHEME`,
- * `FLDTK_SCALING_FACTOR`, `FLDTK_BACKEND`, `FLDTK_GRAPHICS`) comes before
- * both, for a single run or a script. Ctrl +/-/0 in any fldtk program
+ * otherwise the system value, otherwise the default. For the blinking,
+ * scheme, zoom, backend, graphics and bell an environment variable
+ * (`FLDTK_CURSOR_BLINK`, `FLDTK_SCHEME`, `FLDTK_SCALING_FACTOR`,
+ * `FLDTK_BACKEND`, `FLDTK_GRAPHICS`, `FLDTK_BELL_COMMAND`) comes before both, for a
+ * single run or a script. The bell command is free text, typed in. Ctrl +/-/0 in any fldtk program
  * store the user's zoom.
  *
  * The values are stored in the "options" group of the `fldtk`/`options`
@@ -48,6 +50,7 @@ struct Entry
     string defaultLabel; /// what "default" means
     string envVar;   /// environment variable that overrides it, or null
     bool anyNumber;  /// any positive number is a valid value (the zoom)
+    bool anyText;    /// any text is a valid value, typed in (the bell command)
 }
 
 /// The zoom steps of Ctrl +/- (`fl.core`'s scale handler).
@@ -96,6 +99,14 @@ Entry[] makeEntries()
         ~ "can't be dragged out, but text dragged in from other programs is "
         ~ "still accepted.");
 
+    e ~= Entry("Text cursor", "cursorBlink", "CursorBlink", "Blinking",
+        "How fast the text cursor blinks; off for a steady cursor.",
+        "The cursor in text fields and editors is shown and hidden in turns, "
+        ~ "each for this time. A key press or a click shows it at once. Off "
+        ~ "keeps it shown.",
+        ["off", "300 ms", "400 ms", "530 ms", "700 ms", "1000 ms"],
+        ["0", "300", "400", "530", "700", "1000"], "530 ms", "FLDTK_CURSOR_BLINK");
+
     e ~= Entry("Appearance", "scheme", "Scheme", "Scheme",
         "The look of programs that don't choose a scheme themselves.",
         "The scheme gives buttons, boxes and sliders their look. A program "
@@ -118,6 +129,14 @@ Entry[] makeEntries()
         "When on, zooming a window with Ctrl and '+', '-' or '0' shows the new "
         ~ "zoom factor in a small window for a moment. When off, nothing is "
         ~ "shown.");
+
+    e ~= Entry("Sound", "bell", "Bell", "Bell command",
+        "A command that sounds the bell, for computers without a speaker.",
+        "When set, a program's beep runs this command, for example "
+        ~ "paplay /usr/share/sounds/freedesktop/stereo/bell.oga. When it is "
+        ~ "not set, the beep goes to the system bell, which many computers "
+        ~ "can't sound. Leave a field empty for no value.",
+        null, null, "the system bell", "FLDTK_BELL_COMMAND", false, true);
 
     version (linux)
     {
@@ -283,6 +302,7 @@ string choicesText(ref const Entry e)
 {
     import std.array : join;
     if (e.anyNumber) return "a number such as 1.5, or default";
+    if (e.anyText) return "a command, or default";
     if (e.values == ["0", "1"]) return "on, off or default";
     return e.values.join(", ") ~ " or default";
 }
@@ -376,6 +396,8 @@ void handleSetting(Context ctx, string arg)
         value = e.values[indexOfValue(*e, val)];
     else if (e.anyNumber && parseNumber(val, f))
         value = f.to!string;
+    else if (e.anyText && val.length)
+        value = val;
     else
     {
         stderr.writefln("Unknown value \"%s\" for %s; use %s.", val, e.name, choicesText(*e));
@@ -496,6 +518,34 @@ class SettingChoice : Choice
     }
 }
 
+/// A System or User field for a free-text setting: its text is stored
+/// when the field is left or Enter is pressed; empty removes the value.
+class SettingInput : Input
+{
+    const(Entry)* entry;
+    Context ctx;
+
+    this(int x, int y, int w, const(Entry)* e, Context ctx, string label)
+    {
+        super(x, y, w, choiceH, label);
+        entry = e;
+        this.ctx = ctx;
+        labelsize(11);
+        textsize(11);
+        string current = getValue(ctx, *e);
+        if (current !is null) value(current);
+        when(whenRelease | whenEnterKey);
+        callback = (Widget w) {
+            auto f = cast(SettingInput) w;
+            string v = f.value();
+            if (!setValue(f.ctx, *f.entry, v.length ? v : null))
+                fl.ask.alert(f.ctx == Context.system
+                    ? "Could not write the system settings."
+                    : "Could not write your settings.");
+        };
+    }
+}
+
 /// Height of `text` wrapped to `w` pixels in the help font.
 int wrappedHeight(string text, int w)
 {
@@ -511,6 +561,43 @@ int addEntry(const(Entry)* e, int x, int y, bool systemOk, bool userOk)
     auto title = new Box(x, y, textW, 20, e.title);
     title.labelfont(helveticaBold);
     title.alignment(alignLeft | alignInside);
+
+    if (e.anyText)
+    {
+        enum fullW = optionsW - 2 * gap, labelW = 50;
+        string text = e.help ~ " Default is " ~ e.defaultLabel ~ ".";
+        if (e.envVar !is null)
+            text ~= " The environment variable " ~ e.envVar ~ " comes before both values.";
+        int yy = y + 20;
+        int h = wrappedHeight(text, fullW - 4);
+        auto help = new Box(x, yy, fullW, h + 4, text);
+        help.labelsize(11);
+        help.labelcolor(lighter(foregroundColor));
+        help.alignment(alignLeft | alignTop | alignInside | alignWrap);
+        yy += h + 8;
+        auto sys = new SettingInput(x + labelW, yy, fullW - labelW, e, Context.system, "System:");
+        if (!systemOk)
+        {
+            sys.deactivate();
+            sys.tooltip("You don't have permission to change the system settings.");
+        }
+        yy += choiceH + 4;
+        auto usr = new SettingInput(x + labelW, yy, fullW - labelW, e, Context.user, "User:");
+        if (!userOk) usr.deactivate();
+        yy += choiceH;
+        if (string env = envValue(*e))
+        {
+            string note = e.envVar ~ " is set to \"" ~ env ~ "\" here, so programs "
+                ~ "started from this session use that.";
+            int nh = wrappedHeight(note, fullW - 4);
+            auto n = new Box(x, yy + 4, fullW, nh + 4, note);
+            n.labelsize(11);
+            n.labelcolor(darkRed);
+            n.alignment(alignLeft | alignTop | alignInside | alignWrap);
+            yy += nh + 8;
+        }
+        return yy + gap;
+    }
 
     auto sys = new SettingChoice(x + textW + gap, y + 16, e, Context.system, "System:");
     auto usr = new SettingChoice(x + textW + 2 * gap + choiceW, y + 16, e, Context.user, "User:");

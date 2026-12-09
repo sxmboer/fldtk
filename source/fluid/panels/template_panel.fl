@@ -163,6 +163,7 @@ if (item < 1) \{
             xywh {198 288 252 25}
             labelfont 1
             textfont 4
+            tooltip {Replaces every @@INSTANCE@@ in the template, such as in a comment, a label or a name. Empty: the template is used as it is.}
             hide
           }
         Group {}

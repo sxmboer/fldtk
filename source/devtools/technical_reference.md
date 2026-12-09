@@ -715,7 +715,7 @@ change. `MultilineOutput` shows several lines.
 An editor for text of any length, with scrollbars, the keyboard and
 mouse editing a programmer expects, and undo. The text is in a
 `TextBuffer`, which several editors and displays can share. A
-`TextDisplay` (next), with these members as well.
+`TextDisplay` (under Browsers), with these members as well.
 
 @constructor TextEditor
 
@@ -725,16 +725,24 @@ The `TextBuffer` holding the text:
 
 @members TextBuffer
 
-### ![](../source/fluid/pixmaps_svg/flTextDisplay.svg) Text Display
+### ![](../source/fluid/pixmaps_svg/flMarkdownEditor.svg) Markdown Editor
 
-![Text Display](widgets/text_display.png)
+![Markdown Editor](widgets/markdown_editor.png)
 
-Shows text of any length from a `TextBuffer`, with scrollbars, line
-wrapping, line numbers and coloured parts (a style buffer).
+Edits Markdown text in two panes side by side on one text buffer: the
+text as typed on the left, and on the right the same document formatted,
+as a Markdown View shows it, which can be typed in too. Tab goes to the
+other pane, Shift+Tab hides or shows the other pane, and Ctrl keys (or
+the methods, for a menu or toolbar) add bold, links, headings, lists,
+tables and the rest; `source/test/markdown_editor.fl` is a complete
+editor built on it, designed in Fluid. It is a Tile holding the two panes, `textEditor()`
+and `page()`. In Fluid, Text Size sets both panes' text size; for
+one pane only, put `o.showText(false);` (the page only) or
+`o.showPage(false);` (the text only) in the widget's Extra Code.
 
-@constructor TextDisplay
+@constructor MarkdownEditor
 
-@members TextDisplay
+@members MarkdownEditor
 
 ### ![](../source/fluid/pixmaps_svg/flFileInput.svg) File Input
 
@@ -915,8 +923,11 @@ text size and find.
 Shows Markdown documents, such as a README, formatted: headings,
 emphasis, lists, block quotes, code, tables, links and images. Links to
 other `.md` files open them. `MarkdownDialog` is a window with a
-Markdown View and Back, Forward, text size, Reload (F5) and find; Fluid's Help menu
-shows fldtk's README in one.
+Markdown View and Back, Forward, text size, Reload (F5) and find, and a
+contents bar on the left listing the page's headings: clicking one
+scrolls to it, and the heading of the part on show stays selected.
+`contents(false)` leaves the bar out, `contentsLevel()` sets how deep it
+lists. Fluid's Help menu shows fldtk's README in one.
 
 @constructor MarkdownView
 
@@ -951,6 +962,17 @@ view. `TableRow` adds selecting rows.
 What `drawCell()` is asked to draw:
 
 @constants fl.table
+
+### ![](../source/fluid/pixmaps_svg/flTextDisplay.svg) Text Display
+
+![Text Display](widgets/text_display.png)
+
+Shows text of any length from a `TextBuffer`, with scrollbars, line
+wrapping, line numbers and coloured parts (a style buffer).
+
+@constructor TextDisplay
+
+@members TextDisplay
 
 ## 10. Misc
 

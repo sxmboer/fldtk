@@ -286,11 +286,11 @@ class WidgetNode : Node
             // `extra_code_append()` -- lets a `.fl` author (or a
             // future project-writer round-trip) split setup code
             // across more than one property without losing any of it.
-            setupCode ~= (hasSetupCode ? "\n" : "") ~ r.readValue();
+            setupCode ~= (hasSetupCode ? "\n" : "") ~ r.readCodeValue();
             hasSetupCode = true;
             return true;
         case "finalize":
-            finalizeCode ~= (hasFinalizeCode ? "\n" : "") ~ r.readValue();
+            finalizeCode ~= (hasFinalizeCode ? "\n" : "") ~ r.readCodeValue();
             hasFinalizeCode = true;
             return true;
         case "tooltip":
@@ -410,12 +410,29 @@ private int parseFlColor(string v)
 {
     try
     {
+        // An RGB colour (0xRRGGBB00) has the top bit set, past int's
+        // range: it is written as the unsigned value it is, and read as
+        // such (or as the negative number some writers make of it).
         if (v.length > 2 && v[0 .. 2] == "0x")
-            return to!int(v[2 .. $], 16);
-        return to!int(v);
+            return cast(int) to!uint(v[2 .. $], 16);
+        if (v.length && v[0] == '-')
+            return to!int(v);
+        return cast(int) to!uint(v);
     }
     catch (ConvException)
     {
         return 0;
     }
+}
+
+unittest
+{
+    // An RGB colour has the top bit set: it reads back from hex, from
+    // its unsigned decimal form and from a negative number, and stays
+    // apart from -1, "not set".
+    assert(cast(uint) parseFlColor("0xff8c0000") == 0xff8c0000);
+    assert(cast(uint) parseFlColor("4287365120") == 0xff8c0000);
+    assert(cast(uint) parseFlColor("-7602176") == 0xff8c0000);
+    assert(parseFlColor("0xff8c0000") != -1);
+    assert(parseFlColor("88") == 88);
 }

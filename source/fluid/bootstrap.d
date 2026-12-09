@@ -33,7 +33,7 @@
  */
 module fluid.bootstrap;
 
-import fluid.compile : CommandLine, parseCommandLine, compileFile, normalizeProject, mergeBackProject;
+import fluid.compile : CommandLine, parseCommandLine, compileFile, normalizeProject;
 
 import std.stdio : stderr;
 
@@ -60,15 +60,6 @@ int main(string[] args)
 
     if (cl.update)
         return normalizeProject(cl.inPath) ? 0 : 1;
-
-    if (cl.wantsMerge())
-    {
-        int status = mergeBackProject(cl.inPath, cl.output, cl.mergeMode());
-        if (status != 0)
-            return status;
-        if (!cl.compile)
-            return 0;
-    }
 
     return compileFile(cl.inPath, cl.output, cl.strings, cl.dubHeader, cl.stringsName) ? 0 : 1;
 }

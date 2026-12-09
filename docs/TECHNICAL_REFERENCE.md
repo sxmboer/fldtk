@@ -664,6 +664,7 @@ new Window(int w, int h, string label = null)
 | `void setModal()` |  |
 | `void setNonModal()` |  |
 | `bool nonModal()` | Whether this window is flagged *either* modal or non-modal- transient -- ported from `Fl_Window::non_modal()` (`FL/Fl_Window.H`, `return flags() & (NON_MODAL\|MODAL);`), a real, if confusingly- named, combined check: "this window is a dialog-like window logically owned by another top-level window" (as opposed to a plain, default, untouched top-level window), true for either flag, not just `NON_MODAL`. |
+| `Button showAndWait()` | Shows the window as a modal dialog and waits until the user is done with it: until a button in the window that has no callback of its own is pressed, or the window is closed (its close button, Escape, or a callback calling `hide()`). |
 | `void freePosition()` | Clears `Flag.forcePosition` -- the next `show()` (or, on this port's Linux path, the initial `createWindow()`) is free to let the window manager place the window rather than requesting an exact position. |
 | `bool forcePosition()`<br>`void forcePosition(bool force)` | `Flag.forcePosition` is set by `resize()`'s own move-tracking and `fl.core. |
 | `void hotspot(int X, int Y, bool offscreen = false)`<br>`void hotspot(Widget o, bool offscreen = false)` | Positions this window so that point `(X, Y)` *within* it lands under the current mouse position -- e.g. `hotspot(w()/2, h()/2)` centers the window on the mouse. |
@@ -807,7 +808,7 @@ new Flex(int x, int y, int w, int h, ubyte direction)
 
 | Member | What it does |
 |---|---|
-| `void needLayout(bool set)`<br>`bool needLayout()` | Set or reset the request to recalculate layout before the next draw(). |
+| `void needLayout(bool set)`<br>`bool needLayout()` | Set or reset the request to recalculate layout before the next draw(); setting it also asks for a redraw, so the new layout shows. |
 | `int margin()`<br>`bool margin(int* left, int* top, int* right, int* bottom)`<br>`void margin(int m, int g = -1)`<br>`void margin(int left, int top, int right, int bottom)` | Returns the left margin (the free space inside the box frame, around all children, on that side). |
 | `int gap()`<br>`void gap(int g)` | Free space between children (same concept as fl.pack.Pack's spacing() -- spacing()/gap() are interchangeable names for it, kept both so Flex can be a drop-in Pack replacement). |
 | `int spacing()`<br>`void spacing(int i)` |  |
@@ -1350,7 +1351,7 @@ new Output(int x, int y, int w, int h, string label = null)
 An editor for text of any length, with scrollbars, the keyboard and
 mouse editing a programmer expects, and undo. The text is in a
 `TextBuffer`, which several editors and displays can share. A
-`TextDisplay` (next), with these members as well.
+`TextDisplay` (under Browsers), with these members as well.
 
 ```D
 new TextEditor(int x, int y, int w, int h, string label = null)
@@ -1368,7 +1369,7 @@ new TextEditor(int x, int y, int w, int h, string label = null)
 | `void defaultKeyFunction(KeyFunc f)` | Sets the fallback function used for keys with no explicit binding (the default, kfDefault(), inserts/overstrikes a printable character). |
 | `int kfDefault(int c, TextEditor e)` | Inserts the text associated with key c. |
 | `int kfIgnore(int, TextEditor)` | Ignores the key; useful for disabling a key that would otherwise be handled or entered as text (e.g. Tab, when tabNav() is on). |
-| `int kfBackspace(int, TextEditor e)` | Deletes the selection, or the character to the left of the cursor if there is no selection. |
+| `int kfBackspace(int, TextEditor e)` | Deletes the selection, or the character to the left of the cursor if there is no selection; with Ctrl held, back to the start of the word (or the one before), where Ctrl+Left goes. |
 | `int kfEnter(int, TextEditor e)` | Inserts a newline at the current cursor position. |
 | `int kfMove(int c, TextEditor e)` | Moves the text cursor in the direction indicated by key c (Home/End/Left/Right/Up/Down/Page_Up/Page_Down). |
 | `int kfShiftMove(int c, TextEditor e)` | Extends the current selection in the direction of key c. |
@@ -1385,7 +1386,7 @@ new TextEditor(int x, int y, int w, int h, string label = null)
 | `int kfPageUp(int, TextEditor e)` | Moves the text cursor up one page. |
 | `int kfPageDown(int, TextEditor e)` | Moves the text cursor down one page. |
 | `int kfInsert(int, TextEditor e)` | Toggles insert/overstrike mode. |
-| `int kfDelete(int, TextEditor e)` | Deletes the selection, or the character under the cursor if there is no selection. |
+| `int kfDelete(int, TextEditor e)` | Deletes the selection, or the character under the cursor if there is no selection; with Ctrl held, up to the next word's start, where Ctrl+Right goes. |
 | `int kfCopy(int, TextEditor e)` | Copies the selection to the clipboard. |
 | `int kfCut(int c, TextEditor e)` | Cuts the selection to the clipboard. |
 | `int kfPaste(int, TextEditor e)` | Pastes the clipboard, replacing any current selection. |
@@ -1468,77 +1469,57 @@ The `TextBuffer` holding the text:
 | `int outputfile(string file, int start, int end, int buflen = 128 * 1024)` | Writes the byte range [start, end) to file. |
 | `int savefile(string file, int buflen = 128 * 1024)` | Writes the entire buffer to file. |
 
-### ![](../source/fluid/pixmaps_svg/flTextDisplay.svg) Text Display
+### ![](../source/fluid/pixmaps_svg/flMarkdownEditor.svg) Markdown Editor
 
-![Text Display](widgets/text_display.png)
+![Markdown Editor](widgets/markdown_editor.png)
 
-Shows text of any length from a `TextBuffer`, with scrollbars, line
-wrapping, line numbers and coloured parts (a style buffer).
+Edits Markdown text in two panes side by side on one text buffer: the
+text as typed on the left, and on the right the same document formatted,
+as a Markdown View shows it, which can be typed in too. Tab goes to the
+other pane, Shift+Tab hides or shows the other pane, and Ctrl keys (or
+the methods, for a menu or toolbar) add bold, links, headings, lists,
+tables and the rest; `source/test/markdown_editor.fl` is a complete
+editor built on it, designed in Fluid. It is a Tile holding the two panes, `textEditor()`
+and `page()`. In Fluid, Text Size sets both panes' text size; for
+one pane only, put `o.showText(false);` (the page only) or
+`o.showPage(false);` (the text only) in the widget's Extra Code.
 
 ```D
-new TextDisplay(int x, int y, int w, int h, string label = null)
+new MarkdownEditor(int x, int y, int w, int h, string label = null)
 ```
 
 | Member | What it does |
 |---|---|
-| `void buffer(TextBuffer buf)`<br>`TextBuffer buffer()` | Attaches buf as the buffer this widget displays, detaching the previous one (if any) first. |
-| `TextBuffer styleBuffer()` | The attached style buffer, or null. |
-| `void redisplayRange(int startpos, int endpos)` | Marks [startpos, endpos) as needing redraw. |
-| `void scroll(int topLineNum, int horizOffset)` | Requests scrolling to topLineNum/horizOffset; actually applied by the next recalcDisplay() (deferred, same as FLTK). |
-| `void insert(const(char)[] text)` | Inserts text at the current cursor position, then moves the cursor past it. |
-| `void overstrike(const(char)[] text)` | Replaces text at the current cursor position (overwrite mode), padding with spaces if characters with visual width (e.g. tabs) were only partially consumed. |
-| `void insertPosition(int newPos)`<br>`int insertPosition()` | Moves the insert cursor to newPos (clamped into the buffer). |
-| `bool positionToXy(int pos, out int X, out int Y)` | Translates pos to a pixel position at the top-left of where its cursor would be drawn. |
-| `bool inSelection(int X, int Y)` | True if pixel position (x,y) falls inside the primary selection. |
-| `void showInsertPosition()` | Scrolls (deferred, via the next recalcDisplay()) to bring the insert cursor into view. |
-| `bool moveRight()` | Moves the cursor right one character. |
-| `bool moveLeft()` | Moves the cursor left one character. |
-| `bool moveUp()` | Moves the cursor up one (possibly wrapped) line, preserving its preferred column. |
-| `bool moveDown()` | Moves the cursor down one (possibly wrapped) line, preserving its preferred column. |
-| `int countLines(int startPos, int endPos, bool startPosIsLineStart)` | Same as buffer().countLines(), but wrap-aware. |
-| `int lineStart(int pos)` | Same as buffer().lineStart(pos), but wrap-aware: returns the character after the last wrap point rather than the last '\n'. |
-| `int lineEnd(int startPos, bool startPosIsLineStart)` | Same as buffer().lineEnd(startPos), but wrap-aware. |
-| `int skipLines(int startPos, int nLines, bool startPosIsLineStart)` | Same as buffer().skipLines(), but wrap-aware. |
-| `int rewindLines(int startPos, int nLines)` | Same as buffer().rewindLines(), but wrap-aware. |
-| `void nextWord()` | Moves the cursor right to the start of the next word. |
-| `void previousWord()` | Moves the cursor left to the start of the current/previous word. |
-| `void showCursor(bool b = true)` | Shows (b=true) or hides (b=false) the text cursor. |
-| `void hideCursor()` | Hides the text cursor. |
-| `bool cursorOn()` | Whether the cursor is currently shown (FLTK's `mCursorOn`). |
-| `void cursorStyle(CursorStyle style)`<br>`CursorStyle cursorStyle()` | Sets the cursor style, switching it on. |
-| `Color cursorColor()`<br>`void cursorColor(Color n)` |  |
-| `int scrollbarWidth()`<br>`void scrollbarWidth(int width)` | Deprecated (matching FLTK's own `\deprecated` doc comment): use scrollbarSize() instead. |
-| `int scrollbarSize()`<br>`void scrollbarSize(int newSize)` |  |
-| `Align scrollbarAlign()`<br>`void scrollbarAlign(Align a)` |  |
-| `int wordStart(int pos)` |  |
-| `int wordEnd(int pos)` |  |
-| `void highlightData(TextBuffer styleBuffer, const(StyleTableEntry)[] styleTable, char unfinishedStyle, UnfinishedStyleCb unfinishedHighlightCB)` | Attaches (or detaches, if styleBuffer is null) a parallel style buffer + style table for syntax highlighting. |
-| `int positionStyle(int lineStartPos, int lineLen, int lineIndex)` | Resolves the drawing style (a style-table index plus selection/ highlight mask bits) for the character at byte offset lineStartPos+lineIndex within a line of length lineLen bytes. |
-| `int shortcut()`<br>`void shortcut(int s)` | \todo (matching FLTK's own FIXME): shortcut()/shortcut(int) have no effect on the base TextDisplay -- FL_SHORTCUT reads it (see handle()), but nothing here ever sets it besides the user. |
-| `Font textfont()`<br>`void textfont(Font s)` |  |
-| `Fontsize textsize()`<br>`void textsize(Fontsize s)` |  |
-| `Color textcolor()`<br>`void textcolor(Color n)` |  |
-| `void grammarUnderlineColor(Color c)`<br>`Color grammarUnderlineColor()` |  |
-| `void spellingUnderlineColor(Color c)`<br>`Color spellingUnderlineColor()` |  |
-| `void secondarySelectionColor(Color c)`<br>`Color secondarySelectionColor()` |  |
-| `int wrappedColumn(int row, int column)` | Column (row, column) -> absolute (non-wrapped) column, adjusting for continuous-wrap mode. |
-| `int wrappedRow(int row)` | Wrapped display row -> count of real newlines from the top displayed line. |
-| `void wrapMode(WrapMode wrap, int wrapMargin)` | Sets the wrap mode/margin. |
-| `void recalcDisplay()` | Recalculates visible lines, scrollbar geometry/visibility, and text-area bounds. |
-| `void displayNeedsRecalc()` | Schedules a recalcDisplay() on the next draw(), rather than recalculating immediately (which can be CPU-intensive if called repeatedly). |
-| `double xToCol(double x)` | Converts an x pixel offset (from the left margin) to an approximate column number, based on an average character width in the main font -- a real measurement (`stringWidth("Mitg", 4, 'A') / 4.0`, cached in `columnScale_`), not `tmpFontWidth`'s fixed-6px placeholder (that one backs `xyToRowcol()` instead, FLTK's own `TMPFONTWIDTH` split exactly). |
-| `double colToX(double col)` | Inverse of xToCol(). |
-| `void linenumberWidth(int width)`<br>`int linenumberWidth()` | Sets the width (in pixels) of the line-number margin. |
-| `void linenumberFont(Font val)`<br>`Font linenumberFont()` |  |
-| `void linenumberSize(Fontsize val)`<br>`Fontsize linenumberSize()` |  |
-| `void linenumberFgcolor(Color val)`<br>`Color linenumberFgcolor()` |  |
-| `void linenumberBgcolor(Color val)`<br>`Color linenumberBgcolor()` |  |
-| `void linenumberAlign(Align val)`<br>`Align linenumberAlign()` |  |
-| `void linenumberFormat(string val)`<br>`string linenumberFormat()` | A printf-style format string (e.g. "%d", "%03d", "%x", "%o") used to render each line number -- fed to std.format.format() rather than a C printf() call, but the same basic numeric conversions are supported by both. |
-| `void maintainAbsoluteTopLineNumber(bool state)` | Requests (state=true) or stops (state=false) maintaining the absolute (non-wrapped) top line number even when it isn't needed for line-number display. |
-| `int getAbsoluteTopLineNumber()` | The absolute (non-wrapped) line number of the top displayed line, or 0 if it isn't being maintained. |
-| `int scrollRow()` |  |
-| `int scrollCol()` |  |
+| `void value(string text, string directory = null)`<br>`string value()` | Sets the Markdown text, with the cursor at its start and both panes at the top. |
+| `void directory(string dir)`<br>`string directory()` | Sets the folder that images and links on the page are found from, keeping the text and the scroll position. |
+| `Fontsize textsize()`<br>`void textsize(Fontsize s)` | The size of the text in both panes, kept between `minTextSize` and `maxTextSize`. |
+| `TextBuffer buffer()` | The text buffer both panes edit. |
+| `TextEditor textEditor()` | The text pane. |
+| `MarkdownView page()` | The formatted page. |
+| `void showText(bool on)` | Shows (true) or hides the text pane. |
+| `bool textShown()` | Whether the text pane is shown. |
+| `void showPage(bool on)` | Shows (true) or hides the formatted page, as `showText()`. |
+| `bool pageShown()` | Whether the formatted page is shown. |
+| `void bold()` | Bold: `**text**`. |
+| `void italic()` | Italic: `*text*`. |
+| `void strikethrough()` | Strikethrough: `~~text~~`. |
+| `void codeSpan()` | Code: `` `text` ``. |
+| `void addLink()` | A link, `[text]()`, of the selection or the word the cursor is in the middle of, with the text pane's cursor in the address (it takes the focus); with no text, `[]()` with the cursor in it, to type the text. |
+| `void addImage()` | An image, `![text]()`, of the selection or the word the cursor is in the middle of, with the text pane's cursor in the address (it takes the focus); with no text, `![figure]()` with "figure" selected, to type over. |
+| `void heading(int level)` | A heading of `level` 1 to 6, or normal text for 0. |
+| `void bulletList()` | A bullet list. |
+| `void numberedList()` | A numbered list. |
+| `void quote()` | A quote. |
+| `void codeBlock()` | A code block of D. |
+| `void addTable()` | A table of two columns and two rows. |
+| `void addRule()` | A rule. |
+| `void insertRowAbove()` | An empty row above the cursor's row of a table, with the cursor in it. |
+| `void insertRowBelow()` | An empty row below the cursor's row of a table, with the cursor in it. |
+| `void insertColumnLeft()` | An empty column left of the cursor's column of a table, with the cursor in it. |
+| `void insertColumnRight()` | An empty column right of the cursor's column of a table, with the cursor in it. |
+| `void deleteRow()` | Deletes the cursor's row of a table. |
+| `void deleteColumn()` | Deletes the cursor's column of a table; a table of one column goes. |
+| `bool inTable()` | Whether the cursor of the pane typed in last is in a table: the row and column commands do nothing elsewhere (for a menu that greys them out). |
 
 ### ![](../source/fluid/pixmaps_svg/flFileInput.svg) File Input
 
@@ -2165,8 +2146,11 @@ new HtmlView(int x, int y, int w, int h, string label = null)
 Shows Markdown documents, such as a README, formatted: headings,
 emphasis, lists, block quotes, code, tables, links and images. Links to
 other `.md` files open them. `MarkdownDialog` is a window with a
-Markdown View and Back, Forward, text size, Reload (F5) and find; Fluid's Help menu
-shows fldtk's README in one.
+Markdown View and Back, Forward, text size, Reload (F5) and find, and a
+contents bar on the left listing the page's headings: clicking one
+scrolls to it, and the heading of the part on show stays selected.
+`contents(false)` leaves the bar out, `contentsLevel()` sets how deep it
+lists. Fluid's Help menu shows fldtk's README in one.
 
 ```D
 new MarkdownView(int x, int y, int w, int h, string label = null)
@@ -2181,6 +2165,7 @@ new MarkdownView(int x, int y, int w, int h, string label = null)
 | `string filename()` | The file on show, as an absolute path, or null. |
 | `string directory()` | The folder relative links and images are found from, or null for the current directory. |
 | `string title()` | The document's title: the text of its first heading, or else its file name. |
+| `MarkdownHeading[] headings()` | The document's headings, in order, with where each one is on the page as laid out now. |
 | `void link(MarkdownLinkFunc fn)` | Sets a function that sees each link the user clicks first (see `MarkdownLinkFunc`). |
 | `Fontsize textsize()`<br>`void textsize(Fontsize s)` | The size of body text; headings and code are sized from it. |
 | `Font textfont()`<br>`void textfont(Font f)` | The font of body text, with its bold and italic forms used for emphasis. |
@@ -2189,14 +2174,26 @@ new MarkdownView(int x, int y, int w, int h, string label = null)
 | `void topline(string anchor)`<br>`void topline(int top)`<br>`int topline()` | Scrolls to the heading whose anchor is `anchor` (`fl.markdown. |
 | `void scrollToSourceLine(int line)` | Scrolls so that what source line `line` of the Markdown text (counting from 0) shows is at the top of the view. |
 | `int topSourceLine()` | The source line of the Markdown text (counting from 0) whose part of the page is at the top of the view: the other way round from `scrollToSourceLine()`, for an editor that follows the page. |
+| `bool tableCellAt(int x, int y, out int line, out int column)` | The table cell at point `x`, `y` of the window (such as the mouse's place, `fl.core.eventX()` and `eventY()`): the source line of its row in the Markdown text and its column, both counting from 0. |
 | `void leftline(int left)`<br>`int leftline()` | Scrolls sideways so that column `left` is at the left of the view. |
 | `int size()` | The laid-out document's height in pixels. |
 | `bool textSelected()` | Whether text is selected. |
 | `void clearSelection()` | Unselects the text. |
 | `void selectAll()` | Selects all text. |
 | `string selection()` | The selected text, as `copy()` gives it. |
+| `int sourcePlace(int pos)` | The place in the Markdown text (a byte offset into `value()`) of position `pos` of the page's text, the text `selection()` and `find()` count in: where the character shown there was written. |
+| `int pagePosition(int place)` | The position in the page's text that shows the character written at place `place` of the Markdown text: the other way round from `sourcePlace()`. |
+| `void editable(bool e)`<br>`bool editable()` | Whether the page can be edited, as in a word processor: typing changes the Markdown text (`buffer()`) and the page follows. |
+| `void insertMode(bool b)`<br>`bool insertMode()` | True (the default) inserts typed text; false overwrites: a typed character replaces the one after the cursor, within its paragraph, and the cursor is a box around that character. |
+| `void buffer(TextBuffer b)`<br>`TextBuffer buffer()` | The text buffer that holds the Markdown text: a `TextEditor` on the same buffer shows the text the page shows, and edits in either show in both, with one undo. |
+| `int insertPosition()`<br>`void insertPosition(int pos)` | The cursor's position in the page's text (see `sourcePlace()`). |
+| `int insertPlace()`<br>`void insertPlace(int place)` | The cursor's place in the Markdown text: where text typed now goes (see `editable()`). |
+| `bool selectionPlaces(out int start, out int end)` | The part of the Markdown text the selection shows: from the start of the first selected character's text to the end of the last's, so that markup around it is outside. |
+| `bool selectPlaces(int start, int end)` | Selects what the page shows of `start` to `end` of the Markdown text, with the cursor at its end: the other way round from `selectionPlaces()`. |
 | `int copy(int clipboard = 1)` | Puts the selected text on the clipboard (`clipboard` 1) or the selection buffer (0). |
 | `int find(string s, int p = 0)` | Finds `s` in the document's text, ignoring the case of ASCII letters, starting at text position `p`. |
+| `void pasteText(string t)` | Pastes `t` at the cursor, in place of the selection, as text that the page shows as it is: characters that are markup are escaped. |
+| `void typeText(string t)` | Types `t` at the cursor, in place of the selection if there is one. |
 
 ### ![](../source/fluid/pixmaps_svg/flFileBrowser.svg) File Browser
 
@@ -2283,6 +2280,78 @@ What `drawCell()` is asked to draw:
 | `contextCell` | `0x10` | drawing or event occurred in a cell |
 | `contextTable` | `0x20` | drawing or event occurred in a dead zone of table |
 | `contextRcResize` | `0x40` | column or row is being resized |
+
+### ![](../source/fluid/pixmaps_svg/flTextDisplay.svg) Text Display
+
+![Text Display](widgets/text_display.png)
+
+Shows text of any length from a `TextBuffer`, with scrollbars, line
+wrapping, line numbers and coloured parts (a style buffer).
+
+```D
+new TextDisplay(int x, int y, int w, int h, string label = null)
+```
+
+| Member | What it does |
+|---|---|
+| `void buffer(TextBuffer buf)`<br>`TextBuffer buffer()` | Attaches buf as the buffer this widget displays, detaching the previous one first. |
+| `TextBuffer styleBuffer()` | The attached style buffer, or null. |
+| `void redisplayRange(int startpos, int endpos)` | Marks [startpos, endpos) as needing redraw. |
+| `void scroll(int topLineNum, int horizOffset)` | Requests scrolling to topLineNum/horizOffset; actually applied by the next recalcDisplay() (deferred, same as FLTK). |
+| `void insert(const(char)[] text)` | Inserts text at the current cursor position, then moves the cursor past it. |
+| `void overstrike(const(char)[] text)` | Replaces text at the current cursor position (overwrite mode), padding with spaces if characters with visual width (e.g. tabs) were only partially consumed. |
+| `void insertPosition(int newPos)`<br>`int insertPosition()` | Moves the insert cursor to newPos (clamped into the buffer). |
+| `bool positionToXy(int pos, out int X, out int Y)` | Translates pos to a pixel position at the top-left of where its cursor would be drawn. |
+| `bool inSelection(int X, int Y)` | True if pixel position (x,y) falls inside the primary selection. |
+| `void showInsertPosition()` | Scrolls (deferred, via the next recalcDisplay()) to bring the insert cursor into view. |
+| `bool moveRight()` | Moves the cursor right one character. |
+| `bool moveLeft()` | Moves the cursor left one character. |
+| `bool moveUp()` | Moves the cursor up one (possibly wrapped) line, preserving its preferred column. |
+| `bool moveDown()` | Moves the cursor down one (possibly wrapped) line, preserving its preferred column. |
+| `int countLines(int startPos, int endPos, bool startPosIsLineStart)` | Same as buffer().countLines(), but wrap-aware. |
+| `int lineStart(int pos)` | Same as buffer().lineStart(pos), but wrap-aware: returns the character after the last wrap point rather than the last '\n'. |
+| `int lineEnd(int startPos, bool startPosIsLineStart)` | Same as buffer().lineEnd(startPos), but wrap-aware. |
+| `int skipLines(int startPos, int nLines, bool startPosIsLineStart)` | Same as buffer().skipLines(), but wrap-aware. |
+| `int rewindLines(int startPos, int nLines)` | Same as buffer().rewindLines(), but wrap-aware. |
+| `void nextWord()` | Moves the cursor right to the start of the next word. |
+| `void previousWord()` | Moves the cursor left to the start of the current/previous word. |
+| `void showCursor(bool b = true)` | Shows (b=true) or hides (b=false) the text cursor. |
+| `void hideCursor()` | Hides the text cursor. |
+| `bool cursorOn()` | Whether the cursor is currently shown (FLTK's `mCursorOn`). |
+| `void cursorStyle(CursorStyle style)`<br>`CursorStyle cursorStyle()` | Sets the cursor style, switching it on. |
+| `Color cursorColor()`<br>`void cursorColor(Color n)` |  |
+| `int scrollbarWidth()`<br>`void scrollbarWidth(int width)` | Deprecated (matching FLTK's own `\deprecated` doc comment): use scrollbarSize() instead. |
+| `int scrollbarSize()`<br>`void scrollbarSize(int newSize)` |  |
+| `Align scrollbarAlign()`<br>`void scrollbarAlign(Align a)` |  |
+| `int wordStart(int pos)` |  |
+| `int wordEnd(int pos)` |  |
+| `void highlightData(TextBuffer styleBuffer, const(StyleTableEntry)[] styleTable, char unfinishedStyle, UnfinishedStyleCb unfinishedHighlightCB)` | Attaches (or detaches, if styleBuffer is null) a parallel style buffer + style table for syntax highlighting. |
+| `int positionStyle(int lineStartPos, int lineLen, int lineIndex)` | Resolves the drawing style (a style-table index plus selection/ highlight mask bits) for the character at byte offset lineStartPos+lineIndex within a line of length lineLen bytes. |
+| `int shortcut()`<br>`void shortcut(int s)` | \todo (matching FLTK's own FIXME): shortcut()/shortcut(int) have no effect on the base TextDisplay -- FL_SHORTCUT reads it (see handle()), but nothing here ever sets it besides the user. |
+| `Font textfont()`<br>`void textfont(Font s)` |  |
+| `Fontsize textsize()`<br>`void textsize(Fontsize s)` |  |
+| `Color textcolor()`<br>`void textcolor(Color n)` |  |
+| `void grammarUnderlineColor(Color c)`<br>`Color grammarUnderlineColor()` |  |
+| `void spellingUnderlineColor(Color c)`<br>`Color spellingUnderlineColor()` |  |
+| `void secondarySelectionColor(Color c)`<br>`Color secondarySelectionColor()` |  |
+| `int wrappedColumn(int row, int column)` | Column (row, column) -> absolute (non-wrapped) column, adjusting for continuous-wrap mode. |
+| `int wrappedRow(int row)` | Wrapped display row -> count of real newlines from the top displayed line. |
+| `void wrapMode(WrapMode wrap, int wrapMargin)` | Sets the wrap mode/margin. |
+| `void recalcDisplay()` | Recalculates visible lines, scrollbar geometry/visibility, and text-area bounds. |
+| `void displayNeedsRecalc()` | Schedules a recalcDisplay() on the next draw(), rather than recalculating immediately (which can be CPU-intensive if called repeatedly). |
+| `double xToCol(double x)` | Converts an x pixel offset (from the left margin) to an approximate column number, based on an average character width in the main font -- a real measurement (`stringWidth("Mitg", 4, 'A') / 4.0`, cached in `columnScale_`), not `tmpFontWidth`'s fixed-6px placeholder (that one backs `xyToRowcol()` instead, FLTK's own `TMPFONTWIDTH` split exactly). |
+| `double colToX(double col)` | Inverse of xToCol(). |
+| `void linenumberWidth(int width)`<br>`int linenumberWidth()` | Sets the width (in pixels) of the line-number margin. |
+| `void linenumberFont(Font val)`<br>`Font linenumberFont()` |  |
+| `void linenumberSize(Fontsize val)`<br>`Fontsize linenumberSize()` |  |
+| `void linenumberFgcolor(Color val)`<br>`Color linenumberFgcolor()` |  |
+| `void linenumberBgcolor(Color val)`<br>`Color linenumberBgcolor()` |  |
+| `void linenumberAlign(Align val)`<br>`Align linenumberAlign()` |  |
+| `void linenumberFormat(string val)`<br>`string linenumberFormat()` | A printf-style format string (e.g. "%d", "%03d", "%x", "%o") used to render each line number -- fed to std.format.format() rather than a C printf() call, but the same basic numeric conversions are supported by both. |
+| `void maintainAbsoluteTopLineNumber(bool state)` | Requests (state=true) or stops (state=false) maintaining the absolute (non-wrapped) top line number even when it isn't needed for line-number display. |
+| `int getAbsoluteTopLineNumber()` | The absolute (non-wrapped) line number of the top displayed line, or 0 if it isn't being maintained. |
+| `int scrollRow()` |  |
+| `int scrollCol()` |  |
 
 ## 10. Misc
 
@@ -2429,6 +2498,8 @@ screens, the scheme, and the state of the event being handled.
 | `CallbackReason callbackReason()` |  |
 | `string optionKey(Option opt)` | The preferences key `option()` reads `opt` from, in the "options" group of the `fldtk`/`options` preferences (see `readOptions_()`). |
 | `bool optionDefault(Option opt)` | The value `opt` has when neither the system nor the user preferences set it. |
+| `int cursorBlink()`<br>`void cursorBlink(int ms)` | How fast the text cursor blinks in `Input`, `TextEditor` and an editable `MarkdownView`: the time it is shown, and then hidden, in milliseconds; 0 for a cursor that doesn't blink. |
+| `bool cursorShown(Widget w, void delegate() redrawCursor)` | For a widget that draws a text cursor while it has the focus: whether the cursor is to be drawn now, in the blinking. |
 | `bool option(Option opt)`<br>`void option(Option opt, bool val)` | Returns a global FLTK-wide setting. |
 | `int arg(string[] cmdArgs, int i)` | Parses a single switch from `cmdArgs`, starting at word `i`. |
 | `int args(string[] cmdArgs, int i, ArgsHandler cb = null)`<br>`void args(string[] cmdArgs)` | Parses command-line switches, using `cb` (if given) to recognize any application-specific ones first. |
@@ -2502,7 +2573,7 @@ screens, the scheme, and the state of the event being handled.
 | `void beep(Beep type = Beep.default_)` | Emits a system beep. |
 | `bool visual(Mode flags)` | Selects a visual capable of `flags` (`modeRgb`/`modeRgb8`/ `modeIndex`/`modeDouble`, `fl.enumerations.Mode`) -- ported from `Fl::visual(int)` (`src/Fl_visual.cxx`), forwarding to `fl.platform_x11.setVisual()` (the real search/selection logic; see that function's own doc comment, including the deliberate limits of what it actually changes). |
 | `int dnd(bool localOnly = false)` | Starts a drag-and-drop operation carrying whatever `copy()` most recently placed in the PRIMARY selection -- ported from `Fl::dnd()` (`Fl.cxx`, itself just `return screen_driver()->dnd();`), forwarding to `fl.platform_x11.dnd()` (the real XDND drag loop -- both the same-process and cross-application/XDND-protocol cases; see that function's own doc comment). |
-| `int screenCount()` | Always at least 1; `1` on non-Linux platforms, since no other platform driver exists yet. |
+| `int screenCount()` | Always at least 1. |
 | `void useHighResGL(bool val)`<br>`bool useHighResGL()` | Sets whether GL windows are drawn at high resolution on a Retina display. |
 | `void drawGlTextWithTextures(bool val)`<br>`bool drawGlTextWithTextures()` | Sets whether `fl.gl.gl_draw()` draws text with textures. |
 | `float screenScale(int n)`<br>`void screenScale(int n, float factor)` | Returns `screenScale_[n]`, or `1.0` if scaling isn't supported (`screenScalingSupported()`, always true on Linux/Windows) or `n` is out of range (`[0, screenCount())`), matching FLTK's own out-of-range/unsupported-platform fallback exactly. |
@@ -2510,7 +2581,7 @@ screens, the scheme, and the state of the event being handled.
 | `float currentScale()` | Reads the live drawing scale `currentScale(float)` below last set -- see `currentScale_`'s own doc comment for the FLTK mechanism this mirrors. |
 | `float normalizedScreenScale(int n)`<br>`void normalizedScreenScale(int n, float factor)` | `1.0` if scaling isn't supported or `n` is out of range. |
 | `void screenDpi(out float h, out float v, int n = 0)` | Horizontal/vertical dots-per-inch of monitor `n` (default `0`, matching FLTK's own default argument). |
-| `void screenXYWH(out int x, out int y, out int w, out int h, int n)`<br>`void screenXYWH(out int x, out int y, out int w, out int h, int mx, int my)`<br>`void screenXYWH(out int x, out int y, out int w, out int h, int mx, int my, int mw, int mh)`<br>`void screenXYWH(out int x, out int y, out int w, out int h)` | A no-op (leaves `x`/`y`/`w`/`h` at their `.init` values, all `0`) on non-Linux platforms. |
+| `void screenXYWH(out int x, out int y, out int w, out int h, int n)`<br>`void screenXYWH(out int x, out int y, out int w, out int h, int mx, int my)`<br>`void screenXYWH(out int x, out int y, out int w, out int h, int mx, int my, int mw, int mh)`<br>`void screenXYWH(out int x, out int y, out int w, out int h)` |  |
 | `void screenWorkArea(out int x, out int y, out int w, out int h, int n)`<br>`void screenWorkArea(out int x, out int y, out int w, out int h, int mx, int my)`<br>`void screenWorkArea(out int x, out int y, out int w, out int h)` | Bounding box of monitor `n`'s (or, no-arg/`(mx,my)` overloads, the mouse-containing/point-containing monitor's) *work area*. |
 | `int x()` | Top-left position and size, in pixels, of the primary screen's work area (screen index 0). |
 | `int y()` |  |
@@ -2571,7 +2642,7 @@ answer.
 
 | Function | What it does |
 |---|---|
-| `void fl_beep(Beep type = Beep.default_)` | Emits a system beep. |
+| `void fl_beep(Beep type = Beep.default_)` | Emits a system beep: `fl.core.beep()`, which runs the `Bell` setting's command when there is one. |
 | `void messageIconLabel(string str)` | Overrides the icon label the *next* `message()`/`alert()`/ `fl_ask()`-family dialog shows, instead of that dialog type's own default glyph -- reverts automatically after that one dialog. |
 | `Box messageIcon()` | Returns the default icon container used in the common dialogs (`message()`/`alert()`/`choice()`/`input()`/ `password()`), so its box type/font/size/color can be changed for every dialog shown from now on. |
 | `void messageHotspot(int enable)`<br>`int messageHotspot()` | Sets whether the message box used by the common dialogs follows the mouse pointer (the default). |

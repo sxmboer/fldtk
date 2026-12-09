@@ -137,13 +137,12 @@ void menuNewCallback(Widget)
 void tut3BuildMainEditor()
 {
     appWindow.begin();
-    appTextBuffer = new TextBuffer();
+    appEditor = new TextEditor(0, appMenuBar.h(),
+        appWindow.w(), appWindow.h() - appMenuBar.h());
+    appTextBuffer = appEditor.buffer();
     appTextBuffer.addModifyCallback((pos, nInserted, nDeleted, nRestyled, deletedText) {
         textChangedCallback(pos, nInserted, nDeleted, nRestyled, deletedText);
     });
-    appEditor = new TextEditor(0, appMenuBar.h(),
-        appWindow.w(), appWindow.h() - appMenuBar.h());
-    appEditor.buffer(appTextBuffer);
     appEditor.textfont(courier);
     appWindow.resizable(appEditor);
     appWindow.end();

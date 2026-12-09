@@ -101,8 +101,11 @@ Below:
 
 ![New > Place New Widgets Below](tutorial03/fig23.png)
 
-With this on, a widget made while another one is selected goes right
-below it, instead of to its right. Place the first button anywhere,
+With this on, a widget made while another one is selected goes below
+it, instead of to its right. New widgets keep a small gap from the
+selected one, set in Edit > Settings..., Layout tab, under Widget:
+the Gap in the Vertical row. For this bar the buttons have to touch,
+so set that gap to 0 first. Then place the first button anywhere,
 keep it selected, and click
 ![Button](../source/fluid/pixmaps_svg/flButton.svg) (Button) in the
 Widget Bin three times: each new button lands just below the one made
@@ -302,11 +305,11 @@ variable, and adds a button that shows it in a dialog.
 
    ![The Check button and its callback](tutorial03/fig17.png)
 
-   Edit > Show Code View (Alt+C) shows where `selected` ends up in the
+   Edit > Show Code Editor (Alt+C) shows where `selected` ends up in the
    generated code: right after the window is made, before the group and
    the buttons whose callbacks use it.
 
-   ![The Code View with the variable selected](tutorial03/fig18.png)
+   ![The Code Editor with the variable selected](tutorial03/fig18.png)
 
 4. Press F5 again.
 
@@ -370,10 +373,10 @@ step asks them instead, and the variable is no longer needed.
    if (b4.value()) selected = 4;
    ```
 
-   The Code View shows the four named buttons as variables at the top
+   The Code Editor shows the four named buttons as variables at the top
    of the generated code, outside `main()`:
 
-   ![The Code View with the variables b1 to b4](tutorial03/fig22.png)
+   ![The Code Editor with the variables b1 to b4](tutorial03/fig22.png)
 
    Declared there, at the level of the module, the names can be used by
    every callback in the file, whichever block it is in. The buttons
@@ -415,11 +418,11 @@ buttons themselves.
    clear its Name, `b1` to `b4`. The buttons go back to being `o`,
    each in its own block.
 
-   The Code View (Alt+C) now shows `FlGroup buttons;` at the top of the
+   The Code Editor (Alt+C) now shows `FlGroup buttons;` at the top of the
    file: the group is the only named widget, a variable at the level of
    the module, as the buttons were in step 10.
 
-   ![The Code View with the variable buttons](tutorial03/fig25.png)
+   ![The Code Editor with the variable buttons](tutorial03/fig25.png)
 
 The first way is to use the group's `widgets` function. It returns the
 widgets in the group as an array, and an array can be used in a foreach loop.
@@ -520,10 +523,10 @@ to give the choices names in the code: an `enum`.
 
    ![The enum Pick in the tree, outside main()](tutorial03/fig29.png)
 
-   The Code View shows the `enum` at the top of the file, above
+   The Code Editor shows the `enum` at the top of the file, above
    `FlGroup buttons;`:
 
-   ![The Code View with the enum Pick and the variable buttons](tutorial03/fig31.png)
+   ![The Code Editor with the enum Pick and the variable buttons](tutorial03/fig31.png)
 
 2. **Ask the group for a member.** Change the Check button's callback
    to:

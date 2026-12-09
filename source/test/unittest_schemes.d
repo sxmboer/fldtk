@@ -168,7 +168,6 @@ class UtSchemesTest : FlGroup
                         o3.color(cast(Color) 80);
                         o3.tooltip("TextEditor with down frame");
                         o3.textsize(8);
-                        o3.buffer(new TextBuffer());
                         o3.buffer().text("Text editor");
                     }
                     {
@@ -177,7 +176,6 @@ class UtSchemesTest : FlGroup
                         o3.color(cast(Color) 12);
                         o3.tooltip("TextDisplay with down frame");
                         o3.textsize(8);
-                        o3.buffer(new TextBuffer());
                         o3.buffer().text("Text display");
                     }
                     {
@@ -318,7 +316,6 @@ class UtSchemesTest : FlGroup
                 o.box(Boxtype.downFrame);
                 o.color(cast(Color) 19);
                 o.selectionColor(dark1);
-                o.buffer(new TextBuffer());
                 o.tooltip("TextEditor with down frame");
             }
             {
@@ -326,7 +323,6 @@ class UtSchemesTest : FlGroup
                 o.box(Boxtype.upFrame);
                 o.color(cast(Color) 19);
                 o.selectionColor(dark1);
-                o.buffer(new TextBuffer());
                 o.tooltip("TextEditor with up frame");
             }
         }

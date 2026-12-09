@@ -60,12 +60,10 @@ else
   }
 ```
 
-not K&R (`if (o.value()) {`). This is purely a `.fl`-source readability
-convention — `emitSnippetLines()` strips and re-emits each line at the
-writer's own current indent level regardless of source indentation, so
-it has no effect on whether generated output compiles, only on how the
-generated `.d` file's own line breaks land. Apply to every `.fl` file's
-embedded code.
+not K&R (`if (o.value()) {`). Fluid writes each line with its own
+indentation, after the indent of the place it goes, so the generated
+`.d` file shows the code laid out exactly like this. Apply to every
+`.fl` file's embedded code.
 
 ## The `.fl` file's own structure: same style, written by Fluid
 
@@ -90,7 +88,26 @@ Group {}
 The property group and the children group each open with a `{` on its
 own line, one level deeper than the node header; contents go one level
 deeper still; the closing `}` aligns with its `{`. One-line `name {value}`
-properties stay inline. The file-level option blocks (`shell_commands`,
+properties stay inline. A multi-line `callback`, `setup` or `finalize` is
+a block of its own, its code lines at the left margin, exactly as they
+are in the code:
+
+```
+Button {}
+  {
+    label {Button &4}
+    callback
+      {
+writeln("Button 4 pushed, the last one");
+writeln();
+      }
+  }
+```
+
+The reader drops the newline after such a block's `{` and the line of
+spaces before its `}`; a value written inline, the older form, reads as
+before. Braces in a value are written as they are when they balance, and
+escaped (`\{`, `\}`) only when they don't. The file-level option blocks (`shell_commands`,
 `snap`, with their nested `command`/`suite`/`preset` groups) use the same
 layout; a `preset`'s version tag `1` is the first line inside its braces.
 (`i18n_*` has no blocks, just flat `key value` lines.) Hand-authored `.fl` files may keep the compact
@@ -100,8 +117,8 @@ normalized the next time Fluid saves them.
 ## Don't split a trailing flags group onto its own line
 
 A property like `code {BODY} {FLAGS}` has a second, trailing brace group
-for Fluid's own per-node editor state (`selected`, `open`, etc., often
-empty). When `BODY` is multi-line, don't let the trailing group's own
+for Fluid's own per-node editor state (`open`, and `selected`, which
+Fluid reads but leaves out when it saves; often empty). When `BODY` is multi-line, don't let the trailing group's own
 closing `}` land alone on its own line for no reason:
 
 ```

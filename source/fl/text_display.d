@@ -462,6 +462,10 @@ class TextDisplay : FlGroup
         needsKeyboard(false);
 
         end();
+
+        // Every display starts with an empty buffer of its own, so it
+        // works without one being given; buffer() replaces it.
+        buffer(new TextBuffer());
     }
 
     ~this()
@@ -783,9 +787,9 @@ class TextDisplay : FlGroup
     // -- Buffer attachment ----------------------------------------------
 
     /// Attaches buf as the buffer this widget displays, detaching the
-    /// previous one (if any) first. Multiple TextDisplays can share one
-    /// TextBuffer. The caller remains responsible for the old buffer --
-    /// this doesn't delete/destroy it.
+    /// previous one first. A new display has an empty buffer of its
+    /// own. Multiple TextDisplays can share one TextBuffer. The old
+    /// buffer is left as it is, for any other display that shows it.
     void buffer(TextBuffer buf)
     {
         if (buf is buffer_) return;
@@ -809,7 +813,8 @@ class TextDisplay : FlGroup
         displayNeedsRecalc();
     }
 
-    /// The attached text buffer, or null.
+    /// The attached text buffer: the display's own empty one until
+    /// buffer() gives it another, or null after buffer(null).
     TextBuffer buffer() { return buffer_; }
     /// The attached style buffer, or null. See highlightData().
     TextBuffer styleBuffer() { return styleBuffer_; }
@@ -1785,7 +1790,7 @@ class TextDisplay : FlGroup
         bool hasSelection = buffer_.selectionPosition(start, end);
         if ((damage() & (damageAll | damageScroll | damageExpose)) != 0
             && (fl.core.markedTextActive() || !hasSelection || cursorPos_ < start || cursorPos_ > end)
-            && cursorOn_ && fl.core.focus() is this)
+            && cursorOn_ && fl.core.focus() is this && fl.core.cursorShown(this, &redrawCursorArea))
         {
             pushClip(textArea_.x - leftMargin, textArea_.y,
                 textArea_.w + leftMargin + rightMargin, textArea_.h);
@@ -1854,12 +1859,36 @@ class TextDisplay : FlGroup
         drawVline(lastLine, 0, int.max, 0, endIndex);
     }
 
+    /// Redraws the text around the cursor: to show or hide it while it
+    /// blinks (`fl.core.cursorShown()`), or for a new cursor shape.
+    package(fl) void redrawCursorArea()
+    {
+        if (buffer_ !is null)
+            redisplayRange(buffer_.prevCharClipped(cursorPos_), buffer_.nextChar(cursorPos_));
+    }
+
+    /// Whether the cursor is drawn as a box around the character it is
+    /// before, for typing that replaces characters (a `TextEditor` in
+    /// overwrite mode); otherwise `cursorStyle()` gives its shape.
+    protected bool overwriteCursor() const { return false; }
+
     void drawCursor(int X, int Y)
     {
         static struct Segment { int x1, y1, x2, y2; }
         Segment[5] segs;
         int nSegs = 0;
         int fontWidth = tmpFontWidth;
+        CursorStyle style = cursorStyle_;
+        if (overwriteCursor() && buffer_ !is null)
+        {
+            // The box is as wide as the character it is before (half the
+            // line height at the end of a line).
+            style = CursorStyle.blockCursor;
+            int X2, Y2;
+            int next = buffer_.nextChar(cursorPos_);
+            fontWidth = next > cursorPos_ && buffer_.byteAt(cursorPos_) != '\n'
+                && positionToXy(next, X2, Y2) && Y2 == Y && X2 > X ? X2 - X : maxsize_ / 2;
+        }
         int fontHeight = maxsize_;
         int bot = Y + fontHeight - 1;
 
@@ -1869,7 +1898,7 @@ class TextDisplay : FlGroup
         int left = X - cursorWidth / 2;
         int right = left + cursorWidth;
 
-        final switch (cursorStyle_)
+        final switch (style)
         {
         case CursorStyle.caretCursor:
         {
@@ -3399,7 +3428,7 @@ unittest
 
     auto td = new TextDisplay(0, 0, 300, 200);
     assert(td.box() == Boxtype.downFrame);
-    assert(td.buffer() is null);
+    assert(td.buffer() !is null && td.buffer().length() == 0);
     assert(td.insertPosition() == 0);
     assert(td.cursorStyle() == CursorStyle.normalCursor);
     assert(td.scrollbarWidth() > 0); // falls back to fl.core.scrollbarSize()

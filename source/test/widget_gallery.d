@@ -300,17 +300,16 @@ void textPage()
     cell("File Input", "flFileInput", 290, 35, x, y);
     new FileInput(x, y, 290, 35).value("/home/user/projects/hello.d");
 
-    auto editBuf = new TextBuffer();
-    editBuf.text("import fl;\n\nvoid main()\n{\n    auto w = new Window(300, 200, \"Hello\");\n    w.show();\n    fl.run();\n}\n");
     cell("Text Edit", "flTextEdit", 450, 190, x, y);
     auto ed = new TextEditor(x, y, 450, 190);
-    ed.buffer(editBuf);
+    ed.buffer.text("import fl;\n\nvoid main()\n{\n    auto w = new Window(300, 200, \"Hello\");\n    w.show();\n    fl.run();\n}\n");
     ed.textfont(courier);
 
-    auto showBuf = new TextBuffer();
-    showBuf.text("A TextDisplay shows text that is\ntoo long for an Output: many lines,\nwith scroll bars when it doesn't fit.\n\nIt can wrap lines, show line numbers\nand colour parts of the text.\n");
-    cell("Text Display", "flTextDisplay", 450, 190, x, y);
-    new TextDisplay(x, y, 450, 190).buffer(showBuf);
+    cell("Markdown Editor", "flMarkdownEditor", 450, 190, x, y);
+    auto me = new MarkdownEditor(x, y, 450, 190);
+    me.textsize(12);
+    me.value("## Markdown Editor\n\nType **Markdown** on the left, or on the "
+        ~ "formatted page on the right. Tab goes to the other side.\n\n- One\n- Two\n");
 
     cell("Terminal", "flSimpleTerminal", 450, 160, x, y);
     auto term = new Terminal(x, y, 450, 160);
@@ -407,6 +406,10 @@ void browsersPage()
 
     cell("Table", "flTable", 280, 160, x, y);
     new GalleryTable(x, y, 280, 160);
+
+    string showText = "A TextDisplay shows text that is\ntoo long for an Output:\nmany lines, with scroll bars\nwhen it doesn't fit.\n";
+    cell("Text Display", "flTextDisplay", 280, 160, x, y);
+    new TextDisplay(x, y, 280, 160).buffer.text(showText);
 }
 
 void miscPage()

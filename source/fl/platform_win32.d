@@ -612,39 +612,27 @@ private void seedScaleFromPrimaryMonitor()
 }
 
 // ---------------------------------------------------------------------
-// Crash diagnostics -- installed once, alongside registerWindowClass()
-// (real-world motivation, not speculative): a crash inside a window
-// procedure during `DispatchMessage()` can produce *no* output at all --
-// not even
-// from wndProc()'s own `catch (Throwable)` (see that function's doc
-// comment). The Application event
-// log (`Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000}`)
-// for the faulting process reports `Exception code: 0xc000041d`
-// (STATUS_FATAL_APP_EXIT) in that case. That code is what Windows substitutes when
-// an exception -- of *any* kind, including a real hardware fault like an
-// access violation, which never becomes a catchable D `Throwable` here
-// in the first place -- escapes a window procedure during
-// `DispatchMessage()`: USER32's own SEH frame around that call converts
-// it into a silent termination, deliberately skipping the normal
-// unhandled-exception-filter/WER pipeline to avoid corrupting the
-// message loop further. That's *why* there's no dialog, no minidump
-// body, nothing -- it's intentional OS behavior, not a project-specific
-// mystery, and no `try`/`catch` inside `wndProc()` can ever intercept a
-// real hardware fault this way regardless of what it catches.
+// Crash reports -- installed once, alongside registerWindowClass().
 //
-// A `AddVectoredExceptionHandler()` handler runs earlier than any of
-// that -- first-chance, before any `__try`/`__except` frame (including
-// USER32's) gets to decide anything -- so it's the only reliable place
-// left to observe what's actually faulting. `core.sys.windows.
-// stacktrace.StackTrace` (druntime's own Windows stack-trace machinery,
-// normally used to symbolize a thrown `Throwable`) already does exactly
-// the `StackWalk64()`/`dbghelp.dll` symbol-resolution work needed here,
-// and it directly accepts an explicit exception `CONTEXT*` -- built for
-// this exact use case -- so this reuses it instead of reimplementing
-// `StackWalk64()` by hand. Purely observational: always returns
-// `EXCEPTION_CONTINUE_SEARCH`, so whatever would have happened without
-// this handler still happens, just with a symbolized function/file/line
-// stack trace on stderr first.
+// Using a variable that holds no object (an access violation) or
+// dividing an integer by zero raises a Windows exception, not a D error,
+// so no D `catch` sees it. Raised in a window procedure during
+// `DispatchMessageW()`, Windows ends the program without a word (exit
+// code 0xC000041D, STATUS_FATAL_APP_EXIT).
+//
+// A vectored exception handler (`AddVectoredExceptionHandler()`) sees the
+// exception first, before any `__try`/`__except` frame. When the
+// exception comes from the program's own code, the handler prints it as
+// druntime prints an uncaught D error, `object.Error@(0): message`, with
+// druntime's stack trace of the faulting code
+// (`core.sys.windows.stacktrace.StackTrace` from the exception's
+// `CONTEXT`), and ends the program with exit status 1, as
+// `fl.crash_report` makes it end on Linux. Under a debugger it only
+// prints, so the debugger still stops at the fault.
+//
+// An exception in a system DLL is often caught and handled there, so for
+// that the handler only prints the exception code and a stack trace
+// (`fldtk: exception 0x...`) and lets Windows go on as it would.
 private bool crashDiagnosticsInstalled_;
 
 private void installCrashDiagnostics()
@@ -654,45 +642,75 @@ private void installCrashDiagnostics()
     AddVectoredExceptionHandler(1, &crashVectoredHandler);
 }
 
-private extern (Windows) LONG crashVectoredHandler(EXCEPTION_POINTERS* ep) nothrow
+/// What `crashVectoredHandler()` calls the exception, in the words of
+/// `fl.crash_report`'s Linux messages where there is one.
+private string crashMessage(const EXCEPTION_RECORD* rec) nothrow
 {
-    // Only the categories actually shaped like a fatal native crash --
-    // skips routine first-chance exceptions (e.g. anything the D runtime
-    // itself raises and recovers from internally) that would otherwise
-    // spam stderr on perfectly normal operation, since a vectored
-    // handler sees *every* exception, not just genuinely fatal ones.
-    switch (ep.ExceptionRecord.ExceptionCode)
+    switch (rec.ExceptionCode)
     {
     case EXCEPTION_ACCESS_VIOLATION:
+        // ExceptionInformation[1] is the address that was read or written;
+        // the lowest 64 KB are never mapped, so a field of a missing object
+        // lands there.
+        if (rec.NumberParameters >= 2 && rec.ExceptionInformation[1] < 0x10000)
+            return "access violation: null pointer read/write operation";
+        return "access violation";
     case EXCEPTION_STACK_OVERFLOW:
+        return "stack overflow";
     case EXCEPTION_ILLEGAL_INSTRUCTION:
+        return "illegal instruction";
     case EXCEPTION_INT_DIVIDE_BY_ZERO:
+        return "integer division by zero";
     case EXCEPTION_ARRAY_BOUNDS_EXCEEDED:
-        break;
+        return "array bounds exceeded";
     default:
-        return EXCEPTION_CONTINUE_SEARCH;
+        return null;
     }
+}
 
+/// Whether `address` is in the program's own executable, not in a DLL.
+private bool inProgram(void* address) nothrow
+{
+    HMODULE mod;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+            | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, cast(LPCWSTR) address, &mod))
+        return false;
+    return mod == GetModuleHandleW(null);
+}
+
+private extern (Windows) LONG crashVectoredHandler(EXCEPTION_POINTERS* ep) nothrow
+{
+    // A vectored handler sees every exception, also the ones the D
+    // runtime and Windows raise and handle themselves: only these few
+    // are crashes.
+    string message = crashMessage(ep.ExceptionRecord);
+    if (message is null) return EXCEPTION_CONTINUE_SEARCH;
+    bool own = inProgram(ep.ExceptionRecord.ExceptionAddress);
+
+    // A real stack overflow leaves only a page of stack for this
+    // handler, so printing the trace may fault again; the first line is
+    // flushed before that.
     try
     {
-        import std.stdio : stderr;
+        import std.stdio : stdout, stderr;
         import core.sys.windows.stacktrace : StackTrace;
 
-        stderr.writefln("fldtk: FATAL exception 0x%08X at address %s",
-            cast(uint) ep.ExceptionRecord.ExceptionCode, ep.ExceptionRecord.ExceptionAddress);
+        stdout.flush();
+        if (own)
+            stderr.writefln("object.Error@(0): %s", message);
+        else
+            stderr.writefln("fldtk: exception 0x%08X (%s) at address %s",
+                cast(uint) ep.ExceptionRecord.ExceptionCode, message,
+                ep.ExceptionRecord.ExceptionAddress);
+        stderr.flush();
+        stderr.writeln("----------------");
         stderr.writeln((new StackTrace(0, ep.ContextRecord)).toString());
         stderr.flush();
     }
     catch (Throwable) {}
-    // A genuine EXCEPTION_STACK_OVERFLOW leaves only the one guard-page-
-    // sized reserve of extra stack Windows grants a handler after
-    // triggering it -- the writefln()/StackTrace() work above may itself
-    // re-fault before finishing in that specific case (a second,
-    // unrecoverable overflow), which would still leave the top
-    // "FATAL exception 0x...STATUS_STACK_OVERFLOW" line above already
-    // flushed, still enough on its own to confirm/rule out that specific
-    // cause even without a full trace.
 
+    if (own && !IsDebuggerPresent())
+        TerminateProcess(GetCurrentProcess(), 1);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -2118,6 +2136,26 @@ void run()
     while (first_ !is null) wait();
 }
 
+/**
+ * Every window message reaches `wndProc()`, called from inside Windows'
+ * own code (`DispatchMessageW()`, or a Windows function fldtk called that
+ * sends a message). A D error or exception (an array index out of
+ * bounds in a callback, say) must not unwind through those frames:
+ * `wndProc()` keeps the first one here, and `rethrowPending()` throws it
+ * once Windows' code has returned, so it leaves `fl.run()` and ends the
+ * program with its message and stack trace as on Linux.
+ */
+private Throwable pending_;
+
+private void rethrowPending()
+{
+    if (auto t = pending_)
+    {
+        pending_ = null;
+        throw t; // keeps the stack trace of where it was first thrown
+    }
+}
+
 // Order matches `Fl_WinAPI_System_Driver::wait()`: block first, then
 // process the message that ended the block and everything else queued,
 // then return. Processing *before* blocking (as this used to) handled
@@ -2129,6 +2167,7 @@ void run()
 // returns at once while any message or repaint (`QS_PAINT`) is pending.
 void wait()
 {
+    rethrowPending();
     fl.core.doWidgetDeletion();
     fl.core.processTimeouts();
     fl.core.runChecks();
@@ -2147,6 +2186,7 @@ void wait()
 
 double wait(double timeToWait)
 {
+    rethrowPending();
     fl.core.doWidgetDeletion();
     fl.core.processTimeouts();
     fl.core.runChecks();
@@ -2165,6 +2205,7 @@ double wait(double timeToWait)
 
 bool check()
 {
+    rethrowPending();
     fl.core.doWidgetDeletion();
     fl.core.processTimeouts();
     fl.core.runChecks();
@@ -2193,6 +2234,7 @@ private bool pumpMessages()
         }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+        rethrowPending();
     }
     return any;
 }
@@ -2554,6 +2596,9 @@ int screenNum(int x, int y)
 
 private extern (Windows) LRESULT wndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) nothrow
 {
+    // A callback already failed: nothing more runs until the event loop
+    // throws its error (`rethrowPending()`).
+    if (pending_ !is null) return DefWindowProcW(hWnd, uMsg, wParam, lParam);
     try
     {
         auto rec = find(hWnd);
@@ -3255,22 +3300,10 @@ private extern (Windows) LRESULT wndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
     }
     catch (Throwable t)
     {
-        // Catches `Throwable`, not just `Exception`, so an `Error`
-        // (RangeError/AssertError/...) doesn't fall straight through as
-        // an unhandled crash with zero D-level diagnostic -- reports
-        // before falling back to the same safe default handling.
-        // This function stays `nothrow` (a D exception must never
-        // unwind back through a Windows-owned callback frame), so the
-        // logging call itself is wrapped in its own swallow-everything
-        // try/catch.
-        try
-        {
-            import std.stdio : stderr;
-            stderr.writefln("fldtk: unhandled %s in WndProc (uMsg=0x%04X): %s",
-                typeid(t).name, uMsg, t.toString());
-            stderr.flush();
-        }
-        catch (Throwable) {}
+        // Kept for the event loop to throw (`pending_`): this function is
+        // `nothrow`, because a D exception must never unwind through
+        // Windows' frames.
+        pending_ = t;
         return DefWindowProcW(hWnd, uMsg, wParam, lParam);
     }
 }
@@ -5435,6 +5468,21 @@ private bool fillCurrentDragData(IDataObject data)
  * -- this instance lives for the process's whole lifetime regardless
  * of what the count says.
  */
+/// Runs one `FLDropTarget` method's body. A widget's drag-and-drop
+/// handling runs inside OLE's own code, so a D error or exception it
+/// throws is kept for the event loop (`pending_`), as `wndProc()` keeps
+/// it, and the drop is refused.
+private HRESULT guardedDrop(DWORD* effect, scope HRESULT delegate() body_) nothrow
+{
+    if (pending_ is null)
+    {
+        try return body_();
+        catch (Throwable t) pending_ = t;
+    }
+    if (effect !is null) *effect = DROPEFFECT_NONE;
+    return S_OK;
+}
+
 private final class FLDropTarget : IDropTarget
 {
     extern (Windows):
@@ -5458,118 +5506,126 @@ private final class FLDropTarget : IDropTarget
 
     HRESULT DragEnter(IDataObject pDataObj, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
     {
-        if (pDataObj is null) return E_INVALIDARG;
+        return guardedDrop(pdwEffect, () {
+            if (pDataObj is null) return E_INVALIDARG;
 
-        POINT screenPt = POINT(pt.x, pt.y);
-        HWND hwnd = WindowFromPoint(screenPt);
-        auto rec = find(hwnd);
-        FlWindow target = rec !is null ? rec.widget : null;
-        if (target !is null)
-        {
+            POINT screenPt = POINT(pt.x, pt.y);
+            HWND hwnd = WindowFromPoint(screenPt);
+            auto rec = find(hwnd);
+            FlWindow target = rec !is null ? rec.widget : null;
+            if (target !is null)
+            {
+                float s = fl.core.screenScale(target.screenNum());
+                fl.core.eXRoot_ = cast(int)(pt.x / s);
+                fl.core.eYRoot_ = cast(int)(pt.y / s);
+                fl.core.eX_ = fl.core.eXRoot_ - target.x();
+                fl.core.eY_ = fl.core.eYRoot_ - target.y();
+            }
+            dndTargetWindow_ = target;
+            dndPx_ = pt.x;
+            dndPy_ = pt.y;
+
+            if (fillCurrentDragData(pDataObj))
+            {
+                // Matches FLTK's own comment: FLTK has no mechanism yet
+                // for the different drop effects, so both move and copy are
+                // always allowed together.
+                *pdwEffect = (target !is null && fl.core.dispatch(Event.dndEnter, target))
+                    ? (DROPEFFECT_MOVE | DROPEFFECT_COPY) : DROPEFFECT_NONE;
+            }
+            else
+                *pdwEffect = DROPEFFECT_NONE;
+
+            dndLastEffect_ = *pdwEffect;
+            return S_OK;
+        });
+    }
+
+    HRESULT DragOver(DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
+    {
+        return guardedDrop(pdwEffect, () {
+            if (dndPx_ == pt.x && dndPy_ == pt.y)
+            {
+                *pdwEffect = dndLastEffect_;
+                return S_OK;
+            }
+            if (dndTargetWindow_ is null)
+            {
+                *pdwEffect = dndLastEffect_ = DROPEFFECT_NONE;
+                return S_OK;
+            }
+
+            float s = fl.core.screenScale(dndTargetWindow_.screenNum());
+            fl.core.eXRoot_ = cast(int)(pt.x / s);
+            fl.core.eYRoot_ = cast(int)(pt.y / s);
+            fl.core.eX_ = fl.core.eXRoot_ - dndTargetWindow_.x();
+            fl.core.eY_ = fl.core.eYRoot_ - dndTargetWindow_.y();
+
+            if (fillCurrentDragData(null))
+                *pdwEffect = fl.core.dispatch(Event.dndDrag, dndTargetWindow_)
+                    ? (DROPEFFECT_MOVE | DROPEFFECT_COPY) : DROPEFFECT_NONE;
+            else
+                *pdwEffect = DROPEFFECT_NONE;
+
+            dndPx_ = pt.x;
+            dndPy_ = pt.y;
+            dndLastEffect_ = *pdwEffect;
+            // Shows a live insert-position caret when dragging within the
+            // same window/process -- matches FLTK's own `Fl::flush();`
+            // (STR #3209).
+            fl.core.flush();
+            return S_OK;
+        });
+    }
+
+    HRESULT DragLeave()
+    {
+        return guardedDrop(null, () {
+            if (dndTargetWindow_ !is null && fillCurrentDragData(null))
+            {
+                fl.core.dispatch(Event.dndLeave, dndTargetWindow_);
+                dndTargetWindow_ = null;
+                clearCurrentDragData();
+            }
+            return S_OK;
+        });
+    }
+
+    HRESULT Drop(IDataObject data, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
+    {
+        return guardedDrop(pdwEffect, () {
+            if (dndTargetWindow_ is null) return S_OK;
+            auto target = dndTargetWindow_;
+            dndTargetWindow_ = null;
+
             float s = fl.core.screenScale(target.screenNum());
             fl.core.eXRoot_ = cast(int)(pt.x / s);
             fl.core.eYRoot_ = cast(int)(pt.y / s);
             fl.core.eX_ = fl.core.eXRoot_ - target.x();
             fl.core.eY_ = fl.core.eYRoot_ - target.y();
-        }
-        dndTargetWindow_ = target;
-        dndPx_ = pt.x;
-        dndPy_ = pt.y;
 
-        if (fillCurrentDragData(pDataObj))
-        {
-            // Matches FLTK's own comment: FLTK has no mechanism yet
-            // for the different drop effects, so both move and copy are
-            // always allowed together.
-            *pdwEffect = (target !is null && fl.core.dispatch(Event.dndEnter, target))
-                ? (DROPEFFECT_MOVE | DROPEFFECT_COPY) : DROPEFFECT_NONE;
-        }
-        else
-            *pdwEffect = DROPEFFECT_NONE;
+            if (!fl.core.dispatch(Event.dndRelease, target)) return S_OK;
 
-        dndLastEffect_ = *pdwEffect;
-        return S_OK;
-    }
+            if (fillCurrentDragData(data))
+            {
+                // Same deliverPaste() infrastructure X11's own drop
+                // handling uses (fl.platform_x11's `case ClientMessage:`'s
+                // `xdndDrop_` branch) -- Windows just calls it immediately,
+                // synchronously, rather than waiting for a later reply.
+                fl.core.setPendingPasteReceiver(fl.core.belowmouse());
+                if (dndHasImage_)
+                    fl.core.deliverPasteImage(dropImage(data, target.screenNum()));
+                else
+                    fl.core.deliverPaste(crlfToLf(dndText_));
 
-    HRESULT DragOver(DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
-    {
-        if (dndPx_ == pt.x && dndPy_ == pt.y)
-        {
-            *pdwEffect = dndLastEffect_;
+                FlWindow top = target;
+                while (top.window() !is null) top = top.window();
+                if (auto hwnd = hwndFor(top)) SetForegroundWindow(hwnd);
+
+                clearCurrentDragData();
+            }
             return S_OK;
-        }
-        if (dndTargetWindow_ is null)
-        {
-            *pdwEffect = dndLastEffect_ = DROPEFFECT_NONE;
-            return S_OK;
-        }
-
-        float s = fl.core.screenScale(dndTargetWindow_.screenNum());
-        fl.core.eXRoot_ = cast(int)(pt.x / s);
-        fl.core.eYRoot_ = cast(int)(pt.y / s);
-        fl.core.eX_ = fl.core.eXRoot_ - dndTargetWindow_.x();
-        fl.core.eY_ = fl.core.eYRoot_ - dndTargetWindow_.y();
-
-        if (fillCurrentDragData(null))
-            *pdwEffect = fl.core.dispatch(Event.dndDrag, dndTargetWindow_)
-                ? (DROPEFFECT_MOVE | DROPEFFECT_COPY) : DROPEFFECT_NONE;
-        else
-            *pdwEffect = DROPEFFECT_NONE;
-
-        dndPx_ = pt.x;
-        dndPy_ = pt.y;
-        dndLastEffect_ = *pdwEffect;
-        // Shows a live insert-position caret when dragging within the
-        // same window/process -- matches FLTK's own `Fl::flush();`
-        // (STR #3209).
-        fl.core.flush();
-        return S_OK;
-    }
-
-    HRESULT DragLeave()
-    {
-        if (dndTargetWindow_ !is null && fillCurrentDragData(null))
-        {
-            fl.core.dispatch(Event.dndLeave, dndTargetWindow_);
-            dndTargetWindow_ = null;
-            clearCurrentDragData();
-        }
-        return S_OK;
-    }
-
-    HRESULT Drop(IDataObject data, DWORD grfKeyState, POINTL pt, DWORD* pdwEffect)
-    {
-        if (dndTargetWindow_ is null) return S_OK;
-        auto target = dndTargetWindow_;
-        dndTargetWindow_ = null;
-
-        float s = fl.core.screenScale(target.screenNum());
-        fl.core.eXRoot_ = cast(int)(pt.x / s);
-        fl.core.eYRoot_ = cast(int)(pt.y / s);
-        fl.core.eX_ = fl.core.eXRoot_ - target.x();
-        fl.core.eY_ = fl.core.eYRoot_ - target.y();
-
-        if (!fl.core.dispatch(Event.dndRelease, target)) return S_OK;
-
-        if (fillCurrentDragData(data))
-        {
-            // Same deliverPaste() infrastructure X11's own drop
-            // handling uses (fl.platform_x11's `case ClientMessage:`'s
-            // `xdndDrop_` branch) -- Windows just calls it immediately,
-            // synchronously, rather than waiting for a later reply.
-            fl.core.setPendingPasteReceiver(fl.core.belowmouse());
-            if (dndHasImage_)
-                fl.core.deliverPasteImage(dropImage(data, target.screenNum()));
-            else
-                fl.core.deliverPaste(crlfToLf(dndText_));
-
-            FlWindow top = target;
-            while (top.window() !is null) top = top.window();
-            if (auto hwnd = hwndFor(top)) SetForegroundWindow(hwnd);
-
-            clearCurrentDragData();
-        }
-        return S_OK;
+        });
     }
 }
 

@@ -53,10 +53,8 @@ configuration "fluid" {
     targetName "fluid"
     sourcePaths "."
     importPaths ".." "panels/generated"
-    // `documentation/fluid_flow_chart_paths.svg`, embedded by `gui_main.d`'s
-    // `showHelp()` with a string import, and `templates/fldtkLicense.fl`,
-    // embedded by `panels/template_panel.fl`.
-    stringImportPaths "documentation" "templates"
+    // `templates/fldtkLicense.fl`, embedded by `panels/template_panel.fl`.
+    stringImportPaths "templates"
     mainSourceFile "app.d"
     // Generates panels/generated/*.d first when they are missing or stale
     // (see buildpanels.d), so a plain `dub build :fluid` works
@@ -72,7 +70,8 @@ configuration "fluid" {
 // built for the first time.
 // Excluded: `app.d` (its own competing `main()`), `gui_main.d`/
 // `canvas.d` (the interactive editor's own live design surface, no
-// reason to exist outside it), `shell_settings.d` (interactive
+// reason to exist outside it), `code_editing.d` (editing in the Code
+// View, imports `code_editor_panel`), `shell_settings.d` (interactive
 // Settings-dialog field wiring, called only from generated panel
 // callbacks -- imports `settings_panel`/`shell_run_window`, both under
 // `panels/generated/`), and `package.d` (the `import fluid;` aggregator
@@ -90,6 +89,6 @@ configuration "bootstrap" {
     targetName "fluid-bootstrap"
     sourcePaths "."
     importPaths ".."
-    excludedSourceFiles "app.d" "gui_main.d" "canvas.d" "shell_settings.d" "package.d" "panels/generated/*.d"
+    excludedSourceFiles "app.d" "gui_main.d" "canvas.d" "code_editing.d" "shell_settings.d" "package.d" "panels/generated/*.d"
     mainSourceFile "bootstrap.d"
 }

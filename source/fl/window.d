@@ -50,7 +50,8 @@
 module fl.window;
 
 import fl.group;
-import fl.widget : Widget, Label;
+import fl.widget : Widget, Label, widgetQueuePush;
+import fl.button : Button, normalButton;
 import fl.image : Image, RGBImage;
 import fl.bitmap : Bitmap;
 import fl.pixmap : Pixmap;
@@ -1437,6 +1438,68 @@ class Window : FlGroup
     /// check, not just `modal()` alone.
     bool nonModal() const { return (flags() & (Flag.nonModal | Flag.modal)) != 0; }
 
+    /**
+     * Shows the window as a modal dialog and waits until the user is done
+     * with it: until a button in the window that has no callback of its
+     * own is pressed, or the window is closed (its close button, Escape,
+     * or a callback calling `hide()`). Hides the window and returns the
+     * button pressed, or `null` when the window was closed.
+     *
+     * Only plain push buttons end the wait (`Button`, `ReturnButton`,
+     * `RepeatButton` with type `normalButton`); a check, round, light,
+     * toggle or radio button, or any other widget, never does. While the
+     * window is shown, the other windows of the program take no input.
+     * A window that is already shown when this is called stays as it is
+     * (modal or not) until it is hidden.
+     *
+     * ---
+     * if (clientForm.showAndWait() !is enter)   // Cancel, Escape or close
+     *     return Client.init;
+     * return Client(name.value, address.value);
+     * ---
+     *
+     * A button without a callback puts itself on the queue that
+     * `fl.core.readqueue()` reads. Entries for other widgets found there
+     * meanwhile are put back on that queue when this returns.
+     */
+    final Button showAndWait()
+    {
+        immutable wasModal = modal();
+        immutable wasNonModal = !wasModal && nonModal();
+        if (!shown()) setModal();
+        show();
+        Button pressed;
+        Widget[] others;
+        while (pressed is null && shown())
+        {
+            fl.core.wait();
+            pressed = takeClosingButton(others);
+        }
+        hide();
+        clearModalStates();
+        if (wasModal) setModal();
+        else if (wasNonModal) setNonModal();
+        foreach (w; others) widgetQueuePush(w);
+        return pressed;
+    }
+
+    /// Reads the default callback queue up to the first plain push button
+    /// inside this window and returns it, or `null` once the queue is
+    /// empty. Other entries are appended to `others`, except the window's
+    /// own (its close callback puts it there).
+    private Button takeClosingButton(ref Widget[] others)
+    {
+        while (auto w = fl.core.readqueue())
+        {
+            if (w is this) continue;
+            auto b = cast(Button) w;
+            if (b !is null && b.type() == normalButton && contains(b))
+                return b;
+            others ~= w;
+        }
+        return null;
+    }
+
     /// Clears `Flag.forcePosition` -- the next `show()` (or, on this
     /// port's Linux path, the initial `createWindow()`) is free to let
     /// the window manager place the window rather than requesting an
@@ -2406,6 +2469,40 @@ class Window : FlGroup
     /// `Fl_Window::allow_expand_outside_parent()`; as in FLTK, only the
     /// Wayland driver acts on it, so it does nothing on X11 and Windows.
     void allowExpandOutsideParent() {}
+}
+
+// showAndWait(): only a plain push button inside the window, with no
+// callback of its own, ends the wait; other queue entries are kept.
+unittest
+{
+    import fl.check_button : CheckButton;
+    import fl.return_button : ReturnButton;
+
+    resetForTest();
+    FlGroup.current(null);
+    auto other = new Window(100, 100, "other");
+    auto elsewhere = new Button(0, 0, 50, 20, "elsewhere");
+    other.end();
+    auto w = new Window(300, 200, "form");
+    auto check = new CheckButton(0, 0, 50, 20, "check");
+    auto withCallback = new Button(0, 30, 50, 20, "busy");
+    bool ran;
+    withCallback.callback((x) { ran = true; });
+    auto ok = new ReturnButton(0, 60, 50, 20, "OK");
+    w.end();
+
+    Widget[] others;
+    assert(w.takeClosingButton(others) is null);
+
+    elsewhere.doCallback();
+    check.doCallback();
+    withCallback.doCallback();
+    w.doCallback(w);                 // the window's own entry is dropped
+    ok.doCallback();
+    assert(ran);
+    assert(w.takeClosingButton(others) is ok);
+    assert(others == [elsewhere, check]);
+    assert(readqueue() is null);
 }
 
 unittest

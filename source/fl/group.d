@@ -144,6 +144,19 @@ class FlGroup : Widget
     /// parent, and that's never a FlGroup itself).
     void end() { current_ = cast(FlGroup) parent; }
 
+    /// Gives an `Event.mouseWheel` that no child under the mouse took to
+    /// `bars`, the group's own scrollbars, in order, for a group that
+    /// scrolls an area of its own (a list, cells, text) rather than child
+    /// widgets. Returns 1 if one of them took it. Hidden scrollbars are
+    /// skipped.
+    protected final int wheelToScrollbars(Widget[] bars...)
+    {
+        foreach (b; bars)
+            if (b !is null && b.takesEvents() && b.send(Event.mouseWheel))
+                return 1;
+        return 0;
+    }
+
     override int handle(Event event)
     {
         switch (event)
@@ -260,12 +273,15 @@ class FlGroup : Widget
             return 0;
         }
 
+        // The wheel goes to the child under the mouse only; where nothing
+        // there takes it, it is dropped, so turning the wheel in one place
+        // never changes a widget somewhere else. A group whose scrollable
+        // area isn't a child of its own (a browser's list, a table's
+        // cells) gives it to its scrollbars itself, with
+        // `wheelToScrollbars()`.
         case Event.mouseWheel:
             foreach_reverse (o; rawArray())
                 if (o.takesEvents() && fl.core.eventInside(o) && o.send(Event.mouseWheel))
-                    return 1;
-            foreach_reverse (o; rawArray())
-                if (o.takesEvents() && !fl.core.eventInside(o) && o.send(Event.mouseWheel))
                     return 1;
             return 0;
 
@@ -1579,4 +1595,33 @@ unittest
     assert(g.selectedButtons == [cast(Button) c2, l]);
     c1.value(true);
     assert(g.selectedButtons == [cast(Button) c1, c2, l]);
+}
+
+unittest
+{
+    // The wheel goes to the child under the mouse only: turned over an
+    // empty part of a group, it changes nothing.
+    import fl.value_input : ValueInput;
+    FlGroup.current(null);
+
+    auto g = new FlGroup(0, 0, 300, 100);
+    auto v = new ValueInput(200, 50, 80, 25);
+    g.end();
+    v.bounds(0, 1000);
+    v.step(1);
+
+    fl.core.eDy_ = -1;
+    fl.core.eX_ = 10;
+    fl.core.eY_ = 10;
+    assert(g.handle(Event.mouseWheel) == 0);
+    assert(v.value() == 0);
+
+    fl.core.eX_ = 210;
+    fl.core.eY_ = 60;
+    assert(g.handle(Event.mouseWheel) == 1);
+    assert(v.value() == 10);
+
+    fl.core.eDy_ = 0;
+    fl.core.eX_ = 0;
+    fl.core.eY_ = 0;
 }

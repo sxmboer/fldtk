@@ -511,11 +511,12 @@ class Scroll : FlGroup
         fixScrollbarOrder();
         if (event == Event.mouseWheel)
         {
-            // Children get first refusal, then the scrollbars, even when hidden
-            // (a hidden scrollbar takes no events through Group dispatch).
+            // The child under the mouse gets first refusal, then the
+            // scrollbars, even when hidden (a scrolled area that fits
+            // still takes the wheel, and does nothing with it).
             if (super.handle(event)) return 1;
-            if (!scrollbar.visible() && scrollbar.handle(Event.mouseWheel)) return 1;
-            if (!hscrollbar.visible() && hscrollbar.handle(Event.mouseWheel)) return 1;
+            if (scrollbar.handle(Event.mouseWheel)) return 1;
+            if (hscrollbar.handle(Event.mouseWheel)) return 1;
             return 0;
         }
         return super.handle(event);

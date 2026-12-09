@@ -1,6 +1,13 @@
 # data file for fldtk fluid (Fast Light User Interface Designer)
 version 1.0000
 code_name source/hello.d
+
+snap
+  {
+    ver 1
+    current_suite {Grid}
+    current_preset 0
+  }
 code {import actions;}
   {
   }

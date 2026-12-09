@@ -7,9 +7,8 @@ void main()
     auto win = new DoubleWindow(640, 480, "Simple TextEditor");
 //    auto win = new Window(640, 480, "Simple TextEditor");
 
-    auto buff = new TextBuffer();
     auto edit = new TextEditor(20, 20, 640 - 40, 480 - 40);
-    edit.buffer(buff); // attach the text buffer to our editor widget
+    auto buff = edit.buffer(); // the text buffer the editor shows
     win.resizable(edit);
     win.show();
     buff.text("line 0\nline 1\nline 2\n"

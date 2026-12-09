@@ -4,7 +4,7 @@
  * C++, or whose class overrides are C++ namespace-qualified) rather than
  * this project's own D-embedded `.fl` dialect.
  *
- * `code_writer.d`'s `emitSnippetLines()`/`collectClassOverrideImports()`
+ * `code_writer.d`'s `emitSnippetBlock()`/`collectClassOverrideImports()`
  * already reject this for the headless `fluid -c` code-generation path
  * (see that module's own doc comment). This module covers the
  * *interactive* editor's own "Save" path

@@ -8,8 +8,13 @@
  *   `file.d:line:col:`; `parseCompilerMessages()` reads every message of
  *   a build's output, taking a missing column from dmd's `^` line.
  * - `lineOffset()` turns a line and column into a position in the
- *   generated text, and `nodeAt()` finds the node whose code holds that
- *   position (`Node.setupSpan`/`finalizeSpan`).
+ *   generated text, where `fluid.code_piece.nodeAt()` finds the node
+ *   whose code holds it.
+ * - `parseStackTraceLine()` reads the file and line of a line of a stack
+ *   trace, which a crashed program prints, so a double-click on it does
+ *   the same, and Fluid can go to the first line of the generated code in
+ *   a crash's trace by itself; `throwableMessage()` reads the crash's
+ *   error message, which Fluid marks that line with.
  * - `RunTerminal` is the Run window's terminal: a `Terminal` that hands a
  *   double-clicked line to `onLineDoubleClick`.
  */
@@ -96,6 +101,79 @@ unittest
     assert(!parseCompilerMessage("/usr/bin/ld: hello.o: undefined reference", m));
 }
 
+/// Reads the place a line of a D stack trace points at, as a
+/// `CompilerMessage` without a column whose text is the function. On
+/// Linux a line is `file.d:18 void app.main() [0x...]`; on Windows it is
+/// `0x... in void app.main() at C:\proj\source\app.d(18)`. Lines the
+/// trace has no source for (`??:? ...`) are not read. Returns false for
+/// any other line.
+bool parseStackTraceLine(string text, out CompilerMessage m)
+{
+    import std.regex : matchFirst, ctRegex;
+    import std.conv : to;
+    import std.string : strip;
+
+    string s = text.strip;
+    auto posix = s.matchFirst(ctRegex!`^(.+?\.di?):(\d+) (.*?)(?: \[0x[0-9a-fA-F]+\])?$`);
+    if (!posix.empty)
+    {
+        m = CompilerMessage(posix[1], posix[2].to!int, 0, false, posix[3].strip);
+        return true;
+    }
+    auto win = s.matchFirst(ctRegex!`^0x[0-9a-fA-F]+ in (.*) at (.+?\.di?)\((\d+)\)$`);
+    if (!win.empty)
+    {
+        m = CompilerMessage(win[2], win[3].to!int, 0, false, win[1].strip);
+        return true;
+    }
+    return false;
+}
+
+unittest
+{
+    CompilerMessage m;
+    assert(parseStackTraceLine("./testnullpointer.d:18 void testnullpointer.main(immutable(char)[][])"
+        ~ ".__lambda_L16_C24(fl.widget.Widget) [0x58f8f47ab2d4]", m));
+    assert(m.file == "./testnullpointer.d" && m.line == 18 && m.column == 0);
+    assert(m.text == "void testnullpointer.main(immutable(char)[][]).__lambda_L16_C24(fl.widget.Widget)");
+    assert(parseStackTraceLine("source/notepad.d:95 _Dmain [0x1234]", m));
+    assert(m.file == "source/notepad.d" && m.line == 95 && m.text == "_Dmain");
+    assert(parseStackTraceLine("0x00007FF6A1B2C3D4 in void app.main() at C:\\proj\\source\\app.d(18)", m));
+    assert(m.file == "C:\\proj\\source\\app.d" && m.line == 18 && m.text == "void app.main()");
+    assert(!parseStackTraceLine("??:? _d_assert_msg [0x71b22aa74544]", m));
+    assert(!parseStackTraceLine("----------------", m));
+    assert(!parseStackTraceLine("source/hello.d(12,5): Error: undefined identifier `x`", m));
+}
+
+/// The message of the error that ended a program, from the first line
+/// in its `output` that D writes for an uncaught error or exception:
+/// `Type@file(line): message`, such as
+/// `core.exception.AssertError@memoryerror.d(415): segmentation fault: ...`
+/// or, on Windows, `object.Error@(0): Access Violation`. Returns the part
+/// after `): `, or null when the output has no such line.
+string throwableMessage(string output)
+{
+    import std.regex : matchFirst, ctRegex;
+    import std.string : lineSplitter, strip;
+
+    foreach (line; output.lineSplitter)
+    {
+        auto c = line.strip.matchFirst(ctRegex!`^[\w.]+@.*?\(\d+\): (.+)$`);
+        if (!c.empty) return c[1].strip;
+    }
+    return null;
+}
+
+unittest
+{
+    assert(throwableMessage("hello\ncore.exception.AssertError@/x/etc/linux/memoryerror.d(415): "
+        ~ "segmentation fault: null pointer read/write operation\n----------------\n")
+        == "segmentation fault: null pointer read/write operation");
+    assert(throwableMessage("object.Error@(0): Access Violation\n") == "Access Violation");
+    assert(throwableMessage("object.Exception@source/app.d(12): boom\n") == "boom");
+    assert(throwableMessage("no error here\n") is null);
+}
+
 /// Every compiler message in `output`, a build's output, in order. A
 /// message without a column (dmd without `-vcolumns`) takes it from the
 /// `^` dmd prints under the source line that follows the message.
@@ -175,46 +253,6 @@ unittest
     assert(lineOffset(t, 0, 1) == -1);
 }
 
-/// The node in `roots` or below whose own code (`setupSpan` or
-/// `finalizeSpan`) holds position `pos` of the generated text; the
-/// innermost one when spans nest, null when none does (the imports, or
-/// the module-level variables of named widgets).
-Node nodeAt(Node[] roots, int pos)
-{
-    static bool holds(TextSpan s, int p) => s.start >= 0 && p >= s.start && p < s.end;
-    Node found;
-    void walk(Node[] nodes)
-    {
-        foreach (n; nodes)
-        {
-            if (holds(n.setupSpan, pos) || holds(n.finalizeSpan, pos))
-                found = n;
-            walk(n.children);
-        }
-    }
-    walk(roots);
-    return found;
-}
-
-unittest
-{
-    import fluid.code_node : CodeNode;
-    import fluid.function_node : FunctionNode;
-
-    auto fn = new FunctionNode();
-    fn.setupSpan = TextSpan(0, 10);
-    fn.finalizeSpan = TextSpan(30, 32);
-    auto code = new CodeNode();
-    code.setupSpan = TextSpan(10, 20);
-    code.finalizeSpan = TextSpan(20, 20);
-    fn.addChild(code);
-    assert(nodeAt([cast(Node) fn], 5) is fn);
-    assert(nodeAt([cast(Node) fn], 15) is code);
-    assert(nodeAt([cast(Node) fn], 31) is fn);
-    assert(nodeAt([cast(Node) fn], 25) is null);
-    assert(nodeAt([cast(Node) fn], 40) is null);
-}
-
 /// The Run window's terminal: a `Terminal` that also hands the line the
 /// user double-clicks to `onLineDoubleClick`. The double-click still
 /// selects the word under the mouse, as in any terminal.
@@ -248,7 +286,7 @@ class RunTerminal : Terminal
 unittest
 {
     // A message about a line of a callback leads to its widget, through
-    // the spans of a real generate().
+    // the pieces of a real generatePieces().
     import std.algorithm : countUntil;
     import std.format : format;
     import std.string : lineSplitter;
@@ -271,7 +309,9 @@ unittest
     fn.addChild(win);
     win.addChild(btn);
 
-    string text = new Writer().generate([cast(Node) fn]);
+    import fluid.code_piece : joinPieces, nodeAt;
+    auto pieces = new Writer().generatePieces([cast(Node) fn]);
+    string text = joinPieces(pieces);
     int lineOf(string what)
     {
         int i = 1;
@@ -286,9 +326,9 @@ unittest
     CompilerMessage m;
     assert(parseCompilerMessage(format("bad.d(%d,17): Error: undefined identifier `undefinedThing`",
         lineOf("undefinedThing++")), m));
-    assert(nodeAt([cast(Node) fn], lineOffset(text, m.line, m.column)) is btn);
+    assert(nodeAt(pieces, lineOffset(text, m.line, m.column)) is btn);
     assert(parseCompilerMessage(format("bad.d(%d,25): Error: none of the overloads", lineOf("btn.callback(")), m));
-    assert(nodeAt([cast(Node) fn], lineOffset(text, m.line, m.column)) is btn);
+    assert(nodeAt(pieces, lineOffset(text, m.line, m.column)) is btn);
     assert(parseCompilerMessage(format("bad.d(%d,9): Error: x", lineOf("win.end()")), m));
-    assert(nodeAt([cast(Node) fn], lineOffset(text, m.line, m.column)) is win);
+    assert(nodeAt(pieces, lineOffset(text, m.line, m.column)) is win);
 }

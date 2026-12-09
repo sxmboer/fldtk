@@ -23,9 +23,18 @@
  *
  * (the same convention `FLUID_DIALECT.md` documents for hand-authored
  * code bodies, applied to the file's own structure). One-line
- * `name {value}` properties stay inline, and only the file structure is
- * laid out this way -- multi-line values (code bodies) are content and
- * are written through untouched.
+ * `name {value}` properties stay inline. A multi-line `callback`,
+ * `setup` or `finalize` gets the same layout, its code lines written
+ * as they are, at the left margin (`writeCodeProp()`):
+ *
+ *     callback
+ *       {
+ *     writeln("Pushed");
+ *     writeln();
+ *       }
+ *
+ * Other multi-line values (labels, comments) are written through
+ * inline.
  *
  * Scope: round-trips only the field set `Node`/`WidgetNode`/
  * `WindowNode`/`GroupNode` (`project_reader.d`'s actual parse layer) already
@@ -52,7 +61,7 @@ module fluid.project_writer;
 import std.array : Appender, appender, replace;
 import std.format : format;
 
-import fluid.node : Node, Access, ensureUniqueUids;
+import fluid.node : Node, Access;
 import fluid.project_settings : ProjectSettings;
 import fluid.widget_node : WidgetNode;
 import fluid.window_node : WindowNode;
@@ -73,6 +82,18 @@ final class ProjectWriter
     /// same shape as `code_writer.d`'s `projectDir_` (set once at the
     /// top of `generate()`, read several calls deep by `writeProperties()`).
     private bool includeUid_;
+
+    /// Whether `selected` flags are written. Fluid's undo snapshots set it,
+    /// so undo and redo keep the selection; a saved `.fl` file leaves the
+    /// flags out, so clicking around in a design doesn't change its file.
+    /// `Reader` still reads `selected` from a file that has it.
+    private bool writeSelection_;
+
+    /// `writeSelection`: see `writeSelection_`.
+    this(bool writeSelection = false)
+    {
+        writeSelection_ = writeSelection;
+    }
 
     /// Inverse of `Reader.readProject()`: a forest of root `Node`s back
     /// into full `.fl` file text, including the header comment/version
@@ -101,9 +122,7 @@ final class ProjectWriter
     /// `gui_main.d`'s undo/redo snapshots, which pass `true`: text
     /// that's parsed straight back in and never shown to the user or
     /// written to disk, where matching windows by real identity instead
-    /// of ordinal position across the reparse is worth it. A project
-    /// with MergeBack enabled (`settings.writeMergebackData`) always
-    /// writes them, whatever this parameter says.
+    /// of ordinal position across the reparse is worth it.
     ///
     /// `dubHeader`: the persisted counterpart of `Settings -> Project`'s
     /// "dub single-file-package header" checkbox (`code_writer.d`'s own
@@ -115,18 +134,14 @@ final class ProjectWriter
     /// byte-identical unless a project opts in.
     ///
     /// `settings`: the project's `fluid.project_settings.ProjectSettings`
-    /// flags, each written as a keyword line (`use_FL_COMMAND`,
-    /// `mergeback 1`) only when set, so a default `settings` leaves the
-    /// output byte-identical. With `writeMergebackData` every node's
-    /// `uid` is written too (after `ensureUniqueUids()`), as if
-    /// `includeUid` were set.
+    /// flags, each written as a keyword line (`use_FL_COMMAND`) only
+    /// when set, so a default `settings` leaves the output
+    /// byte-identical.
     string generate(Node[] roots, I18nSettings i18n = I18nSettings.init,
         ShellCommand[] shellCommands = [], string codeFileName = "", LayoutList layout = null,
         bool includeUid = false, bool dubHeader = false, ProjectSettings settings = ProjectSettings.init)
     {
-        includeUid_ = includeUid || settings.writeMergebackData;
-        if (settings.writeMergebackData)
-            ensureUniqueUids(roots);
+        includeUid_ = includeUid;
         auto buf = appender!string();
         buf ~= "# data file for fldtk fluid (Fast Light User Interface Designer)\n";
         buf ~= "version 1.0000\n";
@@ -136,8 +151,6 @@ final class ProjectWriter
             buf ~= "dub_header 1\n";
         if (settings.useFlCommand)
             buf ~= "use_FL_COMMAND\n";
-        if (settings.writeMergebackData)
-            buf ~= "mergeback 1\n";
         writeI18n(buf, i18n);
         writeShellCommandsBlock(buf, shellCommands);
         if (layout !is null) layout.writeToProject(buf);
@@ -177,7 +190,7 @@ final class ProjectWriter
     }
 
     /// Ported from FLTK's `Node::write(Project_Writer&)`, including
-    /// its `proj1`/`proj2` codeview position bookkeeping (there `ftell()`
+    /// its `proj1`/`proj2` Code Editor position bookkeeping (there `ftell()`
     /// on the output file; here `buf.data.length` on the in-memory
     /// buffer -- the direct equivalent, and always tracked, since this
     /// writer has no on-disk-only fast path to skip it for). `projSpan1`
@@ -258,15 +271,26 @@ final class ProjectWriter
         return true;
     }
 
+    /// Writes `s` for inside a `{}` value. Braces are escaped only when
+    /// they don't balance (the reader counts nested braces), so code reads
+    /// as written.
     private void writeEscaped(ref Appender!string buf, string s)
     {
+        int open = 0;
+        bool balanced = true;
+        foreach (c; s)
+        {
+            if (c == '{') open++;
+            else if (c == '}' && --open < 0) { balanced = false; break; }
+        }
+        balanced = balanced && open == 0;
         foreach (c; s)
         {
             switch (c)
             {
                 case '\\': buf ~= `\\`; break;
-                case '{': buf ~= `\{`; break;
-                case '}': buf ~= `\}`; break;
+                case '{': buf ~= balanced ? "{" : `\{`; break;
+                case '}': buf ~= balanced ? "}" : `\}`; break;
                 case '#': buf ~= `\#`; break;
                 // A raw CR would be dropped when the file is read back (the
                 // reader strips every '\r'), so control characters other than
@@ -297,6 +321,31 @@ final class ProjectWriter
         buf ~= name;
         buf ~= " {";
         writeEscaped(buf, value);
+        buf ~= "}\n";
+    }
+
+    /// Writes a code property: inline when it is one line, otherwise the
+    /// name, then `{` on a line of its own one level deeper, the code
+    /// lines as they are (without trailing newlines), and `}` below the
+    /// `{`. `Reader.readCodeValue()` reads both forms back.
+    private void writeCodeProp(ref Appender!string buf, int depth, string name, string value)
+    {
+        import std.string : indexOf, stripRight;
+
+        string code = value.stripRight("\n");
+        if (code.indexOf('\n') < 0)
+        {
+            writeBracedProp(buf, depth, name, code);
+            return;
+        }
+        indent(buf, depth);
+        buf ~= name;
+        buf ~= "\n";
+        indent(buf, depth + 1);
+        buf ~= "{\n";
+        writeEscaped(buf, code);
+        buf ~= "\n";
+        indent(buf, depth + 1);
         buf ~= "}\n";
     }
 
@@ -334,7 +383,7 @@ final class ProjectWriter
         // -- Node's own universal properties --
         if (includeUid_) writeBareProp(buf, depth, "uid", format("%04x", n.uid));
         if (n.hasLabel) writeBracedProp(buf, depth, "label", n.label);
-        if (n.callback.length) writeBracedProp(buf, depth, "callback", n.callback);
+        if (n.callback.length) writeCodeProp(buf, depth, "callback", n.callback);
         if (n.userData.length) writeBracedProp(buf, depth, "user_data", n.userData);
         if (n.comment.length) writeBracedProp(buf, depth, "comment", n.comment);
 
@@ -375,12 +424,10 @@ final class ProjectWriter
         if (auto gn = cast(GridNode) n) writeGridProperties(buf, gn, depth);
         if (auto flexn = cast(FlexNode) n) writeFlexProperties(buf, flexn, depth);
 
-        // "open"/"selected" are Fluid-editor-only bookkeeping (no D
-        // codegen equivalent) but are real, already-parsed .fl
-        // properties (node.d's own readProperty()) -- re-emit them so
-        // a load->save cycle doesn't silently drop them.
+        // "open" (a folder expanded in the project tree) and "selected"
+        // are Fluid-editor-only bookkeeping, with no D code behind them.
         if (n.open_) writeFlag(buf, depth, "open");
-        if (n.selected_) writeFlag(buf, depth, "selected");
+        if (n.selected_ && writeSelection_) writeFlag(buf, depth, "selected");
     }
 
     private void writeWidgetProperties(ref Appender!string buf, WidgetNode wn, int depth)
@@ -398,18 +445,18 @@ final class ProjectWriter
                 format("{%d %d %d %d}", wn.x, wn.y, wn.w, wn.h));
         if (wn.hasBoxtype) writeWordProp(buf, depth, "box", wn.boxtype);
         if (wn.hasDownBoxtype) writeWordProp(buf, depth, "down_box", wn.downBoxtype);
-        if (wn.color >= 0) writeBareProp(buf, depth, "color", format("%d", wn.color));
-        if (wn.selectionColor >= 0)
-            writeBareProp(buf, depth, "selection_color", format("%d", wn.selectionColor));
+        if (wn.color != -1) writeBareProp(buf, depth, "color", format("%d", cast(uint) wn.color));
+        if (wn.selectionColor != -1)
+            writeBareProp(buf, depth, "selection_color", format("%d", cast(uint) wn.selectionColor));
         if (wn.labelfont >= 0) writeBareProp(buf, depth, "labelfont", format("%d", wn.labelfont));
         if (wn.labelsize >= 0) writeBareProp(buf, depth, "labelsize", format("%d", wn.labelsize));
-        if (wn.labelcolorRaw >= 0)
-            writeBareProp(buf, depth, "labelcolor", format("%d", wn.labelcolorRaw));
+        if (wn.labelcolorRaw != -1)
+            writeBareProp(buf, depth, "labelcolor", format("%d", cast(uint) wn.labelcolorRaw));
         if (wn.labeltype.length) writeWordProp(buf, depth, "labeltype", wn.labeltype);
         if (wn.textsize >= 0) writeBareProp(buf, depth, "textsize", format("%d", wn.textsize));
         if (wn.textfont >= 0) writeBareProp(buf, depth, "textfont", format("%d", wn.textfont));
-        if (wn.textcolorRaw >= 0)
-            writeBareProp(buf, depth, "textcolor", format("%d", wn.textcolorRaw));
+        if (wn.textcolorRaw != -1)
+            writeBareProp(buf, depth, "textcolor", format("%d", cast(uint) wn.textcolorRaw));
         if (wn.vLabelMargin >= 0)
             writeBareProp(buf, depth, "v_label_margin", format("%d", wn.vLabelMargin));
         if (wn.hLabelMargin >= 0)
@@ -427,8 +474,8 @@ final class ProjectWriter
         if (wn.alignRaw >= 0) writeBareProp(buf, depth, "align", format("%d", wn.alignRaw));
         if (wn.whenRaw >= 0) writeBareProp(buf, depth, "when", format("%d", wn.whenRaw));
         if (wn.typeWord.length) writeWordProp(buf, depth, "type", wn.typeWord);
-        if (wn.hasSetupCode) writeBracedProp(buf, depth, "setup", wn.setupCode);
-        if (wn.hasFinalizeCode) writeBracedProp(buf, depth, "finalize", wn.finalizeCode);
+        if (wn.hasSetupCode) writeCodeProp(buf, depth, "setup", wn.setupCode);
+        if (wn.hasFinalizeCode) writeCodeProp(buf, depth, "finalize", wn.finalizeCode);
         if (wn.tooltip.length) writeBracedProp(buf, depth, "tooltip", wn.tooltip);
         if (wn.hasImage)
         {
@@ -586,7 +633,7 @@ unittest
         ~ "}\n";
 
     auto roots1 = new Reader(source).readProject();
-    auto text2 = new ProjectWriter().generate(roots1);
+    auto text2 = new ProjectWriter(true).generate(roots1);
     auto roots2 = new Reader(text2).readProject();
 
     assert(roots1.length == roots2.length);
@@ -1251,6 +1298,7 @@ unittest
     // *is* the formatting contract. The K&R-style input (also what
     // hand-edited or older `.fl` files look like) must still be read
     // and normalized.
+    import std.algorithm.searching : canFind;
     import fluid.project_reader : Reader;
 
     string source = "version 1.0000\n"
@@ -1311,11 +1359,57 @@ unittest
 
     auto roots = new Reader(source).readProject();
     string text = new ProjectWriter().generate(roots);
-    // `selected` on the Function is editor state and round-trips too.
-    text = text.replace("    comment {hi there}\n    selected\n", "    comment {hi there}\n");
+    // `selected` on the Function is editor state: left out of a saved
+    // file, kept in an undo snapshot.
     assert(text == expected, text);
+    assert(new ProjectWriter(true).generate(roots).canFind("    comment {hi there}\n    selected\n"));
 
     // The new layout reads back to the same tree.
     auto roots2 = new Reader(text).readProject();
     assert(new ProjectWriter().generate(roots2) == text);
+}
+
+unittest
+{
+    import fluid.project_reader : Reader;
+    import std.algorithm : canFind;
+
+    // A multi-line callback, setup or finalize is written as a block,
+    // its code at the left margin, and read back as it was, without
+    // trailing newlines; a one-line one stays inline. The old inline
+    // form of a multi-line value still reads.
+    string source = "version 1.0000\n"
+        ~ "Function {} {} {\n"
+        ~ "  Window w {xywh {0 0 100 100}} {\n"
+        ~ "    Button b {\n"
+        ~ "      callback {writeln(\"pushed\");\nif (x)\n  {\n    y();\n  }\n}\n"
+        ~ "      setup {o.color(1);}\n"
+        ~ "      finalize {\n  indented();\nlast();}\n"
+        ~ "      xywh {0 0 20 20}\n"
+        ~ "    }\n"
+        ~ "  }\n"
+        ~ "}\n";
+    auto roots1 = new Reader(source).readProject();
+    auto b1 = cast(WidgetNode) roots1[0].children[0].children[0];
+    assert(b1.callback == "writeln(\"pushed\");\nif (x)\n  {\n    y();\n  }\n");
+    assert(b1.finalizeCode == "\n  indented();\nlast();");
+
+    string text = new ProjectWriter().generate(roots1);
+    assert(text.canFind("            callback\n"
+        ~ "              {\n"
+        ~ "writeln(\"pushed\");\nif (x)\n  {\n    y();\n  }\n"
+        ~ "              }\n"), text);
+    assert(text.canFind("setup {o.color(1);}\n"), text);
+
+    auto b2 = cast(WidgetNode) new Reader(text).readProject()[0].children[0].children[0];
+    assert(b2.callback == "writeln(\"pushed\");\nif (x)\n  {\n    y();\n  }");
+    assert(b2.setupCode == "o.color(1);");
+    // A first line that is empty survives: the block adds its own newline.
+    assert(b2.finalizeCode == "\n  indented();\nlast();");
+    // An unbalanced brace is still escaped, and reads back.
+    b2.callback = "if (x)\n{";
+    text = new ProjectWriter().generate([b2.parent.parent]);
+    assert(text.canFind("if (x)\n\\{\n"), text);
+    auto b3 = cast(WidgetNode) new Reader(text).readProject()[0].children[0].children[0];
+    assert(b3.callback == "if (x)\n{");
 }

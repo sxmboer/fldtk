@@ -341,7 +341,7 @@ class CairoGraphicsDriver : GraphicsDriver
         cairo_rectangle(cairo_, xs, ys, scaledFloor(clipX_ + w) - xs, scaledFloor(clipY_ + h) - ys);
         cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_NONE);
         cairo_clip(cairo_);
-        cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_DEFAULT);
+        cairo_set_antialias(cairo_, smooth());
         cairo_set_matrix(cairo_, &m);
     }
 
@@ -418,7 +418,7 @@ class CairoGraphicsDriver : GraphicsDriver
         cairo_rectangle(cairo_, xs, ys, ws, hs);
         cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_NONE);
         cairo_fill(cairo_);
-        cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_DEFAULT);
+        cairo_set_antialias(cairo_, smooth());
         cairo_set_matrix(cairo_, &m);
     }
 
@@ -453,7 +453,7 @@ class CairoGraphicsDriver : GraphicsDriver
         cairo_rectangle(cairo_, x, y, w - 1, h - 1);
         if (lineStyle_ == lineSolid) cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_NONE);
         cairo_stroke(cairo_);
-        if (lineStyle_ == lineSolid) cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_DEFAULT);
+        if (lineStyle_ == lineSolid) cairo_set_antialias(cairo_, smooth());
         drew();
     }
 
@@ -477,7 +477,7 @@ class CairoGraphicsDriver : GraphicsDriver
         cairo_line_to(cairo_, x2, y2);
         bool needIt = needAntialiasNone();
         cairo_stroke(cairo_);
-        if (needIt) cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_DEFAULT);
+        if (needIt) cairo_set_antialias(cairo_, smooth());
         drew();
     }
 
@@ -498,7 +498,7 @@ class CairoGraphicsDriver : GraphicsDriver
         cairo_line_to(cairo_, x1, y);
         cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_NONE);
         cairo_stroke(cairo_);
-        cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_DEFAULT);
+        cairo_set_antialias(cairo_, smooth());
         drew();
     }
 
@@ -518,7 +518,7 @@ class CairoGraphicsDriver : GraphicsDriver
         cairo_line_to(cairo_, x, y1);
         cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_NONE);
         cairo_stroke(cairo_);
-        cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_DEFAULT);
+        cairo_set_antialias(cairo_, smooth());
         drew();
     }
 
@@ -664,7 +664,7 @@ class CairoGraphicsDriver : GraphicsDriver
             }
         }
         cairo_set_dash(cairo_, d.ptr, cast(int) d.length, 0);
-        cairo_set_antialias(cairo_, d.length ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_DEFAULT);
+        cairo_set_antialias(cairo_, d.length ? CAIRO_ANTIALIAS_NONE : smooth());
     }
 
     // -- clipping -------------------------------------------------------
@@ -1077,7 +1077,7 @@ class CairoGraphicsDriver : GraphicsDriver
         cairo_rectangle(cairo_, xs, ys, ws, hs);
         cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_NONE);
         cairo_clip(cairo_);
-        cairo_set_antialias(cairo_, CAIRO_ANTIALIAS_DEFAULT);
+        cairo_set_antialias(cairo_, smooth());
         cairo_pattern_t* pat = cairo_pattern_create_for_surface(surf);
         cairo_matrix_t m;
         if (scaleToFit)
@@ -1174,13 +1174,26 @@ class CairoGraphicsDriver : GraphicsDriver
 
     // -- antialiasing ---------------------------------------------------
 
+    // What the program asked for with `antialias(int)`. Fills, solid
+    // thin lines and clips switch antialiasing off for themselves and
+    // then back to this (`smooth()`), so they don't undo the program's
+    // choice.
+    private bool antialias_ = true;
+
     override int antialias()
     {
-        return cairo_get_antialias(cairo_) != CAIRO_ANTIALIAS_NONE;
+        return antialias_;
     }
 
     override void antialias(int state)
     {
-        cairo_set_antialias(cairo_, state ? CAIRO_ANTIALIAS_DEFAULT : CAIRO_ANTIALIAS_NONE);
+        antialias_ = state != 0;
+        cairo_set_antialias(cairo_, smooth());
+    }
+
+    /// The antialiasing the program asked for (`antialias(int)`).
+    private cairo_antialias_t smooth() const
+    {
+        return antialias_ ? CAIRO_ANTIALIAS_DEFAULT : CAIRO_ANTIALIAS_NONE;
     }
 }

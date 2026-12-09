@@ -20,7 +20,7 @@ names exactly what it's still missing.
 
 What's genuinely wired to real, working subsystems: General's Scheme/
 Tooltips/External-Editor controls (unchanged from before), the two
-Errors checkboxes (read by `gui_main.markBuildErrors()`), "Show
+Build Errors checkboxes (read by `gui_main.markBuildErrors()`), "Use
 Positioning Guides" (`gui_main.showGuides()`, applied to every open
 window's canvas at once -- a project-wide display preference, not any
 one window's own state, see that function's own doc comment), "Remember
@@ -43,7 +43,7 @@ success-only `fl.message()` popup at the tail of `gui_main.d`'s
 way, matching FLTK), "Show Ghosted Group Outlines" (`gui_main.
 showGhostedOutline()`, drives a ghosted flat-box swap plus a
 no-box-group tree-walk -- see `fluid.canvas.ProjectCanvas.draw()`'s
-own doc comment for the full mechanism), and "Show Restricted Areas"
+own doc comment for the full mechanism), and "Show Overlapping Areas"
 (`gui_main.showRestricted()`, drives out-of-bounds/overlap
 hatching from `ProjectCanvas.drawOverlay()` -- see that function's own
 doc comment). Locale is fully wired to
@@ -301,17 +301,17 @@ o.value(s);}
                   }
                 CheckButton guidesButton
                   {
-                    label {Show Positioning Guides}
+                    label {Use Positioning Guides}
                     callback {showGuides(guidesButton.value() != 0);}
                     xywh {130 331 210 20}
                     down_box DOWN_BOX
                     labelsize 12
                     setup {o.value(showGuides());}
-                    tooltip {show guides that help to position and resize widgets and enable snapping}
+                    tooltip {snap widgets to the grid and to the margins and edges of other widgets while moving and resizing them, and show the guide lines that go with it; turn off to move and resize freely}
                   }
                 CheckButton restrictedButton
                   {
-                    label {Show Restricted Areas}
+                    label {Show Overlapping Areas}
                     callback {showRestricted(restrictedButton.value() != 0);}
                     xywh {130 351 210 20}
                     down_box DOWN_BOX
@@ -331,7 +331,7 @@ o.value(s);}
                   }
                 Box {}
                   {
-                    label {Errors: }
+                    label {Build Errors: }
                     xywh {130 401 0 20}
                     labelfont 1
                     labelsize 12
@@ -348,11 +348,11 @@ markBuildErrors();}
                     setup {int b;
 appPrefs.get("compiler_error_tooltips", b, 1);
 o.value(b != 0);}
-                    tooltip {after a failed build, the mouse on a line the compiler reports in the Code View shows the compiler's messages about it}
+                    tooltip {after a failed build, the mouse on a line the compiler reports in the Code Editor shows the compiler's messages about it}
                   }
                 CheckButton errorsInlineButton
                   {
-                    label {Show in Code View}
+                    label {Show in Code Editor}
                     callback {appPrefs.set("compiler_errors_inline", errorsInlineButton.value());
 markBuildErrors();}
                     xywh {130 421 210 20}
@@ -361,7 +361,7 @@ markBuildErrors();}
                     setup {int b;
 appPrefs.get("compiler_errors_inline", b, 1);
 o.value(b != 0);}
-                    tooltip {after a failed build, the Code View shows the compiler's messages under the lines they are about}
+                    tooltip {after a failed build, the Code Editor shows the compiler's messages under the lines they are about}
                   }
               }
             Group projectTab
@@ -408,9 +408,7 @@ scenario where moving `import fl;` earlier or later in a file changes
 anything. Menu shortcuts use stateCommand (a real, portable, cross-
 platform shortcut-generation behavior) is unaffected by this reasoning
 and is wired (`gui_main.projectSettings()`, round-tripped as the bare
-`use_FL_COMMAND` Option). Generate MergeBack data (FLTK's own
-experimental feature) is wired the same way (`mergeback 1`); see
-`fluid.mergeback`.}
+`use_FL_COMMAND` Option).}
                 xywh {10 60 340 480}
                 scale_image {36 24}
                 image {pixmaps/document_64.svg}
@@ -421,7 +419,8 @@ experimental feature) is wired the same way (`mergeback 1`); see
                 Input codeFileField
                   {
                     label {Code File:}
-                    callback {*(codeFileName()) = codeFileField.value();}
+                    callback {*(codeFileName()) = codeFileField.value();
+projectChanged(Change.settings);}
                     xywh {110 90 230 20}
                     box THIN_DOWN_BOX
                     labelfont 1
@@ -442,7 +441,8 @@ experimental feature) is wired the same way (`mergeback 1`); see
                 CheckButton useFlCommandButton
                   {
                     label {Menu shortcuts use stateCommand}
-                    callback {projectSettings().useFlCommand = useFlCommandButton.value() != 0;}
+                    callback {projectSettings().useFlCommand = useFlCommandButton.value() != 0;
+projectChanged(Change.settings);}
                     xywh {110 130 230 20}
                     down_box DOWN_BOX
                     labelsize 12
@@ -451,27 +451,8 @@ experimental feature) is wired the same way (`mergeback 1`); see
                   }
                 Box {}
                   {
-                    label {Experimental: }
-                    xywh {110 150 0 20}
-                    labelfont 1
-                    labelsize 12
-                    align 4
-                  }
-                CheckButton mergebackButton
-                  {
-                    label {Generate MergeBack data}
-                    callback {projectSettings().writeMergebackData = mergebackButton.value() != 0;
-updateMergebackMenu();}
-                    xywh {110 150 230 20}
-                    down_box DOWN_BOX
-                    labelsize 12
-                    setup {o.value(projectSettings().writeMergebackData);}
-                    tooltip {MergeBack is a feature under construction that allows changes in code files to be merged back into the project file. Checking this option will generate additional data in code and project files.}
-                  }
-                Box {}
-                  {
                     label {Build: }
-                    xywh {110 170 0 20}
+                    xywh {110 150 0 20}
                     labelfont 1
                     labelsize 12
                     align 4
@@ -479,8 +460,9 @@ updateMergebackMenu();}
                 CheckButton dubHeaderButton
                   {
                     label {Dub single-file-package header}
-                    callback {*(projectDubHeader()) = dubHeaderButton.value() != 0;}
-                    xywh {110 170 230 20}
+                    callback {*(projectDubHeader()) = dubHeaderButton.value() != 0;
+projectChanged(Change.settings);}
+                    xywh {110 150 230 20}
                     down_box DOWN_BOX
                     labelsize 12
                     setup {o.value(*(projectDubHeader()));}
@@ -723,6 +705,7 @@ rebuildLayoutMenu();}
                     callback {layoutList.current().leftWindowMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {95 167 55 20}
+                    tooltip {Space kept free between the edge of a window and the widgets in it, in pixels. Widgets snap to it, a new widget starts at the left and top margin, and the window grid starts there.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -735,6 +718,7 @@ layoutSaveUser();}
                     callback {layoutList.current().topWindowMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {155 167 55 20}
+                    tooltip {Space kept free between the edge of a window and the widgets in it, in pixels. Widgets snap to it, a new widget starts at the left and top margin, and the window grid starts there.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -747,6 +731,7 @@ layoutSaveUser();}
                     callback {layoutList.current().rightWindowMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {215 167 55 20}
+                    tooltip {Space kept free between the edge of a window and the widgets in it, in pixels. Widgets snap to it, a new widget starts at the left and top margin, and the window grid starts there.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -759,6 +744,7 @@ layoutSaveUser();}
                     callback {layoutList.current().bottomWindowMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {275 167 55 20}
+                    tooltip {Space kept free between the edge of a window and the widgets in it, in pixels. Widgets snap to it, a new widget starts at the left and top margin, and the window grid starts there.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -779,6 +765,7 @@ layoutSaveUser();}
                     callback {layoutList.current().windowGridX = cast(int) o.value();
 layoutSaveUser();}
                     xywh {95 201 55 20}
+                    tooltip {Horizontal spacing of the grid in a window, in pixels. With both spacings above 1 the design window shows the grid as red dots, widgets snap to it and the arrow keys step by it. 0 or 1: no grid.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -791,6 +778,7 @@ layoutSaveUser();}
                     callback {layoutList.current().windowGridY = cast(int) o.value();
 layoutSaveUser();}
                     xywh {155 201 55 20}
+                    tooltip {Vertical spacing of the grid in a window, in pixels. With both spacings above 1 the design window shows the grid as red dots, widgets snap to it and the arrow keys step by it. 0 or 1: no grid.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -819,6 +807,7 @@ layoutSaveUser();}
                     callback {layoutList.current().leftGroupMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {95 261 55 20}
+                    tooltip {Space kept free between the edge of a Group and the widgets in it, in pixels. Widgets snap to it, a new widget starts at the left and top margin, and the group grid starts there.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -831,6 +820,7 @@ layoutSaveUser();}
                     callback {layoutList.current().topGroupMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {155 261 55 20}
+                    tooltip {Space kept free between the edge of a Group and the widgets in it, in pixels. Widgets snap to it, a new widget starts at the left and top margin, and the group grid starts there.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -843,6 +833,7 @@ layoutSaveUser();}
                     callback {layoutList.current().rightGroupMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {215 261 55 20}
+                    tooltip {Space kept free between the edge of a Group and the widgets in it, in pixels. Widgets snap to it, a new widget starts at the left and top margin, and the group grid starts there.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -855,6 +846,7 @@ layoutSaveUser();}
                     callback {layoutList.current().bottomGroupMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {275 261 55 20}
+                    tooltip {Space kept free between the edge of a Group and the widgets in it, in pixels. Widgets snap to it, a new widget starts at the left and top margin, and the group grid starts there.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -875,6 +867,7 @@ layoutSaveUser();}
                     callback {layoutList.current().groupGridX = cast(int) o.value();
 layoutSaveUser();}
                     xywh {95 295 55 20}
+                    tooltip {Horizontal spacing of the grid in a Group, in pixels. With both spacings above 1 the design window shows the grid as red dots, widgets snap to it and the arrow keys step by it. 0 or 1: no grid.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -887,6 +880,7 @@ layoutSaveUser();}
                     callback {layoutList.current().groupGridY = cast(int) o.value();
 layoutSaveUser();}
                     xywh {155 295 55 20}
+                    tooltip {Vertical spacing of the grid in a Group, in pixels. With both spacings above 1 the design window shows the grid as red dots, widgets snap to it and the arrow keys step by it. 0 or 1: no grid.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -915,6 +909,7 @@ layoutSaveUser();}
                     callback {layoutList.current().topTabsMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {95 355 55 20}
+                    tooltip {Room for the tab bar above the pages of a Tabs, in pixels: a page added to a Tabs starts this far below its top, and widgets in a page snap to it.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -927,6 +922,7 @@ layoutSaveUser();}
                     callback {layoutList.current().bottomTabsMargin = cast(int) o.value();
 layoutSaveUser();}
                     xywh {155 355 55 20}
+                    tooltip {Room for the tab bar below the pages of a Tabs, in pixels, for tabs drawn at the bottom; widgets in a page snap to it.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -955,6 +951,7 @@ layoutSaveUser();}
                     callback {layoutList.current().widgetMinW = cast(int) o.value();
 layoutSaveUser();}
                     xywh {95 414 55 20}
+                    tooltip {The smallest width a new widget gets, in pixels. Its natural width is rounded up to this Minimum plus a whole number of Increments.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -967,6 +964,7 @@ layoutSaveUser();}
                     callback {layoutList.current().widgetIncW = cast(int) o.value();
 layoutSaveUser();}
                     xywh {155 414 55 20}
+                    tooltip {Widths go up from the Minimum in steps of this many pixels: a new widget's width is rounded up to one, and resizing a widget with the mouse snaps to them, shown as a size hint. 0: no steps.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -979,6 +977,7 @@ layoutSaveUser();}
                     callback {layoutList.current().widgetGapX = cast(int) o.value();
 layoutSaveUser();}
                     xywh {215 414 55 20}
+                    tooltip {The space, in pixels, between a new widget and the selected widget it is placed to the right of. Dragging a widget towards a neighbour also snaps to this distance, side by side, where there is no grid. 0: new widgets touch.}
                     labelsize 11
                     textsize 12
                     maximum {32767}
@@ -998,6 +997,7 @@ layoutSaveUser();}
                     callback {layoutList.current().widgetMinH = cast(int) o.value();
 layoutSaveUser();}
                     xywh {95 440 55 20}
+                    tooltip {The smallest height a new widget gets, in pixels. Its natural height is rounded up to this Minimum plus a whole number of Increments.}
                     labelsize 12
                     textsize 12
                     maximum {32767}
@@ -1008,6 +1008,7 @@ layoutSaveUser();}
                     callback {layoutList.current().widgetIncH = cast(int) o.value();
 layoutSaveUser();}
                     xywh {155 440 55 20}
+                    tooltip {Heights go up from the Minimum in steps of this many pixels: a new widget's height is rounded up to one, and resizing a widget with the mouse snaps to them, shown as a size hint. 0: no steps.}
                     labelsize 12
                     textsize 12
                     maximum {32767}
@@ -1019,6 +1020,7 @@ layoutSaveUser();}
                     callback {layoutList.current().widgetGapY = cast(int) o.value();
 layoutSaveUser();}
                     xywh {215 440 55 20}
+                    tooltip {The space, in pixels, between a new widget and the selected widget it is placed below (New > Place New Widgets Below, or on a new row). Dragging a widget towards a neighbour also snaps to this distance, one above the other, where there is no grid. 0: new widgets touch.}
                     labelsize 12
                     textsize 12
                     maximum {32767}
@@ -1366,7 +1368,6 @@ list:}
                             textsize 12
                             textfont 4
                             align 4
-                            setup {o.buffer(new TextBuffer());}
                             resizable
                           }
                         Group {}
@@ -1567,7 +1568,8 @@ case I18nType.posix:
     i18nGnuGroup.hide();
     i18nPosixGroup.show();
     break;
-\}}
+\}
+projectChanged(Change.settings);}
                         xywh {110 78 160 20}
                         box THIN_UP_BOX
                         down_box BORDER_BOX
@@ -1613,7 +1615,8 @@ case I18nType.posix:
                     Input i18nGnuInclude
                       {
                         label {Import:}
-                        callback {projectI18n().gnuInclude = o.value();}
+                        callback {projectI18n().gnuInclude = o.value();
+projectChanged(Change.settings);}
                         xywh {110 103 230 20}
                         box THIN_DOWN_BOX
                         labelsize 12
@@ -1625,7 +1628,8 @@ case I18nType.posix:
                     Input i18nGnuConditional
                       {
                         label {Conditional:}
-                        callback {projectI18n().gnuConditional = o.value();}
+                        callback {projectI18n().gnuConditional = o.value();
+projectChanged(Change.settings);}
                         xywh {110 128 230 20}
                         box THIN_DOWN_BOX
                         labelsize 12
@@ -1637,7 +1641,8 @@ case I18nType.posix:
                     Input i18nGnuFunction
                       {
                         label {Function:}
-                        callback {projectI18n().gnuFunction = o.value();}
+                        callback {projectI18n().gnuFunction = o.value();
+projectChanged(Change.settings);}
                         xywh {110 153 230 20}
                         box THIN_DOWN_BOX
                         labelsize 12
@@ -1649,7 +1654,8 @@ case I18nType.posix:
                     Input i18nGnuStaticFunction
                       {
                         label {Static Function:}
-                        callback {projectI18n().gnuStaticFunction = o.value();}
+                        callback {projectI18n().gnuStaticFunction = o.value();
+projectChanged(Change.settings);}
                         xywh {110 178 230 20}
                         box THIN_DOWN_BOX
                         labelsize 12
@@ -1669,7 +1675,8 @@ case I18nType.posix:
                     Input i18nPosixInclude
                       {
                         label {Import:}
-                        callback {projectI18n().posixInclude = o.value();}
+                        callback {projectI18n().posixInclude = o.value();
+projectChanged(Change.settings);}
                         xywh {110 103 230 20}
                         box THIN_DOWN_BOX
                         labelsize 12
@@ -1681,7 +1688,8 @@ case I18nType.posix:
                     Input i18nPosixConditional
                       {
                         label {Conditional:}
-                        callback {projectI18n().posixConditional = o.value();}
+                        callback {projectI18n().posixConditional = o.value();
+projectChanged(Change.settings);}
                         xywh {110 128 230 20}
                         box THIN_DOWN_BOX
                         labelsize 12
@@ -1693,7 +1701,8 @@ case I18nType.posix:
                     Input i18nPosixFile
                       {
                         label {Catalog:}
-                        callback {projectI18n().posixFile = o.value();}
+                        callback {projectI18n().posixFile = o.value();
+projectChanged(Change.settings);}
                         xywh {110 153 230 20}
                         box THIN_DOWN_BOX
                         labelsize 12
@@ -1710,7 +1719,8 @@ case I18nType.posix:
                         IntInput i18nPosixSet
                           {
                             label {Set:}
-                            callback {projectI18n().posixSet = o.value();}
+                            callback {projectI18n().posixSet = o.value();
+projectChanged(Change.settings);}
                             xywh {110 178 80 20}
                             box THIN_DOWN_BOX
                             labelsize 12
@@ -1728,9 +1738,9 @@ case I18nType.posix:
                       }
                   }
               }
-            Group userTab
+            Group styleTab
               {
-                label {User}
+                label {Style}
                 comment {Wired for real: `fluid.node_browser`'s own `labelColor`/`labelFont`/`classColor`/
 `classFont`/`funcColor`/`funcFont`/`nameColor`/`nameFont`/`codeColor`/
 `codeFont`/`commentColor`/`commentFont` are real module-level fields,
@@ -1758,10 +1768,15 @@ Background/Background 2/Selection/Inactive Color, Black, White, Gray
 on each of the 6 rows, applying the chosen `Fl_Color` via the new
 `fluid.node_browser.applyPresetColor()` helper (updates the field, the
 swatch, persists via `savePrefs()`) plus the same conditional
-live-tree redraw each row's own swatch-button callback already does.}
+live-tree redraw each row's own swatch-button callback already does.
+
+The Code Editor rows set `fluid.code_editor`'s `codeBackgroundColor`/
+`codeHighlightColor`/`codeEditableColor`, saved with
+`saveCodeEditorPrefs()` and shown at once (`redrawCodeEditors()`).
+Reset sets the rows of both blocks back to their defaults.}
                 xywh {10 60 340 480}
                 scale_image {36 24}
-                image {pixmaps/user_circle_64.svg}
+                image {pixmaps/palette_64.svg}
                 compress_image 1
                 hide
               }
@@ -2056,6 +2071,107 @@ auto b = browser(); if (b !is null) b.redraw();}
                       {
                       }
                   }
+                Box {}
+                  {
+                    label {---- Code Editor ----}
+                    xywh {110 272 220 20}
+                    labelfont 1
+                    labelsize 12
+                    align 20
+                  }
+                Group {}
+                  {
+                    label {Background:}
+                    xywh {110 300 69 20}
+                    labelfont 1
+                    labelsize 12
+                    align 4
+                  }
+                  {
+                    Button userEditorBackgroundButton
+                      {
+                        callback {pickColor(codeBackgroundColor, userEditorBackgroundButton);
+saveCodeEditorPrefs(); redrawCodeEditors();}
+                        tooltip {The background of the generated code.}
+                        xywh {110 300 51 20}
+                        labelsize 12
+                        setup {o.color(codeBackgroundColor);}
+                      }
+                    MenuButton {}
+                      {
+                        callback {int idx = o.value();
+if (idx < 0 || idx >= colorMenuValues.length) return;
+applyPresetColor(codeBackgroundColor, colorMenuValues[idx], userEditorBackgroundButton);
+saveCodeEditorPrefs(); redrawCodeEditors();}
+                        xywh {161 300 18 20}
+                        labelsize 12
+                        uses_color_menu
+                      }
+                      {
+                      }
+                  }
+                Group {}
+                  {
+                    label {Highlight:}
+                    xywh {110 325 69 20}
+                    labelfont 1
+                    labelsize 12
+                    align 4
+                  }
+                  {
+                    Button userEditorHighlightButton
+                      {
+                        callback {pickColor(codeHighlightColor, userEditorHighlightButton);
+saveCodeEditorPrefs(); redrawCodeEditors();}
+                        tooltip {The background of the code of the selected node.}
+                        xywh {110 325 51 20}
+                        labelsize 12
+                        setup {o.color(codeHighlightColor);}
+                      }
+                    MenuButton {}
+                      {
+                        callback {int idx = o.value();
+if (idx < 0 || idx >= colorMenuValues.length) return;
+applyPresetColor(codeHighlightColor, colorMenuValues[idx], userEditorHighlightButton);
+saveCodeEditorPrefs(); redrawCodeEditors();}
+                        xywh {161 325 18 20}
+                        labelsize 12
+                        uses_color_menu
+                      }
+                      {
+                      }
+                  }
+                Group {}
+                  {
+                    label {Editable:}
+                    xywh {110 350 69 20}
+                    labelfont 1
+                    labelsize 12
+                    align 4
+                  }
+                  {
+                    Button userEditorEditableButton
+                      {
+                        callback {pickColor(codeEditableColor, userEditorEditableButton);
+saveCodeEditorPrefs(); redrawCodeEditors();}
+                        tooltip {The background of the parts of the selected node's code that can be edited.}
+                        xywh {110 350 51 20}
+                        labelsize 12
+                        setup {o.color(codeEditableColor);}
+                      }
+                    MenuButton {}
+                      {
+                        callback {int idx = o.value();
+if (idx < 0 || idx >= colorMenuValues.length) return;
+applyPresetColor(codeEditableColor, colorMenuValues[idx], userEditorEditableButton);
+saveCodeEditorPrefs(); redrawCodeEditors();}
+                        xywh {161 350 18 20}
+                        labelsize 12
+                        uses_color_menu
+                      }
+                      {
+                      }
+                  }
                 Button userResetButton
                   {
                     label {Reset}
@@ -2072,8 +2188,14 @@ userNameFontChoice.value(cast(int) nameFont); userNameColorButton.color(nameColo
 userCodeFontChoice.value(cast(int) codeFont); userCodeColorButton.color(codeColor); userCodeColorButton.redraw();
 userCommentFontChoice.value(cast(int) commentFont); userCommentColorButton.color(commentColor); userCommentColorButton.redraw();
 auto b = browser(); if (b !is null) b.redraw();
-savePrefs();}
-                    xywh {251 269 77 22}
+savePrefs();
+codeBackgroundColor = defaultCodeBackgroundColor; codeHighlightColor = defaultCodeHighlightColor;
+codeEditableColor = defaultCodeEditableColor;
+userEditorBackgroundButton.color(codeBackgroundColor); userEditorBackgroundButton.redraw();
+userEditorHighlightButton.color(codeHighlightColor); userEditorHighlightButton.redraw();
+userEditorEditableButton.color(codeEditableColor); userEditorEditableButton.redraw();
+saveCodeEditorPrefs(); redrawCodeEditors();}
+                    xywh {251 382 77 22}
                     labelsize 12
                   }
               }
@@ -2127,7 +2249,6 @@ fields, after a project is opened, made, inserted or restored by undo.}
     code {if (settingsPanel is null) return;
 codeFileField.value(*(codeFileName()));
 useFlCommandButton.value(projectSettings().useFlCommand);
-mergebackButton.value(projectSettings().writeMergebackData);
 dubHeaderButton.value(*(projectDubHeader()));
 auto s = projectI18n();
 i18nTypeChooser.value(cast(int) s.type);
@@ -2178,7 +2299,9 @@ settingsPanel.show();}
 Function layoutSaveUser()
   {
     comment {Persists the current selection plus every `ToolStore.user`
-suite to `appPrefs` -- called from every Layout-tab mutating callback
+suite to `appPrefs`, repaints the design windows, which show the
+grid, and marks the project modified when the change is one the
+project file holds (`layoutChanged()`) -- called from every Layout-tab mutating callback
 (`settings_panel.fl`) and from `gui_main.d`'s own main-menu Layout
 callbacks, matching this project's established "persist immediately"
 convention (see the Layout tab's own top comment for why that's a
@@ -2187,7 +2310,8 @@ fidelity gap).}
     return_type void
   }
   {
-    code {layoutList.writeToPrefs(appPrefs, ToolStore.user);}
+    code {layoutList.writeToPrefs(appPrefs, ToolStore.user);
+layoutChanged(); // repaints the grid, marks the project modified if it holds the change}
       {
       }
   }
@@ -2209,7 +2333,7 @@ Function layoutRefreshTab()
     comment {Pushes `layoutList`'s current state into every Layout-tab
 control -- this dialog's own established "no generic LOAD-propagation
 mechanism, just manually re-set every control" convention (see the
-User tab's Reset button for the precedent). Called after any
+Style tab's Reset button for the precedent). Called after any
 structural change (suite/preset/storage/add/rename/delete/load) and
 once before the dialog is ever shown (`settingsToggleVisibility()`/
 `settingsShowShellTab()`/`settingsShowLayoutTab()` above) or by
@@ -2310,7 +2434,6 @@ Function makeScriptPanel()
           {
             xywh {10 10 520 130}
             box DOWN_BOX
-            setup {o.buffer(new TextBuffer());}
             resizable
           }
         Group {}

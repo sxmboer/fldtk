@@ -1043,6 +1043,7 @@ class Tree : FlGroup
         }
 
         if (super.handle(e)) return 1;
+        if (e == Event.mouseWheel) return wheelToScrollbars(vscroll_, hscroll_);
 
         if (root_ is null) return ret;
         switch (e)

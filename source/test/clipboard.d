@@ -216,9 +216,7 @@ void main(string[] args)
     g.resizable(imageBox);
     g.selectionColor(tabColor);
 
-    auto buffer = new TextBuffer();
     display = new TextDisplay(5, 40, 490, 455, fl.clipboardPlainText); // will display the text form
-    display.buffer(buffer);
     display.selectionColor(tabColor);
     display.textfont(courier); // use fixed font for text display
     tabs.end();

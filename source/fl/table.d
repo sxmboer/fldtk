@@ -1101,6 +1101,7 @@ class Table : FlGroup
     override int handle(Event e)
     {
         int ret = super.handle(e);
+        if (e == Event.mouseWheel) return ret ? ret : wheelToScrollbars(vscrollbar_, hscrollbar_);
         int R, C;
         ResizeFlag resizeflag;
         TableContext context = cursor2rowcol(R, C, resizeflag);

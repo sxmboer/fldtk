@@ -423,7 +423,11 @@ private void tooltipTimeout_()
             if (window_ !is null) window_.hide();
             fl.core.removeTimeout(hideTimeoutCb_);
         }
-        else if (fl.core.grab() is null)
+        // No tooltip while another window holds the grab (an open menu,
+        // say); a window holding it can show its own (fl.show_colormap's
+        // swatch tooltips).
+        else if (fl.core.grab() is null
+            || (currentWidget_ !is null && currentWidget_.topWindow() is fl.core.grab()))
         {
             FlGroup previousGroup = FlGroup.current();
             FlGroup.current(null);

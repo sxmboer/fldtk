@@ -575,8 +575,8 @@ abstract class Widget
      *
      * Public, not `protected`: `fluid.canvas`'s
      * `ProjectCanvas.applyDrag()` needs the identical bypass from
-     * *outside* the class hierarchy entirely, for the "Synchronized
-     * Resize" off state (the interactive editor's design-time default,
+     * *outside* the class hierarchy entirely, for the "Resizing
+     * Applies Resizable Attribute" off state (the interactive editor's design-time default,
      * matching FLTK's own `Fl_Group_Proxy::resize()` calling
      * `Fl_Widget::resize()` when its own `allow_layout` toggle is off)
      * -- a real, external, legitimate second use for the same bypass
@@ -1419,6 +1419,13 @@ private void pushQueue(Widget widget)
         objTail++;
         if (objTail >= queueSize) objTail = 0;
     }
+}
+
+/// Puts `widget` back on the default callback queue, as its default
+/// callback would.
+package(fl) void widgetQueuePush(Widget widget)
+{
+    pushQueue(widget);
 }
 
 package(fl) Widget widgetQueuePop()

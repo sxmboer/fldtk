@@ -255,6 +255,9 @@ import core.sync.mutex : Mutex;
 // indirection rather than porting that trick too.
 import fl.tooltip;
 
+// Reports a segmentation fault as an error with a stack trace; see there.
+import fl.crash_report;
+
 version (linux) import platform = fl.platform;
 version (linux) import platformX11 = fl.platform_x11; // X11-only: display name, X resources, visuals
 
@@ -492,9 +495,9 @@ bool getKey(Keysym k)
 /**
  * Computes the current mouse position in screen coordinates via a
  * fresh server round trip -- the direct equivalent of FLTK's
- * `Fl::get_mouse(int&, int&)`. Forwards to `fl.platform_x11.getMouse()`;
- * always returns `0` and leaves X/Y unset on non-Linux platforms, since
- * no other platform driver exists yet.
+ * `Fl::get_mouse(int&, int&)`. Forwards to the platform driver's
+ * `getMouse()` (`fl.platform` on Linux, `fl.platform_win32` on
+ * Windows).
  */
 int getMouse(out int x, out int y)
 {
@@ -2239,6 +2242,9 @@ package(fl) void resetForTest()
     idleHandlers_ = null;
     inIdle_ = false;
     awakeQueue_ = null;
+    blinkWidget_ = null;
+    blinkRedraw_ = null;
+    blinkHidden_ = false;
     while (readqueue() !is null) {}
     scheme_ = null;
     fldraw.resetBoxTable();
@@ -2336,8 +2342,10 @@ bool optionDefault(Option opt) { return optionDefaults_[opt]; }
  * `envVar` when it is set, otherwise `key` in the "options" group of the
  * user's `fldtk`/`options` preferences, otherwise the system's; `null`
  * when none of them sets it. The settings are `Backend` (`FLDTK_BACKEND`),
- * `Graphics` (`FLDTK_GRAPHICS`), `Scheme` (`FLDTK_SCHEME`) and `Zoom`
- * (`FLDTK_SCALING_FACTOR`); `fldtk-options` shows and changes them. A
+ * `Graphics` (`FLDTK_GRAPHICS`), `Scheme` (`FLDTK_SCHEME`), `Zoom`
+ * (`FLDTK_SCALING_FACTOR`), `Bell` (`FLDTK_BELL_COMMAND`) and
+ * `CursorBlink` (`FLDTK_CURSOR_BLINK`);
+ * `fldtk-options` shows and changes them. A
  * unittest build reads only the environment, so the tests don't depend on
  * the machine's preferences.
  */
@@ -2362,6 +2370,108 @@ package(fl) string startupSetting(string envVar, string key)
         }
         return null;
     }
+}
+
+// ---------------------------------------------------------------------
+// The blinking text cursor
+// ---------------------------------------------------------------------
+
+private int cursorBlink_ = -1;           // milliseconds; -1 until read
+private Widget blinkWidget_;             // the widget whose cursor blinks
+private void delegate() blinkRedraw_;    // redraws its cursor
+private bool blinkHidden_;               // the cursor is in its hidden half
+private TimeoutHandler blinkTimer_;
+
+/**
+ * How fast the text cursor blinks in `Input`, `TextEditor` and an
+ * editable `MarkdownView`: the time it is shown, and then hidden, in
+ * milliseconds; 0 for a cursor that doesn't blink. It is the
+ * `CursorBlink` startup setting (`startupSetting()`: `FLDTK_CURSOR_BLINK`,
+ * then the user's, then the system's preferences, as `fldtk-options`
+ * sets them), or else 530.
+ */
+int cursorBlink()
+{
+    if (cursorBlink_ < 0)
+    {
+        import std.conv : to;
+        import std.string : strip;
+        cursorBlink_ = 530;
+        string v = startupSetting("FLDTK_CURSOR_BLINK", "CursorBlink");
+        if (v.length)
+        {
+            try cursorBlink_ = v.strip().to!int;
+            catch (Exception) {}
+            if (cursorBlink_ < 0) cursorBlink_ = 530;
+        }
+    }
+    return cursorBlink_;
+}
+
+/// Sets how fast the cursor blinks in this program; 0 stops the blinking.
+void cursorBlink(int ms)
+{
+    cursorBlink_ = ms < 0 ? 0 : ms;
+    showCursorNow();
+}
+
+/**
+ * For a widget that draws a text cursor while it has the focus: whether
+ * the cursor is to be drawn now, in the blinking. `redrawCursor` redraws
+ * the part of the widget the cursor is in; it is called each time the
+ * cursor is to be shown or hidden, until the widget loses the focus. A key
+ * press or a click shows the cursor at once and starts the blinking
+ * afresh.
+ */
+bool cursorShown(Widget w, void delegate() redrawCursor)
+{
+    if (cursorBlink() <= 0) return true;
+    blinkRedraw_ = redrawCursor;
+    if (w !is blinkWidget_)
+    {
+        blinkWidget_ = w;
+        blinkHidden_ = false;
+        restartBlink();
+    }
+    return !blinkHidden_;
+}
+
+private void restartBlink()
+{
+    import std.functional : toDelegate;
+    if (blinkTimer_ is null) blinkTimer_ = toDelegate(&blinkTick);
+    removeTimeout(blinkTimer_);
+    if (blinkWidget_ !is null && cursorBlink() > 0) addTimeout(cursorBlink() / 1000.0, blinkTimer_);
+}
+
+private void blinkTick()
+{
+    Widget w = blinkWidget_;
+    if (w is null || focus() !is w || !w.visibleR() || cursorBlink() <= 0)
+    {
+        // Another widget has the focus: the blinking stops until a widget
+        // draws its cursor again.
+        blinkWidget_ = null;
+        blinkRedraw_ = null;
+        blinkHidden_ = false;
+        return;
+    }
+    blinkHidden_ = !blinkHidden_;
+    if (blinkRedraw_ !is null) blinkRedraw_();
+    repeatTimeout(cursorBlink() / 1000.0, blinkTimer_);
+}
+
+// A key press or a click: the cursor is shown at once, and blinks again
+// from there.
+private void showCursorNow()
+{
+    if (blinkWidget_ is null) return;
+    if (blinkHidden_)
+    {
+        blinkHidden_ = false;
+        if (blinkRedraw_ !is null) blinkRedraw_();
+    }
+    restartBlink();
 }
 
 /**
@@ -4251,6 +4361,7 @@ int handle(Event e, Widget window)
     // clear this first so they aren't swallowed too. See `localGrab()`'s
     // own doc comment.
     if (localGrab_ !is null) return localGrab_(e);
+    if (e == Event.keyDown || e == Event.push) showCursorNow();
     Widget wi = window;
 
     switch (e)
@@ -4564,13 +4675,9 @@ private int sendEvent(Event e, Widget w, Widget window)
 /**
  * Runs the event loop until every open window has been closed.
  *
- * Forwards to fl.platform_x11's event loop, which now multiplexes the
- * X connection and the timer queue below via select() (see that
- * module's run()/waitForEventOrTimeout()). Still not ported: FLTK's
- * general Fl::add_fd()/idle-callback multiplexing (see this module's
- * top comment) -- only the X connection fd and timers are waited on.
- * A no-op on non-Linux platforms, since no other platform driver exists
- * yet.
+ * Forwards to the platform driver's event loop (`fl.platform` on
+ * Linux, `fl.platform_win32` on Windows), which waits on the display
+ * connection, the timer queue below and the fds of `addFd()`.
  */
 void run()
 {
@@ -4622,8 +4729,10 @@ package(fl) void doWidgetDeletion()
 /**
  * Runs a single iteration of the event loop -- the finer-grained
  * entry point below run()'s own `while (not-done) wait();` loop,
- * direct equivalent of FLTK's `Fl::wait()`. Forwards to
- * fl.platform_x11's wait(); a no-op on non-Linux platforms.
+ * direct equivalent of FLTK's `Fl::wait()`. Forwards to the
+ * platform driver's wait() (`fl.platform` on Linux, `fl.platform_win32`
+ * on Windows): handles the next event or due timer, blocking until
+ * there is one.
  *
  * Exists specifically so a nested event loop (e.g. the menu popup
  * engine's pulldown()-style "run until dismissed" loop) can pump one
@@ -4646,7 +4755,7 @@ void wait()
  * positive/zero/negative `double`, matching this port's existing
  * `wait()`/`check()` boolean-ish returns -- see
  * `fl.platform_x11.wait(double)`'s own doc comment for the full
- * reasoning). A no-op (always `0.0`) on non-Linux platforms.
+ * reasoning).
  */
 double wait(double timeToWait)
 {
@@ -4663,8 +4772,7 @@ double wait(double timeToWait)
  * itself driven by the event loop) can call this periodically to keep
  * the UI responsive without yielding control the way wait() would.
  * Returns whether any window is still open, matching FLTK's return
- * value; on non-Linux platforms (no event loop exists yet) always
- * returns `false`.
+ * value.
  */
 bool check()
 {
@@ -4682,9 +4790,7 @@ bool check()
  * `Fl::flush()` so that cursor is actually visible, *then* runs a
  * synchronous AI search that can take a noticeable moment -- without a
  * real flush here the cursor wouldn't appear until the search finishes
- * and control returns to the event loop, defeating the point. A no-op
- * on non-Linux platforms, matching every other platform-backed
- * primitive in this module.
+ * and control returns to the event loop, defeating the point.
  */
 void flush()
 {
@@ -5561,16 +5667,40 @@ int awakeOnce(AwakeHandler handler)
 }
 
 /**
- * Emits a system beep. Forwards to fl.platform_x11's `beep()` (an
- * `XBell()` call), matching FLTK's `Fl::screen_driver()->beep()`
- * dispatch (`Fl_X11_Screen_Driver::beep()`); a no-op on non-Linux
- * platforms, since no other platform driver exists yet.
+ * Emits a system beep. When the `Bell` setting (`FLDTK_BELL_COMMAND`, see
+ * `startupSetting()`) names a command, such as `paplay
+ * /usr/share/sounds/freedesktop/stereo/bell.oga`, the beep runs it, in
+ * the background, through the shell (`cmd` on Windows); many computers
+ * have no speaker for the system bell. Otherwise it forwards to the
+ * platform driver's `beep()` (`XBell()` on X11, the system bell protocol
+ * on Wayland, `MessageBeep()` on Windows).
  */
 void beep(Beep type = Beep.default_)
 {
+    static bool read;
+    static string command;
+    if (!read)
+    {
+        command = startupSetting("FLDTK_BELL_COMMAND", "Bell");
+        read = true;
+    }
+    if (command.length)
+    {
+        import std.process : spawnShell, Config;
+        import std.stdio : File;
+        try
+        {
+            auto devNull = File(nullDevice, "r+");
+            spawnShell(command, devNull, devNull, devNull, null, Config.detached);
+            return;
+        }
+        catch (Exception) {}
+    }
     version (linux) platform.beep(type);
     else version (Windows) platformWin32.beep(type);
 }
+
+private enum nullDevice = { version (Windows) return "NUL"; else return "/dev/null"; }();
 
 /**
  * Selects a visual capable of `flags` (`modeRgb`/`modeRgb8`/
@@ -5578,9 +5708,8 @@ void beep(Beep type = Beep.default_)
  * `Fl::visual(int)` (`src/Fl_visual.cxx`), forwarding to
  * `fl.platform_x11.setVisual()` (the real search/selection logic; see
  * that function's own doc comment, including the deliberate limits of
- * what it actually changes). Always `true` on non-Linux platforms,
- * since no other platform driver exists yet (matches `beep()`'s/
- * `screenCount()`'s existing no-op fallback convention).
+ * what it actually changes). Always `true` on Wayland and Windows,
+ * which have no visual to select.
  */
 bool visual(Mode flags)
 {
@@ -5623,8 +5752,7 @@ int dnd(bool localOnly = false)
  * Ported from `Fl::screen_count()` -- see
  * `fl.platform_x11.initScreens()`'s own doc comment for the
  * fallback behavior when Xinerama isn't active.
- * Always at least 1; `1` on non-Linux platforms, since no other
- * platform driver exists yet.
+ * Always at least 1.
  */
 int screenCount()
 {
@@ -6266,9 +6394,7 @@ void screenDpi(out float h, out float v, int n = 0)
 }
 
 /// Ported from `Fl::screen_xywh(X,Y,W,H,n)` -- the bounding box of
-/// monitor `n` (clamped to `[0, screenCount())` if out of range). A
-/// no-op (leaves `x`/`y`/`w`/`h` at their `.init` values, all `0`) on
-/// non-Linux platforms.
+/// monitor `n` (clamped to `[0, screenCount())` if out of range).
 void screenXYWH(out int x, out int y, out int w, out int h, int n)
 {
     version (linux) platform.screenXYWH(x, y, w, h, n);
@@ -6349,8 +6475,7 @@ int w() { int rx, ry, rw, rh; screenWorkArea(rx, ry, rw, rh, 0); return rw; } //
 int h() { int rx, ry, rw, rh; screenWorkArea(rx, ry, rw, rh, 0); return rh; } /// ditto
 
 /// Ported from `Fl::screen_num(int,int)` -- the index of the monitor
-/// containing point `(x,y)`, or `0` if none does (also `0` on
-/// non-Linux platforms).
+/// containing point `(x,y)`, or `0` if none does.
 int screenNum(int x, int y)
 {
     version (linux) return platform.screenNum(x, y);
@@ -8251,4 +8376,45 @@ unittest
     assert(order == [99]);
     removeCheck(&addsLate);
     removeCheck(&late);
+}
+
+unittest
+{
+    // The blinking cursor: shown and hidden in turns while its widget has
+    // the focus; a key press shows it at once; 0 doesn't blink.
+    import fl.group : FlGroup;
+    import fl.window : Window;
+    import fl.input : Input;
+    resetForTest();
+    scope (exit)
+    {
+        resetForTest();
+        cursorBlink_ = -1;
+        FlGroup.current(null);
+    }
+    FlGroup.current(null);
+    auto win = new Window(200, 100);
+    auto inp = new Input(10, 10, 100, 25);
+    win.end();
+    win.show();
+    scope (exit) win.hide();
+    focus(inp);
+    cursorBlink(500);
+    int redraws;
+    void count() { redraws++; }
+    assert(cursorShown(inp, &count));
+    assert(hasTimeout(blinkTimer_));
+    blinkTick();
+    assert(!cursorShown(inp, &count) && redraws == 1);
+    showCursorNow();                  // a key press
+    assert(cursorShown(inp, &count) && redraws == 2);
+    blinkTick();
+    blinkTick();
+    assert(cursorShown(inp, &count) && redraws == 4);
+    // Another widget gets the focus: the blinking stops.
+    focus(null);
+    blinkTick();
+    assert(blinkWidget_ is null);
+    cursorBlink(0);
+    assert(cursorShown(inp, &count));
 }

@@ -32,6 +32,9 @@ entries go here, in the newest `FLTK_ISSUES_n.md`.
 | `Fl_Text_Display` without a style table highlights marked text as well as underlining it | Not yet | Open |
 | `Fl_Group::draw_child()` skips a group whose children's outside labels reach into the clip | Not yet | Open |
 | `Fl_Float_Input` refuses a pasted `1e5` that can be typed | Not yet | Open |
+| Fluid's Size Range fields show the Values row's tooltips | Not yet | Open |
+| Fluid's window Modal and Nonmodal buttons can both be on | Yes, at `17b5466d8` and in a 2026-07-21 build | Open |
+| `Fl_Cairo_Graphics_Driver`: `fl_antialias(0)` is undone by the next rectangle, thin line or line style | Not yet | Open |
 
 ### `Fl_Gl_Window_Driver::capture_gl_rectangle()` (`src/Fl_Gl_Window.cxx`): reads the back buffer after the swap
 
@@ -292,3 +295,176 @@ only, as `std.conv.to!int` and `to!double` read them (D's conversions
 read neither `0x1F` nor `1,5`). Typing (`fl.input.Input.handleKey()`)
 and pasting (`fl.input_.Input_.handle()`, `Event.paste`) accept the same
 numbers, `1e5` included.
+
+### Fluid's widget panel (`fluid/panels/widget_panel.fl` lines 1453, 1471, 1509, 1527): the Size Range fields show the Values row's tooltips
+
+**Reproduced in FLTK:** Not yet. Found reading the source.
+
+**FLTK status:** Open at `17b5466d8`.
+
+The four fields of a window's Size Range row (Minimum Size width and
+height, Maximum Size width and height) carry the tooltips of the four
+Values fields above them in the same file (lines 1157-1253): "The size
+of the slider.", "The minimum value of the widget.", "The maximum value
+of the widget." and "The resolution of the widget value." None of them
+describes a window's size range. The two "set" buttons in the same row
+(lines 1474 and 1530), which copy the window's current size into the
+minimum or maximum, have no tooltip at all, so what "set" does can't be
+found out from the panel.
+
+To see it in FLTK: start `fluid`, make a window, open its properties
+(GUI tab), and hover over the Size Range fields.
+
+### Fluid's widget panel (`fluid/panels/widget_panel.fl` lines 1651 and 1664): a window's Modal and Nonmodal buttons can both be on
+
+**Reproduced in FLTK:** Yes. With a `fluid` built on 2026-07-21 (the
+two callbacks are the same at `17b5466d8`), both buttons stay lit
+together, also after the Properties window is closed and reopened, and
+the saved file holds only `modal`. With `fluid` at `17b5466d8`, loading
+that file shows only Modal on.
+
+**FLTK status:** Open at `17b5466d8`.
+
+`cb_Modal` and `cb_Nonmodal` (generated as `widget_panel.cxx` lines
+1591-1617) each set their own flag of the `Window_Node` and leave the
+other alone, so a window can hold `modal` and `non_modal` at once. The
+three real states (normal, non-modal, modal) are mutually exclusive, and
+the rest of Fluid treats them so: `Window_Node::write_properties()`
+(`fluid/nodes/Window_Node.cxx` lines 1228-1233) saves only `modal` when
+both are set, and the code writer (lines 1191-1195 and 1438-1442)
+emits only `set_modal()`. The panel shows a state the design file and
+the generated code don't have, and after saving and reopening the
+project the Nonmodal button is suddenly off. The tooltips ("Make the
+window modal.", "Make the window non-modal.") don't say what Nonmodal
+means either: the window stays above the program's other windows
+without blocking them, while every window is already non-modal in the
+everyday sense.
+
+To see it in FLTK: start `fluid`, make a window, open its properties
+(GUI tab), and turn on both Modal and Nonmodal. Close the Properties
+window and reopen it: both are still on. Save the project: the file
+says only `modal`, so reopening it shows only Modal on.
+
+**Deviated from in the port**: fldtk's Fluid replaces the two buttons
+with one choice, Normal / Stays on top / Modal, with a tooltip that
+explains each.
+
+### Fluid's widget panel (`fluid/panels/widget_panel.fl` lines 1050 and 1307-1420): the Flex Size, Margins and Gap fields step through 0 to 1
+
+**Reproduced in FLTK:** Not yet.
+
+**FLTK status:** Open at `17b5466d8`.
+
+The Flex fields of the GUI tab, `widget_flex_size` (Size of a widget in
+a Flex) and the five `Fl_Value_Input`s of `wp_gui_margins` (Left, Top,
+Right, Bottom, Gap), set no `minimum`, `maximum` or `step`, so they keep
+`Fl_Valuator`'s defaults: range 0 to 1, step 0. All six hold whole
+pixel counts. Dragging the mouse in such a field
+(`Fl_Value_Input::handle()`, `src/Fl_Value_Input.cxx` lines 72-84) goes
+through `increment()`, which with step 0 moves by a hundredth of the
+range, and `clamp()`, which keeps the value between 0 and 1: a margin
+of 10 dragged once becomes a fraction below 1, then 0 or 1 once
+truncated to an int. The Grid tab's margin and gap fields
+(`fluid/panels/widget_panel/Grid_Tab.fl` lines 158-247) set
+`maximum 1000 step 1`
+and behave.
+
+To see it in FLTK: start `fluid`, make a window with a Flex in it, open
+its properties (GUI tab) and drag the mouse left or right in the Left
+margin field: the value jumps into the range 0 to 1.
+
+**Fixed in the port**: fldtk's Fluid makes the six fields formula
+inputs, like X, Y, W and H, which hold whole numbers and step by 1 with
+the mouse wheel.
+
+### `Fl_Flex::need_layout(int)` (`FL/Fl_Flex.H` line 189): a gap or margin changed while the program runs doesn't show
+
+**Reproduced in FLTK:** Not yet.
+
+**FLTK status:** Open at `17b5466d8`.
+
+`Fl_Flex::gap()`, `margin()` and `fixed()` call `need_layout(1)`, which
+only sets the flag that `draw()` checks; nothing asks for a redraw. A
+change made from a callback or a timer therefore stays invisible until
+something else repaints the flex (the window is covered and uncovered,
+or resized). `Fl_Grid::need_layout(int)` (`FL/Fl_Grid.H` line 286)
+calls `redraw()` when the flag is set, so the same change to a grid
+shows at once.
+
+To see it in FLTK, build and run this, and click the button: the gap
+should grow at once, but only does after the window is resized.
+
+```cpp
+// g++ flexgap.cxx -o flexgap `fltk-config --cxxflags --ldflags`
+#include <FL/Fl.H>
+#include <FL/Fl_Double_Window.H>
+#include <FL/Fl_Flex.H>
+#include <FL/Fl_Button.H>
+int main() {
+  Fl_Double_Window win(300, 200);
+  Fl_Flex flex(0, 0, 300, 200, Fl_Flex::COLUMN);
+  Fl_Button b("Gap 40");
+  new Fl_Button(0, 0, 0, 0, "Two");
+  flex.end();
+  b.callback([](Fl_Widget *w, void *f) { ((Fl_Flex *)f)->gap(40); }, &flex);
+  win.end();
+  win.resizable(flex);
+  win.show();
+  return Fl::run();
+}
+```
+
+**Fixed in the port**: fldtk's `Flex.needLayout(true)` calls `redraw()`,
+as `Grid.needLayout()` does.
+
+### `Fl_Cairo_Graphics_Driver` (`src/drivers/Cairo/Fl_Cairo_Graphics_Driver.cxx` lines 111-215, 331, 548-550, 736-739, 1376-1378): `fl_antialias(0)` is undone by the next rectangle, thin line or line style
+
+**Reproduced in FLTK:** Not yet. Seen in fldtk's port, in
+`source/test/arc_width.d` run with Cairo drawing: pressing A (antialiasing
+off) changes nothing.
+
+`antialias(int state)` (line 1409) sets the context's antialiasing, but
+`rectf()`, `rect()`, `line()`, `xyline()`, `yxline()` and the clip and
+image code switch antialiasing off for their own drawing and then set it
+to `CAIRO_ANTIALIAS_DEFAULT`, whatever it was before; `line_style()`
+(line 331) sets it to `CAIRO_ANTIALIAS_DEFAULT` for every solid style. So
+a program that calls `fl_antialias(0)` and then fills a background with
+`fl_rectf()` or sets a line width with `fl_line_style()` draws its next
+arc or polygon antialiased all the same.
+
+To see it in FLTK, build with Cairo, run this and compare the two
+circles: both come out antialiased, though the right one is drawn with
+antialiasing off.
+
+```cpp
+// g++ aa.cxx -o aa `fltk-config --cxxflags --ldflags`
+#include <FL/Fl.H>
+#include <FL/Fl_Double_Window.H>
+#include <FL/Fl_Box.H>
+#include <FL/fl_draw.H>
+struct Circles : Fl_Box {
+  Circles() : Fl_Box(0, 0, 220, 120) {}
+  void draw() FL_OVERRIDE {
+    fl_color(FL_WHITE); fl_rectf(x(), y(), w(), h());
+    fl_color(FL_BLUE);
+    fl_line_style(FL_SOLID, 3); fl_arc(10, 10, 100, 100, 0, 360);
+    fl_antialias(0);
+    fl_color(FL_WHITE); fl_rectf(110, 10, 100, 100);
+    fl_color(FL_BLUE);
+    fl_line_style(FL_SOLID, 3); fl_arc(110, 10, 100, 100, 0, 360);
+    fl_antialias(1);
+    fl_line_style(0);
+  }
+};
+int main() {
+  Fl_Double_Window win(220, 120);
+  new Circles;
+  win.end();
+  win.show();
+  return Fl::run();
+}
+```
+
+**Fixed in the port**: fldtk's `CairoGraphicsDriver` keeps the setting
+`antialias(int)` asked for and restores that instead of
+`CAIRO_ANTIALIAS_DEFAULT` (`smooth()`).

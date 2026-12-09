@@ -1,5 +1,5 @@
 /**
- * D syntax highlighting for the code-snippet editors and the Code View, in the
+ * D syntax highlighting for the code-snippet editors and the Code Editor, in the
  * spirit of real Fluid's `fluid::widget::Code_Editor` (a `TextEditor`
  * whose text buffer drives a parallel style buffer through a lexer). The
  * lexer and its colours are `fl.d_syntax`, shared with
@@ -158,7 +158,6 @@ unittest
 {
     // The style buffer follows the text buffer through inserts and deletes.
     auto editor = new TextEditor(0, 0, 200, 100);
-    editor.buffer(new TextBuffer());
     enableHighlighting(editor);
     auto text = editor.buffer();
     auto style = editor.styleBuffer();
@@ -181,7 +180,6 @@ unittest
 {
     // Enter keeps the current line's indentation; a selection is replaced.
     auto editor = new TextEditor(0, 0, 200, 100);
-    editor.buffer(new TextBuffer());
     enableAutoIndent(editor);
     editor.buffer().text("    if (x)");
     editor.insertPosition(editor.buffer().length());

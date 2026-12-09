@@ -27,11 +27,4 @@ struct ProjectSettings
     /// shortcut follows the platform's command key (Ctrl on X11/
     /// Wayland/Windows, Cmd on macOS).
     bool useFlCommand;
-
-    /// `mergeback 1` in the `.fl` file (FLTK's
-    /// `write_mergeback_data`). When set, every node's `uid` is written
-    /// to the `.fl` file and the generated code gets tag lines around
-    /// its editable blocks, so `fluid.mergeback.Mergeback` can merge
-    /// edits made in the generated file back into the project.
-    bool writeMergebackData;
 }

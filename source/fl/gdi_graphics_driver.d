@@ -1291,7 +1291,7 @@ class GdiGraphicsDriver : GraphicsDriver
 
     protected void arcUnscaled(int x, int y, int w, int h, double a1, double a2)
     {
-        import std.math : cos, sin, PI;
+        import std.math : cos, fabs, sin, PI;
 
         if (w <= 0 || h <= 0) return;
         w++; h++;
@@ -1299,7 +1299,9 @@ class GdiGraphicsDriver : GraphicsDriver
         int ya = cast(int)(y + h / 2 - cast(int)(h * sin(a1 / 180.0 * PI)));
         int xb = cast(int)(x + w / 2 + cast(int)(w * cos(a2 / 180.0 * PI)));
         int yb = cast(int)(y + h / 2 - cast(int)(h * sin(a2 / 180.0 * PI)));
-        if (xa == xb && ya == yb)
+        // A short sweep whose ends round to the same point is one pixel;
+        // a full circle's ends meet too, and Arc() draws all of it.
+        if (fabs(a1 - a2) < 90 && xa == xb && ya == yb)
             SetPixel(hdc_, xa, ya, currentXmap_.rgb);
         else
         {
@@ -1334,7 +1336,7 @@ class GdiGraphicsDriver : GraphicsDriver
 
     protected void pieUnscaled(int x, int y, int w, int h, double a1, double a2)
     {
-        import std.math : cos, sin, PI;
+        import std.math : cos, fabs, sin, PI;
 
         if (w <= 0 || h <= 0) return;
         if (a1 == a2) return;
@@ -1344,7 +1346,7 @@ class GdiGraphicsDriver : GraphicsDriver
         int xb = cast(int)(x + w / 2 + cast(int)(w * cos(a2 / 180.0 * PI)));
         int yb = cast(int)(y + h / 2 - cast(int)(h * sin(a2 / 180.0 * PI)));
         SelectObject(hdc_, brushAction(false));
-        if (xa == xb && ya == yb)
+        if (fabs(a1 - a2) < 90 && xa == xb && ya == yb)
         {
             MoveToEx(hdc_, x + w / 2, y + h / 2, null);
             LineTo(hdc_, xa, ya);

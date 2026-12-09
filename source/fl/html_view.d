@@ -3233,7 +3233,9 @@ class HtmlView : FlGroup
         default:
             break;
         }
-        return super.handle(event);
+        if (super.handle(event)) return 1;
+        if (event == Event.mouseWheel) return wheelToScrollbars(scrollbar_, hscrollbar_);
+        return 0;
     }
 
     // ---- Widget management ----

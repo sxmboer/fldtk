@@ -1,0 +1,617 @@
+# data file for fldtk fluid (Fast Light User Interface Designer)
+version 1.0000
+comment {A Markdown editor: the Markdown text on the left, the formatted page
+on the right, and either can be typed in.
+Build: rdmd buildsamples.d test markdown_editor
+Run:   build/markdown_editor [file.md]
+
+The editor is one widget, MarkdownEditor: the two panes, the Format
+keys, Tab between the panes and scrolling them together are all its
+own. This design adds the files (File menu), a Format menu that calls
+the widget's commands, a View menu that shows or hides each pane,
+sets the text size (also Ctrl with the mouse wheel) and the cursor's
+blinking, and Help (F1): a MarkdownDialog window beside the document,
+with a table of the keys and mouse actions. Images and
+links on the page are found from the file's folder; a link to another
+.md file opens that file in the editor, other links open as in a
+MarkdownView.}
+  {
+  }
+code {enum string appName = "Markdown Editor";
+
+string fileName;   // the file being edited, or null for a new text
+bool modified;
+int blinkRate;     // the cursor's blinking when it is on, in ms
+MarkdownDialog helpDialog; // Help's window, made the first time it is asked for
+
+// Shown at the start when no file is named.
+enum string welcome = "\# Welcome\\n\\n"
+    ~ "Type **Markdown** on the left and see it *formatted* on the right, "
+    ~ "or type on the right as in a word processor. The Format menu writes the markup for you:\\n\\n"
+    ~ "| Keys | Writes | Keys | Writes |\\n|---|---|---|---|\\n"
+    ~ "| Ctrl+B | **bold** | Ctrl+1 to 6 | a heading |\\n"
+    ~ "| Ctrl+I | *italic* | Ctrl+0 | normal text |\\n"
+    ~ "| Ctrl+\\\\` | `code` | Ctrl+Shift+U | a bullet list |\\n"
+    ~ "| Ctrl+Shift+X | ~~strikethrough~~ | Ctrl+Shift+O | a numbered list |\\n"
+    ~ "| Ctrl+K | a [link](https://dlang.org) | Ctrl+Shift+Q | a quote |\\n"
+    ~ "| Ctrl+Shift+I | an image | Ctrl+Shift+K | a D code block |\\n"
+    ~ "| Ctrl+T | a table | Tab | to the other side |\\n\\n"
+    ~ "Select text first to format it, or press the keys and type.\\n\\n"
+    ~ "> A quote, and below it a code block.\\n\\n"
+    ~ "```D\\nimport fl;\\n\\nvoid main()\\n{\\n    auto w = new Window(300, 200, \\"Hello\\");\\n    w.show();\\n    fl.run();\\n}\\n```\\n";
+
+// Shown by Help (F1), in a window of its own.
+enum string helpText = "\# Markdown Editor Help\\n\\n"
+    ~ "| Keys or mouse | Does |\\n|---|---|\\n"
+    ~ "| Ctrl+N | a new text |\\n"
+    ~ "| Ctrl+O | opens a file |\\n"
+    ~ "| Ctrl+S | saves the file |\\n"
+    ~ "| Ctrl+Shift+S | saves the file under another name |\\n"
+    ~ "| Ctrl+Q | quits |\\n"
+    ~ "| Ctrl+B | **bold** |\\n"
+    ~ "| Ctrl+I | *italic* |\\n"
+    ~ "| Ctrl+Shift+X | ~~strikethrough~~ |\\n"
+    ~ "| Ctrl+\\\\` | `code` |\\n"
+    ~ "| Ctrl+K | a link; in a link, goes to after it |\\n"
+    ~ "| Ctrl+Shift+I | an image |\\n"
+    ~ "| Ctrl+1 to 6 | a heading |\\n"
+    ~ "| Ctrl+0 | normal text |\\n"
+    ~ "| Ctrl+Shift+U | a bullet list |\\n"
+    ~ "| Ctrl+Shift+O | a numbered list |\\n"
+    ~ "| Ctrl+Shift+Q | a quote |\\n"
+    ~ "| Ctrl+Shift+K | a D code block; in one, a new paragraph after it |\\n"
+    ~ "| Ctrl+T | a table |\\n"
+    ~ "| Tab | to the other pane, the cursor at the same text; into and out of a link's address |\\n"
+    ~ "| Shift+Tab | hides the other pane, or shows it again |\\n"
+    ~ "| Enter (on the page) | a new paragraph or list item; on an empty one, ends the list or quote |\\n"
+    ~ "| Shift+Enter (on the page) | a line break within the paragraph |\\n"
+    ~ "| Ctrl+Enter (on the page) | an empty paragraph after the block: the way out of a code block, table, list or quote |\\n"
+    ~ "| Ctrl+Backspace | deletes to the start of the word |\\n"
+    ~ "| Ctrl+Delete | deletes to the start of the next word |\\n"
+    ~ "| Insert | switches between inserting and overwriting |\\n"
+    ~ "| Ctrl+Z | undo |\\n"
+    ~ "| Ctrl+Shift+Z, Ctrl+Y | redo |\\n"
+    ~ "| Ctrl+X, Ctrl+C, Ctrl+V | cut, copy, paste |\\n"
+    ~ "| Shift+Insert | paste |\\n"
+    ~ "| Ctrl+A | selects all |\\n"
+    ~ "| F1 | this help |\\n"
+    ~ "| Click on a link (on the page) | puts the cursor in it |\\n"
+    ~ "| Ctrl+click on a link (on the page) | follows the link |\\n"
+    ~ "| Hover over a link (on the page) | shows its address |\\n"
+    ~ "| Double click | selects a word |\\n"
+    ~ "| Ctrl+mouse wheel | larger or smaller text |\\n"
+    ~ "| Right click on a table | inserts or deletes rows and columns |\\n"
+    ~ "| Drag the border between the panes | makes one pane wider, the other narrower |\\n";}
+  {
+  }
+class Menu
+  {
+    comment {A menu bar that brings its items up to date before it opens: the
+text size also changes with Ctrl and the mouse wheel, and the panes
+with Tab and Shift+Tab.}
+    : {MenuBar}
+  }
+  {
+    code {void delegate() beforeOpen;}
+      {
+      }
+    Function {this(int x, int y, int w, int h, string label = null)}
+      {
+      }
+      {
+        code {super(x, y, w, h, label);}
+          {
+          }
+      }
+    Function {handle(Event e)}
+      {
+        return_type {override int}
+      }
+      {
+        code {if ((e == Event.push || e == Event.shortcut) && beforeOpen !is null)
+  beforeOpen();
+return super.handle(e);}
+          {
+          }
+      }
+  }
+Function updateTitle()
+  {
+    comment {The window's title: the file's name, and * when it has changes.}
+    return_type void
+  }
+  {
+    code {string name = fileName.length ? baseName(fileName) : "Untitled";
+win.label = name ~ (modified ? " *" : "") ~ " - " ~ appName;}
+      {
+      }
+  }
+Function {setModified(bool m)}
+  {
+    return_type void
+  }
+  {
+    code {if (m == modified) return;
+modified = m;
+updateTitle();}
+      {
+      }
+  }
+Function saveChangesFirst()
+  {
+    comment {Asks what to do with unsaved changes. False when the user cancels.}
+    return_type bool
+  }
+  {
+    code {if (!modified) return true;
+int r = choice("The text has changes that are not saved.\\nSave them first?",
+    "Cancel", "Save", "Don't Save");
+if (r == 0) return false;
+if (r == 1) return save();
+return true;}
+      {
+      }
+  }
+Function {setText(string text, string name)}
+  {
+    return_type void
+  }
+  {
+    code {fileName = name;
+editor.value(text, name.length ? dirName(name) : null);
+modified = false;
+updateTitle();}
+      {
+      }
+  }
+Function {openFile(string name)}
+  {
+    return_type bool
+  }
+  {
+    code {name = buildNormalizedPath(absolutePath(name));
+string text;
+try text = readText(name);
+catch (Exception e)
+  {
+    alert("Can't open " ~ name ~ ":\\n" ~ e.msg);
+    return false;
+  }
+setText(text, name);
+return true;}
+      {
+      }
+  }
+Function saveAs()
+  {
+    return_type bool
+  }
+  {
+    code {auto fc = new NativeFileChooser();
+fc.title("Save As");
+fc.type(BrowseType.browseSaveFile);
+fc.filter("Markdown\\t*.md");
+if (fileName.length)
+  {
+    fc.directory(dirName(fileName));
+    fc.presetFile(baseName(fileName));
+  }
+if (fc.show() != 0) return false;
+string name = fc.filename();
+if (extension(name).length == 0) name ~= ".md";
+fileName = name;
+return save();}
+      {
+      }
+  }
+Function save()
+  {
+    return_type bool
+  }
+  {
+    code {if (!fileName.length) return saveAs();
+try std.file.write(fileName, editor.value());
+catch (Exception e)
+  {
+    alert("Can't save " ~ fileName ~ ":\\n" ~ e.msg);
+    return false;
+  }
+modified = false;
+updateTitle();
+editor.directory(dirName(fileName)); // for images and links, as the file may have moved
+return true;}
+      {
+      }
+  }
+Function openWithChooser()
+  {
+    return_type void
+  }
+  {
+    code {if (!saveChangesFirst()) return;
+auto fc = new NativeFileChooser();
+fc.title("Open");
+fc.type(BrowseType.browseFile);
+fc.filter("Markdown\\t*.{md,markdown}");
+if (fileName.length) fc.directory(dirName(fileName));
+if (fc.show() == 0) openFile(fc.filename());}
+      {
+      }
+  }
+Function quit()
+  {
+    return_type void
+  }
+  {
+    code {if (!saveChangesFirst()) return;
+if (helpDialog !is null) helpDialog.hide();
+win.hide();}
+      {
+      }
+  }
+Function showHelp()
+  {
+    comment {Help: the keys and mouse actions, in a window of its own, so the
+document being edited stays as it is.}
+    return_type void
+  }
+  {
+    code {if (helpDialog is null)
+  {
+    helpDialog = new MarkdownDialog();
+    helpDialog.value(helpText);
+  }
+helpDialog.show();}
+      {
+      }
+  }
+Function {followLink(MarkdownView view, string url)}
+  {
+    comment {A click on a link to another .md file opens it in the editor; other
+links open as in a MarkdownView.}
+    return_type bool
+  }
+  {
+    code {if (url.startsWith("\#") || url.indexOf("://") >= 0 || url.startsWith("mailto:"))
+  return false;
+string path = url;
+auto hash = path.indexOf('\#');
+if (hash >= 0) path = path[0 .. hash];
+string ext = extension(path).toLower();
+if (ext != ".md" && ext != ".markdown") return false;
+if (fileName.length) path = absolutePath(path, dirName(fileName));
+path = buildNormalizedPath(absolutePath(path));
+if (saveChangesFirst()) openFile(path);
+return true;}
+      {
+      }
+  }
+Function {itemActive(Menu_ m, string path, bool on)}
+  {
+    comment {Makes the menu item at `path` active or inactive, keeping its other flags.}
+    return_type void
+  }
+  {
+    code {int i = m.findIndex(path);
+if (i >= 0) m.mode(i, cast(MenuFlags)((m.mode(i) & ~menuInactive) | (on ? 0 : menuInactive)));}
+      {
+      }
+  }
+Function {itemChecked(Menu_ m, string path, bool on)}
+  {
+    comment {Checks or unchecks the toggle item at `path`.}
+    return_type void
+  }
+  {
+    code {int i = m.findIndex(path);
+if (i >= 0) m.mode(i, cast(MenuFlags)((m.mode(i) & ~menuValue) | (on ? menuValue : 0)));}
+      {
+      }
+  }
+Function {menuStates(Menu_ m)}
+  {
+    comment {Brings the menu up to date with the editor before it opens.}
+    return_type void
+  }
+  {
+    code {itemActive(m, "&View/&Larger Text", editor.textsize() < MarkdownEditor.maxTextSize);
+itemActive(m, "&View/&Smaller Text", editor.textsize() > MarkdownEditor.minTextSize);
+itemChecked(m, "&View/Markdown &Text", editor.textShown());
+itemChecked(m, "&View/Formatted &Page", editor.pageShown());
+itemChecked(m, "&View/&Blinking Cursor", fl.cursorBlink() > 0);
+foreach (item; ["Insert Row &Above", "Insert Row &Below", "Insert Column &Left",
+    "Insert Column &Right", "Delete &Row", "Delete &Column"])
+  itemActive(m, "F&ormat/&Table/" ~ item, editor.inTable());}
+      {
+      }
+  }
+Function {}
+  {
+  }
+  {
+    code {// A file named on the command line is opened; the rest of the
+// arguments are the window's (show(args)).
+string file = args.length > 1 && !args[1].startsWith("-") ? args[1] : null;
+if (file.length) args = args[0 .. 1] ~ args[2 .. $];
+blinkRate = fl.cursorBlink() > 0 ? fl.cursorBlink() : 530;}
+      {
+      }
+    Window win
+      {
+        label {Markdown Editor}
+        callback {quit();}
+        xywh {100 100 1000 700}
+        type Double
+      }
+      {
+        MenuBar menu
+          {
+            xywh {0 0 1000 25}
+            class Menu
+            setup {o.beforeOpen = () { menuStates(menu); };}
+          }
+          {
+            Submenu {}
+              {
+                label {&File}
+              }
+              {
+                MenuItem {}
+                  {
+                    label {&New}
+                    callback {if (saveChangesFirst()) setText("", null);}
+                    shortcut {0x4006e}
+                  }
+                MenuItem {}
+                  {
+                    label {&Open...}
+                    callback {openWithChooser();}
+                    shortcut {0x4006f}
+                  }
+                MenuItem {}
+                  {
+                    label {&Save}
+                    callback {save();}
+                    shortcut {0x40073}
+                  }
+                MenuItem {}
+                  {
+                    label {Save &As...}
+                    callback {saveAs();}
+                    shortcut {0x50073}
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {&Quit}
+                    callback {quit();}
+                    shortcut {0x40071}
+                  }
+              }
+            Submenu {}
+              {
+                label {F&ormat}
+                comment {The keys are the editor's own; the menu shows them and works with the mouse.}
+              }
+              {
+                MenuItem {}
+                  {
+                    label {&Bold}
+                    callback {editor.bold();}
+                    shortcut {0x40062}
+                  }
+                MenuItem {}
+                  {
+                    label {&Italic}
+                    callback {editor.italic();}
+                    shortcut {0x40069}
+                  }
+                MenuItem {}
+                  {
+                    label {&Strikethrough}
+                    callback {editor.strikethrough();}
+                    shortcut {0x50078}
+                  }
+                MenuItem {}
+                  {
+                    label {&Code}
+                    callback {editor.codeSpan();}
+                    shortcut {0x40060}
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {&Link}
+                    callback {editor.addLink();}
+                    shortcut {0x4006b}
+                  }
+                MenuItem {}
+                  {
+                    label {Ima&ge}
+                    callback {editor.addImage();}
+                    shortcut {0x50069}
+                    divider
+                  }
+                Submenu {}
+                  {
+                    label {&Heading}
+                  }
+                  {
+                    MenuItem {}
+                      {
+                        label {Heading 1}
+                        callback {editor.heading(1);}
+                        shortcut {0x40031}
+                      }
+                    MenuItem {}
+                      {
+                        label {Heading 2}
+                        callback {editor.heading(2);}
+                        shortcut {0x40032}
+                      }
+                    MenuItem {}
+                      {
+                        label {Heading 3}
+                        callback {editor.heading(3);}
+                        shortcut {0x40033}
+                      }
+                    MenuItem {}
+                      {
+                        label {Heading 4}
+                        callback {editor.heading(4);}
+                        shortcut {0x40034}
+                      }
+                    MenuItem {}
+                      {
+                        label {Heading 5}
+                        callback {editor.heading(5);}
+                        shortcut {0x40035}
+                      }
+                    MenuItem {}
+                      {
+                        label {Heading 6}
+                        callback {editor.heading(6);}
+                        shortcut {0x40036}
+                      }
+                  }
+                MenuItem {}
+                  {
+                    label {&Normal Text}
+                    callback {editor.heading(0);}
+                    shortcut {0x40030}
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {B&ullet List}
+                    callback {editor.bulletList();}
+                    shortcut {0x50075}
+                  }
+                MenuItem {}
+                  {
+                    label {Nu&mbered List}
+                    callback {editor.numberedList();}
+                    shortcut {0x5006f}
+                  }
+                MenuItem {}
+                  {
+                    label {&Quote}
+                    callback {editor.quote();}
+                    shortcut {0x50071}
+                  }
+                MenuItem {}
+                  {
+                    label {Code Bloc&k}
+                    callback {editor.codeBlock();}
+                    shortcut {0x5006b}
+                    divider
+                  }
+                Submenu {}
+                  {
+                    label {&Table}
+                    comment {A new table, and rows and columns of the one the cursor is in.}
+                  }
+                  {
+                    MenuItem {}
+                      {
+                        label {&New Table}
+                        callback {editor.addTable();}
+                        shortcut {0x40074}
+                        divider
+                      }
+                    MenuItem {}
+                      {
+                        label {Insert Row &Above}
+                        callback {editor.insertRowAbove();}
+                      }
+                    MenuItem {}
+                      {
+                        label {Insert Row &Below}
+                        callback {editor.insertRowBelow();}
+                        divider
+                      }
+                    MenuItem {}
+                      {
+                        label {Insert Column &Left}
+                        callback {editor.insertColumnLeft();}
+                      }
+                    MenuItem {}
+                      {
+                        label {Insert Column &Right}
+                        callback {editor.insertColumnRight();}
+                        divider
+                      }
+                    MenuItem {}
+                      {
+                        label {Delete &Row}
+                        callback {editor.deleteRow();}
+                      }
+                    MenuItem {}
+                      {
+                        label {Delete &Column}
+                        callback {editor.deleteColumn();}
+                      }
+                  }
+                MenuItem {}
+                  {
+                    label {&Rule}
+                    callback {editor.addRule();}
+                  }
+              }
+            Submenu {}
+              {
+                label {&View}
+              }
+              {
+                CheckMenuItem {}
+                  {
+                    label {Markdown &Text}
+                    callback {editor.showText(!editor.textShown());}
+                    value {1}
+                  }
+                CheckMenuItem {}
+                  {
+                    label {Formatted &Page}
+                    callback {editor.showPage(!editor.pageShown());}
+                    value {1}
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {&Larger Text}
+                    callback {editor.textsize(cast(Fontsize)(editor.textsize() + 2));}
+                  }
+                MenuItem {}
+                  {
+                    label {&Smaller Text}
+                    callback {editor.textsize(cast(Fontsize)(editor.textsize() - 2));}
+                    divider
+                  }
+                CheckMenuItem {}
+                  {
+                    label {&Blinking Cursor}
+                    callback {fl.cursorBlink(fl.cursorBlink() > 0 ? 0 : blinkRate);}
+                  }
+              }
+            MenuItem {}
+              {
+                label {&Help}
+                comment {The keys and mouse actions, in a window beside the document.}
+                callback {showHelp();}
+                shortcut {0xffbe}
+              }
+          }
+        MarkdownEditor editor
+          {
+            callback {setModified(true);}
+            xywh {0 25 1000 675}
+            setup {o.page().link((v, url) => followLink(v, url));}
+            resizable
+          }
+      }
+    code {if (!file.length || !openFile(file))
+  setText(welcome, null);
+editor.textEditor().takeFocus();}
+      {
+      }
+  }

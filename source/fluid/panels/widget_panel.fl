@@ -320,88 +320,36 @@ fl.core.grab(previousGrab);}
       {
       }
   }
-comment {Every page of `tabs_wizard` is converted to this port's D
-dialect (see TRANSLITERATION_GUIDE.md for the technique): codeTabs,
-conditionalTabs, commentTabs and funcTabs (the non-widget-kind pages),
-widgetTabsRepo (the permanently-hidden vestigial page), the bottom bar
-(Live Resize/Hide Overlays/Close; `gui_main.d` supplies their
-implementations, see the comment near the end of this file), and
-widget_tabs itself (tabs_wizard's 9th and by far largest page, with its
-GUI, Style and D sub-tabs). `thePanel`/`tabsWizard` (FLTK's own
-anonymous `Fl_Window`/`tabs_wizard`) are placed too.
+comment {The Widget Properties panel. `make_widget_panel()` builds its window,
+`thePanel`, whose `tabsWizard` has a page for each kind of node:
+`widgetTabs` (the GUI, Style and D tabs) for widgets, and `funcTabs`,
+`classTabs`, `codeTabs`, `conditionalTabs` and `commentTabs`. `load()`
+shows the page for the selection, and each page's `propagateLoadX()`
+fills it from its node.
 
-FLTK's own file-header boilerplate (C++-only `header_name`/
-`code_name`/`include_guard`/`snap`/`mergeback` directives, ~20 raw
-`decl \{\#include ...\}`/`extern`/`\#define` blocks, and the 4 dead
-top-of-file C++ helpers -- `use_tab_navigation`/`update_current` x2/
-`w_code_cb`) is dropped, along with the C++-only `flex_margin_cb`
-helper (superseded by widget_tabs's own inline `onFlexMarginChanged()`).
-The image-options dialog (`make_image_panel()`/`run_image_panel()`) is
-`makeImagePanel()`/`propagateLoadImagePanel()`/`runImagePanel()` -- the
-"..." button next to the Image field calls it. The scale-width/height
-fields write `WidgetNode.scaleImageW`/etc; the edit hooks
-(`wireEditHooks()`) then re-apply the node to its live widget
-(`applyProperties()` re-scales the image and redraws the widget and its
-parent). The dimension readout reads the natural size of the image the
-live widget loaded.
-
-The two Grid pages (`widgetTabGrid`, `widgetTabGridChild`) are Groups
-of class `GridTab` and `GridChildTab`, plain Classes in their own files,
-`widget_panel_grid_tab.fl` and `widget_panel_grid_child_tab.fl`, imported
-by the two Code nodes near the top of this file. They wait in
+The two Grid pages, `widgetTabGrid` and `widgetTabGridChild` (classes
+`GridTab` and `GridChildTab`, from `widget_panel_grid_tab.fl` and
+`widget_panel_grid_child_tab.fl`), wait in the hidden page
 `widgetTabsRepo`; `propagateLoadWidget()` moves them into `widgetTabs`
-and calls their `load()` when the selection is a `GridNode` or a
-`GridNode`'s child, as FLTK does.
+when the selection is a Grid or a Grid's child.
 
-`gui_main.d` imports this file's own generated entry points directly
-(`make_widget_panel`/`load`/`current`/`refreshCodeFromNode`/
-`wireEditHooks`/`onBeforeEdit`/`onEdited`/`onOpenExternalEditor`/
-`overlayCb`/`okCb`/`thePanel`/`widgetTabs`). Multi-select apply: most
-field callbacks loop over the whole selection, matching FLTK's
-per-field behavior; a small set (widget name, Resizable, Hotspot,
-Border/Modal/Nonmodal) stays single-target because FLTK's own callback
-does too -- see the "---- widget_tabs ----" comment block further below
-for the field-by-field writeup.
+The "..." button next to the Image field opens the image options
+dialog (`makeImagePanel()`, `runImagePanel()`), which sets the image's
+scaled size and whether it is compressed and bound into the program.
 
-Live-canvas-widget updates and undo-checkpoint calls go through
-`onBeforeEdit`/`onEdited`/`wireEditHooks()` -- see that same comment
-block and the "gui_main.d integration surface" comment just above the
-`onBeforeEdit`/`onEdited`/`onOpenExternalEditor` declarations.
-
-Per-page state (currentCodeNode_ etc. below) and each page's own
-propagateLoadX() function live here, next to make_widget_panel()
-itself. FLTK reads `current_node`/`current_widget` globals (from
-Fluid.h, not declared in this file); each converted page here tracks
-which node it is showing explicitly, passed in as a parameter.
-
-`fluid.comment_node.CommentNode` (FLTK's `Comment_Node`, a standalone
-project-tree comment entry with `in_h_`/`in_c_` flags) backs
-comment_tabs; it is wired into `fluid.factory`'s "comment" registry and
-round-tripped through `project_writer.d`.
-}
+`gui_main.d` uses `make_widget_panel()`, `load()`, `current()`,
+`refreshCodeFromNode()`, `wireEditHooks()`, `thePanel`, `widgetTabs`,
+`widgetTabsRepo` and the delegates at the end of this file.}
   {
   }
-code {import fluid;}
+code {import fluid;
+import widget_panel_grid_tab : GridTab;
+import widget_panel_grid_child_tab : GridChildTab;
+import std.algorithm : countUntil;}
   {
+    comment {Imports}
   }
-code {/// FLTK's own `widget_vars[]` (`panels/widget_panel_callbacks.cxx`)
-/// -- the named variables available to the Position group's 4 Formula_
-/// Input fields: `i` (the widget's own zero-based index in this call's
-/// selection loop -- matches FLTK's own `widget_i`, a counter incremented
-/// once per selected widget inside `cb_widget_x_input()`/etc's own `for
-/// (Widget_Node *q : all_selected_widgets())` loop; the 4 X/Y/W/H
-/// callbacks below pass their own loop index here now that they loop
-/// over the whole selection instead of just one widget), `x`/`y`/`w`/`h`
-/// (the widget's own live geometry), `px`/`py`/`pw`/`ph` (its parent's),
-/// `sx`/`sy`/`sw`/`sh` (its previous sibling's), and `cx`/`cy`/`cw`/`ch`
-/// (the bounding box of its own children) -- each read from the live
-/// canvas via `liveTree_.widgetOf`, matching FLTK's own `vars_x_cb()`/etc
-/// reading `((Widget_Node*)t)->o->x()` and friends. All 4 fields get the
-/// same full set (FLTK's own 4 real callbacks all call `variables(widget_
-/// vars, q)` identically too -- each field's own tooltip just documents
-/// which subset is *relevant* to it, nothing stops a formula from
-/// referencing any of them).
-private FormulaVar[] positionVars(WidgetNode wn, int i)
+code {private FormulaVar[] positionVars(WidgetNode wn, int i)
 \{
   Widget liveOf(Node n) \{ return n is null ? null : liveTree_.widgetOf.get(n, null); \}
   // A formula works in node coordinates, which differ from a widget's
@@ -463,86 +411,58 @@ private FormulaVar[] positionVars(WidgetNode wn, int i)
   return vars;
 \}}
   {
+    comment {The variables a formula in the X, Y, W and H fields can use, for the
+selected widget `wn`: `i`, its place in the selection (0 for the first);
+`x`, `y`, `w`, `h`, its own position and size; `px`, `py`, `pw`, `ph`,
+its parent's; `sx`, `sy`, `sw`, `sh`, the widget before it's; and `cx`,
+`cy`, `cw`, `ch`, the box around its children. They are read from the
+live widgets on the canvas.}
   }
-code {import widget_panel_grid_tab : GridTab;}
-  {
-  }
-code {import widget_panel_grid_child_tab : GridChildTab;}
-  {
-  }
-code {import std.algorithm : countUntil;}
-  {
-  }
-code {/// Whether `w` is a check button or a round button: a check box or
-/// radio dot has no frame to join into a compact bar, so the Compact
-/// setting is greyed out for them and not applied to them.
-private bool hasNoCompactFrame(Widget w)
+code {private bool hasNoCompactFrame(Widget w)
 \{
   return cast(CheckButton) w !is null || cast(RoundButton) w !is null;
 \}}
   {
+    comment {Whether `w` is a check button or a round button: a check box or
+radio dot has no frame to join into a compact bar, so the Compact
+setting is greyed out for them and not applied to them.}
   }
-code {private Node currentCodeNode_;}
-  {
-  }
-code {private Node currentClassNode_;}
-  {
-  }
-code {private Node currentConditionalNode_;}
-  {
-  }
-code {private Node currentCommentNode_;}
-  {
-  }
-code {private Node currentFuncNode_;}
-  {
-  }
-code {private Node currentWidgetNode_;}
-  {
-  }
-comment {---- gui_main.d integration surface ----
+code {// The node each page shows.
+private Node currentCodeNode_;
+private Node currentClassNode_;
+private Node currentConditionalNode_;
+private Node currentCommentNode_;
+private Node currentFuncNode_;
+private Node currentWidgetNode_;
 
-`current()`/`load()`/`refreshCodeFromNode()` match `widget_panel.d`
-(`WidgetPanelDialog`)'s own public API of the same names, so
-gui_main.d's own call sites need only a mechanical swap, not a
-rewrite. `onBeforeEdit`/`onEdited`/`onOpenExternalEditor` are the
-same delegate-hook contract that class exposed too, assigned by
-gui_main.d once.
-`wireEditHooks()` is what actually threads `onBeforeEdit`/`onEdited`
-through every property-editing widget under `widgetTabs` (including
-both Grid sub-panels, reached transitively): gui_main.d calls it once
-right after `make_widget_panel()` returns. `onBeforeEdit`/`onEdited`
-are read from *inside* each wrapped callback at press time, not
-captured at wrap time, so `wireEditHooks()` itself has no ordering
-requirement relative to when gui_main.d assigns them.
+// The selection given to `load()`, and its last node, which the fields show.
+private Node[] selectedNodes_;
+private Node primaryNode_;
 
-`onBeforeEdit`/`onEdited` fire around *every* callback under
-`widgetTabs`, not just the ones `WidgetPanelDialog` used to gate
-individually (that class called them from roughly 90 of its 129
-callbacks, deliberately skipping e.g. the Browse buttons' own
-cancelled-dialog path). This trades a small amount of over-firing
-(a cancelled Browse dialog still pushes an undo checkpoint) for not
-needing to hand-thread the pair into every callback in this file --
-gui_main.d's own `checkpoint()` isn't a no-op on an unchanged
-project, so this is a real, accepted imprecision, not a free
-simplification; `onEdited`'s own redraw/recalcTree/redraw is
-idempotent and costs nothing extra either way.}
+// The canvas's live widgets, and the project's folder, which images are read from.
+private LiveTree liveTree_;
+private string projectDir_ = ".";
+
+// The Function whose name is being typed in funcNameArgs, and its
+// signature before the first keystroke: renamed in the project's code
+// when the field is left.
+private Node funcRenameNode_;
+private string funcRenameFrom_;
+
+// The Subtype choice's menu items; `menu(MenuItem[])` keeps a reference
+// to the array, so it must outlive the choice's current menu.
+private MenuItem[] subtypeItems_;
+
+// The "Change to:" choice's menu items, and the kind each one stands for.
+private MenuItem[] changeToItems_;
+private string[] changeToKinds_;
+
+// The undo key of each text field's current editing session (`wireEditHooks()`).
+private Object[Widget] editKeys_;}
   {
+    comment {The state of the panel}
   }
-code {private Node primaryNode_;}
-  {
-  }
-code {private Node[] selectedNodes_;}
-  {
-  }
-code {/// FLTK: `Fluid.proj.tree.all_selected_widgets()` -- every currently
-/// selected node that derives from `WidgetNode`, in selection order. This
-/// is the real multi-apply set most of `widget_tabs`'s field callbacks
-/// loop over now -- see this file's own "---- widget_tabs ----" comment
-/// block for which fields do (most) and don't (Name, Border, Modal,
-/// Nonmodal, Resizable, Hotspot -- each confirmed single-target in FLTK's
-/// own real `widget_panel.cxx`/`widget_panel_callbacks.cxx`, not merely
-/// unconverted here).
+code {/// Every selected widget node; most fields apply to all of them.
 private WidgetNode[] selectedWidgetNodes()
 \{
     WidgetNode[] result;
@@ -551,26 +471,46 @@ private WidgetNode[] selectedWidgetNodes()
     return result;
 \}
 
-/// Whether `n` sits inside a class -- FLTK's
-/// `Node::is_in_class()`. Decides which access choice the Name group shows.
-private bool widgetInClass(Node n)
+/// The selected windows (Size Range, X Class).
+private WindowNode[] selectedWindowNodes()
+\{
+    WindowNode[] result;
+    foreach (n; selectedNodes_)
+        if (auto wn = cast(WindowNode) n) result ~= wn;
+    return result;
+\}
+
+/// The selected Flex groups (Margins, Gap).
+private FlexNode[] selectedFlexNodes()
+\{
+    FlexNode[] result;
+    foreach (n; selectedNodes_)
+        if (auto fn = cast(FlexNode) n) result ~= fn;
+    return result;
+\}
+
+/// The selected menu items (Headline).
+private MenuItemNode[] selectedMenuItemNodes()
+\{
+    MenuItemNode[] result;
+    foreach (n; selectedNodes_)
+        if (auto mi = cast(MenuItemNode) n) result ~= mi;
+    return result;
+\}}
+  {
+    comment {The selected nodes of each kind}
+  }
+code {private bool widgetInClass(Node n)
 \{
     for (auto p = n.parent; p !is null; p = p.parent)
         if (cast(ClassNode) p) return true;
     return false;
-\}
-
-/// The Subtype choice's menu items; `menu(MenuItem[])` keeps a reference to
-/// the array, so it must outlive the choice's current menu.
-private MenuItem[] subtypeItems_;
-
-/// The "Change to:" choice's menu items, and the kind each one stands for.
-private MenuItem[] changeToItems_;
-private string[] changeToKinds_;
-
-/// Rebuilds the live menu that the menu item node `n` belongs to, after a
-/// change to the item that the menu displays.
-private void refreshLiveMenuOf(Node n)
+\}}
+  {
+    comment {Whether `n` sits inside a class. Decides which access choice the Name
+group shows.}
+  }
+code {private void refreshLiveMenuOf(Node n)
 \{
     for (auto p = n; p !is null; p = p.parent)
         if (auto owner = cast(MenuOwnerNode) p)
@@ -579,12 +519,12 @@ private void refreshLiveMenuOf(Node n)
                 applyMenuItems(owner, w, true);
             return;
         \}
-\}
-
-/// Copies the live canvas geometry of every widget below `n` into the node
-/// model. FLTK reads a node's geometry straight from its widget, so a
-/// change made to the widgets alone is already in the model there.
-private void syncGeometryFromLive(Node n)
+\}}
+  {
+    comment {Rebuilds the live menu that the menu item node `n` belongs to, after a
+change to the item that the menu displays.}
+  }
+code {private void syncGeometryFromLive(Node n)
 \{
     foreach (c; n.children)
     \{
@@ -593,13 +533,12 @@ private void syncGeometryFromLive(Node n)
             geometryFromLive(cw, lw);
         syncGeometryFromLive(c);
     \}
-\}
-
-/// Sets the live canvas widget's `type()`. A Flex first rescales its
-/// children to keep their proportions when its direction flips, then lays
-/// out again -- FLTK's `Flex_Node::change_subtype_to()` -- and the
-/// resulting sizes are written back to the child nodes.
-private void changeLiveSubtype(WidgetNode wn, Widget liveW, ubyte value)
+\}}
+  {
+    comment {Copies the position and size of every live widget below `n` into its
+node, for changes made to the live widgets only.}
+  }
+code {private void changeLiveSubtype(WidgetNode wn, Widget liveW, ubyte value)
 \{
     auto flex = cast(Flex) liveW;
     if (flex !is null && flex.type() != value && flex.children() > 0)
@@ -640,208 +579,85 @@ private void changeLiveSubtype(WidgetNode wn, Widget liveW, ubyte value)
         syncGeometryFromLive(wn);
     \}
     liveW.redraw();
-\}
-
-/// The `WindowNode`-only subset of `selectedWidgetNodes()` -- FLTK's own
-/// per-field `dynamic_cast<Window_Node*>(q)` guard inside its own
-/// `all_selected_widgets()` loops (Size Range, X Class).
-private WindowNode[] selectedWindowNodes()
-\{
-    WindowNode[] result;
-    foreach (n; selectedNodes_)
-        if (auto wn = cast(WindowNode) n) result ~= wn;
-    return result;
-\}
-
-/// The `FlexNode`-only subset -- FLTK's own `dynamic_cast<Flex_Node*>(o)`
-/// guard inside `flex_margin_cb()`'s own `all_selected_widgets()` loop
-/// (`widget_panel.cxx`, backing the Flex "Margins:"/"Gap:" group).
-private FlexNode[] selectedFlexNodes()
-\{
-    FlexNode[] result;
-    foreach (n; selectedNodes_)
-        if (auto fn = cast(FlexNode) n) result ~= fn;
-    return result;
-\}
-
-/// The `MenuItemNode`-only subset -- FLTK's own
-/// `dynamic_cast<Menu_Item_Node*>(q)` guard inside `cb_Headline()`.
-private MenuItemNode[] selectedMenuItemNodes()
-\{
-    MenuItemNode[] result;
-    foreach (n; selectedNodes_)
-        if (auto mi = cast(MenuItemNode) n) result ~= mi;
-    return result;
 \}}
   {
+    comment {Sets the live widget's `type()`. A Flex whose direction flips first
+rescales its children to keep their proportions and lays out again;
+the children's new sizes are written back to their nodes.}
   }
-code {private LiveTree liveTree_;}
-  {
-  }
-code {private string projectDir_ = ".";}
-  {
-  }
-code {void delegate() onBeforeEdit;}
-  {
-  }
-code {void delegate(Object) onBeforeTextEdit;}
-  {
-  }
-code {private Object[Widget] editKeys_;}
-  {
-  }
-code {void delegate() onEdited;}
-  {
-  }
-code {/// Called once an edit is complete: right after any edit that isn't
-/// typing, and for a text field once it loses the focus (pressing Enter
-/// closes the panel, which also takes the focus away). `onEdited` runs
-/// on every keystroke as well.
-void delegate() onEditSettled;}
-  {
-  }
-code {private Widget settlePending_; // the text field being typed in, if any}
-  {
-  }
-code {private bool settleCheckAdded_;}
-  {
-  }
-code {void delegate(Node) onOpenExternalEditor;}
-  {
-  }
-comment {---- widget_tabs (the GUI/Style/C++ property-editing tabs) ----
+comment {The widget page (`widgetTabs`).
 
-Converted from FLTK's real `widget_panel_callbacks.cxx`, merged
-with the already-reasoned-through logic in `widget_panel.d`
-(`WidgetPanelDialog`, kept as reference material). Deliberate
-simplifications, consistent with the other 8 already-converted pages
-in this file:
-  - Live-canvas-widget updates and undo-checkpoint calls are gui_main.d's
-    own job, not this file's: `onBeforeEdit`/`onEdited` (declared just
-    above, assigned by `gui_main.d` before `make_widget_panel()` runs)
-    are the hook every edit callback in this file calls around its own
-    mutation, and `wireEditHooks()` (also just above) wraps every
-    property-editing widget under `widgetTabs` with them automatically
-    -- `gui_main.d` calls it once, right after `make_widget_panel()`.
-  - Multi-select apply is real: most field
-    callbacks below loop over `selectedWidgetNodes()`/`selectedWindowNodes()`/
-    `selectedFlexNodes()`/`selectedMenuItemNodes()` (all thin filters over
-    `selectedNodes_`, this file's own equivalent of FLTK's
-    `Fluid.proj.tree.all_selected_widgets()`), matching FLTK's real
-    per-field loop shape -- confirmed field by field against the real
-    `widget_panel.cxx`/`widget_panel_callbacks.cxx`, not assumed
-    uniform. A few fields stay genuinely single-target because FLTK's
-    own real callback does too, not because this port hasn't caught up:
-    `cppNameInput` (`cb_10` hides the field entirely once more than one
-    widget is selected -- a name must stay unique per widget), and
-    `attrResizable`/`attrHotspot` (`cb_Resizable`/`cb_Hotspot` both
-    `deactivate()` the control on `numselected > 1`). `Border`/`Modal`/
-    `Nonmodal` (`cb_Border`/`cb_Modal`) were never looped by FLTK either
-    -- window-only fields with no real multi-window use case. This
-    load-side deactivation on multi-select is replicated for
-    `attrResizable`/`attrHotspot`; the control stays single-target on store.
-  - `fluid.formula_input.FormulaInput` (typed formulas with variables
-    like `x`, `px`, `i`) backs X/Y/W/H and the Image Options dialog's
-    scale fields --
-    X/Y/W/H's own callbacks re-bind `positionVars(wn, i)` and re-evaluate
-    the formula once per selected widget, matching FLTK's own
-    `cb_widget_x_input()` (`o->variables(widget_vars, q); v = o->value();`
-    inside its own per-widget loop) rather than evaluating the formula
-    once and broadcasting the same number to every node. The Values
-    group's 5 fields are still plain `ValueInput`, matching
-    `widget_panel.d`'s own prior judgment call on that narrower point.
-  - Every control's availability follows FLTK's own load branches:
-    the Values fields dispatch on the live widget's class
-    (`loadValuesFields()`); image, X/Y/W/H, Visible/Active, colors,
-    Down Box, text font/size/color, label margins, Compact and Subclass
-    are greyed or hidden by node kind at the end of
-    `propagateLoadWidget()`.
-  - `widget_tab_grid`/`widget_tab_grid_child` (the two embedded
-    Grid-specific sub-panels) are real and
-    placed into/out of `widgetTabs` by `propagateLoadWidget()`'s own
-    reparenting logic, matching FLTK. The "Values:" group's
-    Grid_Node hide check is ported too (cheap, needs only the type, not
-    an instance).}
+A field's callback changes only the nodes. `wireEditHooks()` wraps every
+field: `onBeforeEdit` runs before the callback, and after it the edited
+nodes are applied to their live widgets on the canvas and `onEdited`
+runs.
+
+Most fields apply to every selected widget (`selectedWidgetNodes()` and
+the other selections of one kind). A few apply to one widget only: the
+name field is hidden when more than one widget is selected, Resizable
+and Hotspot are greyed out then, and Border and the window behavior
+choice set the shown window.
+
+X, Y, W and H are `FormulaInput` fields: a formula such as `px+10` is
+worked out for each selected widget in turn, with `positionVars(wn, i)`.
+The Values fields are plain `ValueInput`s.
+
+Which controls can be used follows the selection: the Values fields
+depend on the live widget's class (`loadValuesFields()`); image, X/Y/W/H,
+Visible/Active, the colors, Down Box, the text settings, the label
+margins, Compact and Subclass are greyed out or hidden by node kind at
+the end of `propagateLoadWidget()`.}
   {
   }
-code {/// FLTK: `wp_gui_alignment`'s Position `Fl_Choice` menu. The *names*
-/// (`wpGuiAlignPosChoice`'s own menu text) are literal `MenuItem \{\}`
-/// children, not a `setup\{\}` snippet -- `fluid.instantiate.applyMenuItems()` only
-/// ever populates a Choice from real, declarative `MenuItem \{\}`
-/// children, never from `setup\{\}` code.
-/// Only the index->bitmask lookup stays here, in the same order the
-/// `MenuItem \{\}` children are declared in, one entry per child
-/// (including the 2 bold, non-selectable section-header entries --
-/// `"   Inside && Outside   "`/`"   Outside Alignment   "`, matching
-/// FLTK's own `alignmenu`-adjacent literal text exactly, included as
-/// inert `-1`
-/// entries the way FLTK's own `user_data -1` sentinel does). A `-1`
-/// here means "one of those two headers"; the store-side callback below
-/// treats it as a no-op selection, matching FLTK's own
-/// `align_position_cb()` (`if ((fl_intptr_t)o->mvalue()->user_data() ==
-/// -1) return;`).
-private immutable int[15] alignPositionChoiceValues = [
+code {private immutable int[15] alignPositionChoiceValues = [
     -1,
     alignTopLeft, alignTop, alignTopRight, alignLeft, alignCenter, alignRight,
     alignBottomLeft, alignBottom, alignBottomRight,
     -1,
     alignLeftTop, alignRightTop, alignLeftBottom, alignRightBottom,
-];
-
-/// FLTK: `wp_gui_alignment`'s image-relation `Fl_Choice` menu. Same
-/// shape as `alignPositionChoiceValues` just above: index 0 is the bold
-/// `"   Image Alignment   "` header (`-1`, a no-op selection), matching
-/// FLTK's own leading header item there.
-private immutable int[6] alignImageChoiceValues = [
+];}
+  {
+    comment {The alignment each item of the Position choice (`wpGuiAlignPosChoice`)
+stands for, in the order of its MenuItem children. The two bold headers,
+"Inside & Outside" and "Outside Alignment", are `-1`: picking one
+changes nothing.}
+  }
+code {private immutable int[6] alignImageChoiceValues = [
     -1,
     alignImageOverText, alignTextOverImage, alignTextNextToImage,
     alignImageNextToText, alignImageBackdrop,
-];
-
-/// FLTK: `Fl_File_Chooser`'s own image-extension filter.
-private immutable string imageFilter =
-    "*.\{png,jpg,jpeg,gif,bmp,xpm,xbm,ico,svg,svgz,pnm,pbm,pgm,ppm\}";
-
-// FLTK: `fontmenu[]`, the 16 built-in FLTK faces. `styleLabelFont`/
-// `styleTextFont` both set `uses_font_menu` (see
-// `fluid.font_menu`'s own module comment for the full mechanism) --
-// a Choice's own selected index already *is* the `Font` enum value for
-// these 16 built-ins, so no separate index->value lookup array was
-// ever needed here, unlike `alignPositionChoiceValues`/
-// `labeltypeKeywords` above.
-
-// FLTK: `colormenu[]`, the quick-pick list each of the 4 color swatch
-// buttons' `Fl_Menu_Button` sibling opens. Lives in
-// `fluid.color_menu` (see
-// that module's own doc comment), shared with `settings_panel.fl`'s
-// own 6 role-color swatches, rather than each panel duplicating a
-// `setup\{foreach...\}`-populated
-// `Menu_Button` (which would mean an always-empty live-canvas dropdown while
-// editing this very file, and would drop FLTK's own 2 `FL_MENU_DIVIDER`s). Each of the 4
-// `Menu_Button`s below sets `uses_color_menu` and keeps its own existing
-// single callback reading `.value()` back against `colorMenuValues`
-// (still imported, now from `fluid.color_menu` via this file's own
-// `import fluid;`, not declared here).
-
-/// FLTK: `boxmenu[]`, every registered boxtype -- matches
-/// `fluid.instantiate.boxtypeMap`'s own keys, populated at startup
-/// since they aren't a compile-time constant.
-private string[] boxtypeNames;
+];}
+  {
+    comment {The same for the image choice: item 0 is the bold "Image Alignment"
+header.}
+  }
+code {private immutable string imageFilter =
+    "*.\{png,jpg,jpeg,gif,bmp,xpm,xbm,ico,svg,svgz,pnm,pbm,pgm,ppm\}";}
+  {
+    comment {The file filter of the image Browse buttons.}
+  }
+code {private string[] boxtypeNames;
 
 shared static this()
 \{
     import std.array : array;
     import std.algorithm : sort;
 
-    // Enum order keeps each scheme's boxes together and in FLTK's order.
+    // Enum order keeps each scheme's boxes together.
     boxtypeNames = boxtypeMap.byKeyValue.array
         .sort!((a, b) => a.value < b.value)
         .map!(kv => kv.key).array;
-\}
+\}}
+  {
+    comment {Every boxtype's `.fl` keyword (`fluid.instantiate.boxtypeMap`), in
+the order of the Box and Down Box choices, filled in at startup.
 
-/// Display text and scheme submenu of a boxtype keyword
-/// (`"GTK_UP_BOX"` -> `("GTK+", "GTK Up Box")`).
-private string[2] boxtypeMenuParts(string keyword)
+The font choices need no table like this: they use the font menu
+(`fluid.font_menu`), where an item's index is its `Font` value. The
+color buttons' menus are `fluid.color_menu`, shared with the settings
+panel.}
+  }
+code {private string[2] boxtypeMenuParts(string keyword)
 \{
     import std.string : split, capitalize;
     import std.array : join;
@@ -860,12 +676,12 @@ private string[2] boxtypeMenuParts(string keyword)
     string text = keyword.split("_").map!(w => w.capitalize).join(" ");
     if (scheme == "GTK+") text = "GTK" ~ text[3 .. $];
     return [scheme, text];
-\}
-
-/// Fills a boxtype `Choice` with one submenu per scheme (Standard,
-/// Plastic, GTK+, Gleam, Oxy); returns, for each entry of
-/// `boxtypeNames`, its index in the Choice's menu.
-private int[] populateBoxtypeChoice(Choice c)
+\}}
+  {
+    comment {Display text and scheme submenu of a boxtype keyword
+(`"GTK_UP_BOX"` -> `("GTK+", "GTK Up Box")`).}
+  }
+code {private int[] populateBoxtypeChoice(Choice c)
 \{
     int[] menuIdx;
     foreach (kw; boxtypeNames)
@@ -876,41 +692,22 @@ private int[] populateBoxtypeChoice(Choice c)
     return menuIdx;
 \}
 
-private int[] styleBoxMenuIdx, styleDownboxMenuIdx;
-
-/// Position in `boxtypeNames` of the entry at menu index `mi`, or -1.
-private int boxtypeAtMenuIndex(const(int)[] menuIdx, int mi)
+private int[] styleBoxMenuIdx, styleDownboxMenuIdx;}
+  {
+    comment {Fills a boxtype `Choice` with one submenu per scheme (Standard,
+Plastic, GTK+, Gleam, Oxy); returns, for each entry of
+`boxtypeNames`, its index in the Choice's menu.}
+  }
+code {private int boxtypeAtMenuIndex(const(int)[] menuIdx, int mi)
 \{
     foreach (i, m; menuIdx)
         if (m == mi) return cast(int) i;
     return -1;
 \}}
   {
+    comment {Position in `boxtypeNames` of the entry at menu index `mi`, or -1.}
   }
-code {/// FLTK: `wp_gui_values`'s own LOAD-side field population.
-///
-/// In FLTK, the Values group must correctly activate/deactivate per
-/// selected widget: `cb_
-/// Minimum`/`cb_Maximum`/`cb_Step` each individually `activate()`/
-/// `deactivate()` themselves based on whether `current_widget` is a
-/// `Valuator_Node`/`Spinner_Node` (the whole group's own `cb_wp_gui_
-/// values` only hides it entirely for `Flex_Node`/`Grid_Node`/`Window_
-/// Node`, already ported below) -- for anything else, e.g. a plain
-/// `Button`/`Box`, these fields must not show up
-/// editable and silently
-/// do nothing. `cb_Value` is its own separate, wider case --
-/// `Valuator_Node`/`Spinner_Node`/`is_button()`, a `Button`'s own
-/// checked/down state sharing the same field: e.g.
-/// `settings_panel.fl`'s own `layoutPreset
-/// Application`, a `type(Radio) value 1` `Button`, must show its
-/// already-set default-on
-/// state, not stay greyed out. `cb_Size` is its own separate case too (`Slider_Node` only,
-/// matching `Fl_Slider::slider_size()`, a concept no other Valuator
-/// has). Dispatches on the *live* widget's own real class (`liveTree_`)
-/// rather than adding a parallel Node-level type check -- the same
-/// "duck-type against the actual fl.* class" pattern `instantiate.d`'s
-/// own `applyProperties()` already uses for these same type families.
-private void loadValuesFields(WidgetNode wn)
+code {private void loadValuesFields(WidgetNode wn)
 \{
     // An unset value shows what the widget actually has.
     auto liveW = shownWidget(wn);
@@ -950,17 +747,8 @@ private void loadValuesFields(WidgetNode wn)
         valuesMaximum.deactivate();
         valuesStep.deactivate();
     \}
-    // `Value:` alone also applies to a plain `Button` (its checked/down
-    // state) -- matches FLTK's own `cb_Value`'s LOAD branch exactly
-    // (`Valuator_Node`/`is_button()`/`Spinner_Node`, all three, unlike
-    // Min/Max/Step which are Valuator/Spinner-only). A
-    // `Button` with `type(Radio) value 1` set (e.g. `settings_panel.fl`'s
-    // own `layoutPresetApplication`) has a default-on state that this
-    // field must show and edit.
-    // A menu item counts as a button here too (FLTK's `Menu_Item_Node::
-    // is_button()`): its value is the item's checked state
-    // (`FL_MENU_VALUE`). A submenu is not (`Submenu_Node::is_button()`
-    // returns 0).
+    // Value is also a button's on/off state, and a menu item's checked
+    // state; a submenu has none.
     bool menuItemButton = cast(MenuItemNode) wn !is null && cast(SubmenuNode) wn is null;
     if (isValuatorOrSpinner || cast(Button) liveW !is null || menuItemButton)
         valuesValue.activate();
@@ -978,12 +766,14 @@ private void loadValuesFields(WidgetNode wn)
     if (wn.hasValue)
         try valueVal = to!double(wn.valueRaw); catch (ConvException) \{\}
     valuesValue.value(valueVal);
-\}
-
-/// FLTK: `labelcolor_common(c)` -- loops every selected widget now,
-/// matching FLTK's own real body exactly (`for (Widget_Node *q :
-/// all_selected_widgets()) \{ q->o->labelcolor(c); q->redraw(); \}`).
-private void applyLabelColor(Color c)
+\}}
+  {
+    comment {Fills the Values fields from `wn` and greys out those that mean
+nothing for it, going by the live widget's class: Minimum, Maximum and
+Step for valuators and spinners; Value for those and for buttons and
+menu items (a button's value is its on/off state); Size for sliders.}
+  }
+code {private void applyLabelColor(Color c)
 \{
     foreach (wn; selectedWidgetNodes())
         wn.labelcolorRaw = cast(int) c;
@@ -992,7 +782,6 @@ private void applyLabelColor(Color c)
     wLabelcolor.redraw();
 \}
 
-/// FLTK: `color_common(c)`.
 private void applyColor(Color c)
 \{
     foreach (wn; selectedWidgetNodes())
@@ -1002,7 +791,6 @@ private void applyColor(Color c)
     wColor.redraw();
 \}
 
-/// FLTK: `color2_common(c)`.
 private void applySelectColor(Color c)
 \{
     foreach (wn; selectedWidgetNodes())
@@ -1012,7 +800,6 @@ private void applySelectColor(Color c)
     wSelectcolor.redraw();
 \}
 
-/// FLTK: `textcolor_common(c)`.
 private void applyTextColor(Color c)
 \{
     foreach (wn; selectedWidgetNodes())
@@ -1020,13 +807,12 @@ private void applyTextColor(Color c)
     wTextcolor.color(c);
     wTextcolor.labelcolor(contrast(black, c));
     wTextcolor.redraw();
-\}
-
-/// Parses `WidgetNode.shortcutRaw` back into the plain int
-/// `ShortcutButton.shortcutValue()` expects (a `0x`-prefixed hex
-/// literal, matching `Widget_Node::write_properties()`'s real `.fl`
-/// wire format for this property).
-private static int shortcutRawToInt(string raw)
+\}}
+  {
+    comment {A color picked for the Label, Background, Selection or Text color:
+set in every selected widget node and shown on its color button.}
+  }
+code {private static int shortcutRawToInt(string raw)
 \{
     import std.string : strip, startsWith;
     import std.conv : ConvException;
@@ -1043,11 +829,11 @@ private static int shortcutRawToInt(string raw)
         return 0;
 \}}
   {
+    comment {Parses `WidgetNode.shortcutRaw` back into the plain int
+`ShortcutButton.shortcutValue()` expects: the `.fl` file writes it as
+a `0x` hex number.}
   }
-code {/// FLTK: the Hotspot light-button's own store branch -- walks
-/// up to the containing window and clears `hotspot()` on every other
-/// descendant widget (only one widget in a window can be the hotspot).
-private Node topWindowOf(Node n)
+code {private Node topWindowOf(Node n)
 \{
     Node p = n.parent;
     while (p !is null && (cast(WindowNode) p) is null)
@@ -1067,16 +853,10 @@ private void clearOtherHotspots(Node subtree, WidgetNode except)
     \}
 \}}
   {
+    comment {The window `n` is in. Hotspot uses it to clear the hotspot of every
+other widget in the window: a window has one hotspot.}
   }
-code {/// FLTK gives each of the four Size Range `Fl_Value_Input`s its own
-/// independent callback (touching only its own one of `sr_min_w`/
-/// `sr_min_h`/`sr_max_w`/`sr_max_h`), so this stays one shared function --
-/// but each of FLTK's own 4 real callbacks writes the *same* new value to
-/// every selected `Window_Node`'s own field, with no per-window read-back
-/// (confirmed directly in `cb_Minimum1()`/etc, `widget_panel.cxx`), so
-/// looping here for multi-apply needs no per-node value computation
-/// either, just a shared value applied to every selected window.
-private void onSizeRangeChanged()
+code {private void onSizeRangeChanged()
 \{
     int minW = cast(int) sizerangeMinW.value();
     int minH = cast(int) sizerangeMinH.value();
@@ -1090,21 +870,62 @@ private void onSizeRangeChanged()
         winNode.sizeRangeMaxH = maxH;
         winNode.hasSizeRange = minW || minH || maxW || maxH;
     \}
-\}
-
-/// FLTK: `wp_gui_margins`'s 5 `flex_margin_cb` fields (Left/Top/
-/// Right/Bottom/Gap) -- `which` selects which one fired. Loops every
-/// selected `Flex_Node`, matching FLTK's own `flex_margin_cb()`
-/// (`widget_panel.cxx`, `for (Widget_Node *o : all_selected_widgets())
-/// if (auto *q = dynamic_cast<Flex_Node*>(o)) ...`).
-private void onFlexMarginChanged(int which)
+\}}
+  {
+    comment {The four Size Range fields: writes their values to every selected
+window.}
+  }
+code {private void copyWindowSizeToSizeRange(bool toMax)
 \{
-    double newValue = which == 0 ? marginsLeft.value()
-        : which == 1 ? marginsTop.value()
-        : which == 2 ? marginsRight.value()
-        : which == 3 ? marginsBottom.value()
-        : marginsGap.value();
-    int n = cast(int) newValue;
+    auto windows = selectedWindowNodes();
+    foreach (winNode; windows)
+    \{
+        int w = winNode.w, h = winNode.h;
+        if (auto liveW = liveTree_.widgetOf.get(winNode, null))
+        \{
+            w = liveW.w();
+            h = liveW.h();
+        \}
+        if (toMax)
+        \{
+            winNode.sizeRangeMaxW = w;
+            winNode.sizeRangeMaxH = h;
+        \}
+        else
+        \{
+            winNode.sizeRangeMinW = w;
+            winNode.sizeRangeMinH = h;
+        \}
+        winNode.hasSizeRange = winNode.sizeRangeMinW || winNode.sizeRangeMinH
+            || winNode.sizeRangeMaxW || winNode.sizeRangeMaxH;
+    \}
+    if (windows.length == 0) return;
+    if (toMax)
+    \{
+        sizerangeMaxW.value(windows[0].sizeRangeMaxW);
+        sizerangeMaxH.value(windows[0].sizeRangeMaxH);
+    \}
+    else
+    \{
+        sizerangeMinW.value(windows[0].sizeRangeMinW);
+        sizerangeMinH.value(windows[0].sizeRangeMinH);
+    \}
+\}}
+  {
+    comment {The Size Range row's two "set" buttons: copies every selected window's
+own current width and height into its minimum (`toMax` false) or
+maximum size, then shows the first one's in the fields.}
+  }
+code {private void onFlexMarginChanged(int which)
+\{
+    auto field = which == 0 ? marginsLeft
+        : which == 1 ? marginsTop
+        : which == 2 ? marginsRight
+        : which == 3 ? marginsBottom
+        : marginsGap;
+    int n = field.value();
+    if (n < 0) n = 0;
+    field.value(n);
     foreach (fn; selectedFlexNodes())
         final switch (which)
         \{
@@ -1116,19 +937,20 @@ private void onFlexMarginChanged(int which)
         \}
 \}}
   {
+    comment {The Flex margin fields: `which` is Left, Top, Right, Bottom or Gap
+(0 to 4). Sets it in every selected Flex.}
   }
-code {/// FLTK: `Flex_Node::size(idx)` -- reads `FlexNode.fixedSizeTuples`'s
-/// own `[idx, size, idx, size, ...]` encoding.
-private int flexFixedSizeOf(FlexNode fn, int idx)
+code {private int flexFixedSizeOf(FlexNode fn, int idx)
 \{
     for (size_t i = 0; i + 1 < fn.fixedSizeTuples.length; i += 2)
         if (fn.fixedSizeTuples[i] == idx) return fn.fixedSizeTuples[i + 1];
     return 0;
-\}
-
-/// FLTK: `Fl_Flex::fixed(w, size)`'s Node-side bookkeeping -- sets
-/// (or, for `size <= 0`, removes) `idx`'s own entry.
-private void flexSetFixedSize(FlexNode fn, int idx, int size)
+\}}
+  {
+    comment {The fixed size of child `idx` of a Flex, from `fn.fixedSizeTuples`
+(pairs of child index and size), or 0.}
+  }
+code {private void flexSetFixedSize(FlexNode fn, int idx, int size)
 \{
     for (size_t i = 0; i + 1 < fn.fixedSizeTuples.length; i += 2)
         if (fn.fixedSizeTuples[i] == idx)
@@ -1143,44 +965,41 @@ private void flexSetFixedSize(FlexNode fn, int idx, int size)
         fn.fixedSizeTuples ~= [idx, size];
 \}}
   {
+    comment {Sets the fixed size of child `idx`; a size of 0 or less makes it
+flexible again.}
   }
-code {/// FLTK's `align_cb`, parameterized on `bit` (the button's own
-/// `user_data()`) instead -- this dialect has no
-/// per-`MenuItem`/per-button `user_data` payload mechanism, so each
-/// Clip/Wrap/Inside button's own callback passes its bit directly. Loops
-/// every selected widget now, matching FLTK's own `align_cb()`'s `for
-/// (Node* o = ...) if (o->selected && o->is_widget())` loop -- each
-/// node keeps its own other alignment bits, only `bit` itself changes,
-/// since `x` is read from `wn.alignRaw` fresh per node.
-private void onAlignBitChanged(int bit, bool set)
+code {private void onAlignBitChanged(int bit, bool set)
 \{
     foreach (wn; selectedWidgetNodes())
     \{
         int x = effectiveAlign(wn);
         wn.alignRaw = set ? (x | bit) : (x & ~bit);
     \}
-\}
-
-/// What the panel shows for an unset property of `wn`: its widget on the
-/// design canvas, built with only the properties that are set, or else a
-/// widget of its class with nothing set. Null for a menu item.
-private Widget shownWidget(WidgetNode wn)
+\}}
+  {
+    comment {The Clip, Wrap and Inside buttons: sets or clears `bit` in the
+alignment of every selected widget, keeping its other bits.}
+  }
+code {private Widget shownWidget(WidgetNode wn)
 \{
     if (auto w = liveTree_.widgetOf.get(wn, null)) return w;
     return defaultWidgetFor(wn);
-\}
-
-/// The label alignment in effect for `wn`.
-private int effectiveAlign(WidgetNode wn)
+\}}
+  {
+    comment {What the panel shows for an unset property of `wn`: its widget on the
+design canvas, built with only the properties that are set, or else a
+widget of its class with nothing set. Null for a menu item.}
+  }
+code {private int effectiveAlign(WidgetNode wn)
 \{
     if (wn.alignRaw >= 0) return wn.alignRaw;
     auto w = shownWidget(wn);
     return w !is null ? cast(int) w.alignment() : 0;
-\}
-
-/// Shows alignment `a` on the Inside button. A centred label is always
-/// inside, so for one the button is pressed and inactive.
-private void showInside(int a, bool editable)
+\}}
+  {
+    comment {The label alignment in effect for `wn`.}
+  }
+code {private void showInside(int a, bool editable)
 \{
     bool centred = (a & alignPositionMask) == alignCenter;
     alignInsideBtn.value(centred || (a & alignInside) != 0);
@@ -1188,18 +1007,14 @@ private void showInside(int a, bool editable)
     else alignInsideBtn.deactivate();
 \}}
   {
+    comment {Shows alignment `a` on the Inside button. A centred label is always
+inside, so for one the button is pressed and inactive.}
   }
-code {/// FLTK: `labeltypemenu[]` (`nodes/Widget_Node.cxx`) -- 5 real
-/// entries, matching `WidgetNode.labeltype`'s own raw-.fl-keyword
-/// convention (same shape as `boxtype`/`downBoxtype`). The *names*
-/// (`wpGuiLabeltype`'s own menu text) are literal `MenuItem \{\}`
-/// children, not a `setup\{\}` snippet, so
-/// `fluid.instantiate.applyMenuItems()` populates this Choice's live-
-/// canvas rendering too, not just its generated D -- only the index->keyword lookup stays
-/// here, in the same order the `MenuItem \{\}` children are declared in.
-private immutable string[5] labeltypeKeywords =
+code {private immutable string[5] labeltypeKeywords =
     ["NORMAL_LABEL", "SHADOW_LABEL", "ENGRAVED_LABEL", "EMBOSSED_LABEL", "NO_LABEL"];}
   {
+    comment {The `.fl` keyword each item of the Label Type choice (`wpGuiLabeltype`)
+stands for, in the order of its MenuItem children.}
   }
 Function {propagateLoadFunc(Node n)}
   {
@@ -1243,11 +1058,8 @@ if (wn is null) return;
 
 tabsWizard.value(widgetTabs);
 
-// FLTK: propagate_load()'s own reparenting logic -- widgetTabGrid/
-// widgetTabGridChild only sit inside widgetTabs's own children list
-// (and therefore only show a tab button at all) while applicable;
-// otherwise parked in widgetTabsRepo. Group.add() already detaches
-// from any current parent first.
+// The Grid pages are in widgetTabs, and show a tab, only for a Grid or a
+// Grid's child; otherwise they wait in widgetTabsRepo.
 auto gridSelf = cast(GridNode) wn;
 if (gridSelf !is null)
   \{
@@ -1303,8 +1115,7 @@ if (parentFlex !is null)
     wpGuiFlexp.show();
     int idx = cast(int) parentFlex.children.countUntil(wn);
     int fixedSize = flexFixedSizeOf(parentFlex, idx);
-    widgetFlexFixed.value(fixedSize > 0);
-    widgetFlexSize.value(fixedSize > 0 ? fixedSize : (parentFlex.typeWord == "VERTICAL" ? wn.h : wn.w));
+    widgetFlexSize.value(fixedSize);
   \}
 else
   \{
@@ -1351,8 +1162,7 @@ if (winNode !is null)
     wpGuiXclass.show();
     xclassInput.value(winNode.xclass);
     xclassBorder.value(!winNode.noBorder_);
-    xclassModal.value(winNode.modal_);
-    xclassNonmodal.value(winNode.nonModal_);
+    xclassBehavior.value(winNode.modal_ ? 2 : winNode.nonModal_ ? 1 : 0);
   \}
 else
   \{
@@ -1360,15 +1170,8 @@ else
     wpGuiXclass.hide();
   \}
 
-// A shortcut only means something on the 4 widget kinds that actually
-// have a `shortcut()` -- matches FLTK's own `wp_gui_shortcut` LOAD
-// callback exactly (`is_button()`/`Input_Node`/`Value_Input_Node`/
-// `Text_Display_Node`, `widget_panel.fl`'s own `Fl_Shortcut_Button`
-// callback in real FLTK), which hides both the button and its label
-// group for anything else -- e.g. a `Box`/`Group`/project-tree entry
-// must not show this field editable-looking but with no
-// effect. Dispatches on the *live* widget, same pattern
-// `loadValuesFields()` already uses for Slider/Valuator-only fields.
+// Shortcut: shown only for the widgets that have one (buttons, inputs,
+// value inputs and text displays), going by the live widget's class.
 auto shortcutLiveW = liveTree_.widgetOf.get(wn, null);
 auto mi0 = cast(MenuItemNode) wn;
 bool hasShortcutField = (mi0 !is null && cast(SubmenuNode) mi0 is null)
@@ -1387,16 +1190,9 @@ else
   \}
 
 auto mi = cast(MenuItemNode) wn;
-// FLTK's own cb_Resizable/cb_Hotspot LOAD branches both deactivate
-// their control on `numselected > 1` -- neither can meaningfully
-// apply to more than one widget's own single "is *this* the resizable
-// child" or "is *this* the hotspot" flag (both are dual-purpose:
-// Resizable is real Group-relative state, Hotspot's own store branch
-// walks the whole window clearing every *other* widget's flag). This
-// port's own store-side callbacks already stayed single-target for
-// exactly that reason -- see the "---- widget_tabs ----" comment
-// block; wiring the matching LOAD-side graying here so the control
-// doesn't look falsely editable-for-everyone during a multi-selection.
+// Resizable and Hotspot set one widget only: a group has one resizable
+// child, a window one hotspot. They are greyed out while more than one
+// widget is selected.
 int numWidgetsSelected = cast(int) selectedWidgetNodes().length;
 if (mi !is null)
   \{
@@ -1409,22 +1205,24 @@ else
     attrHeadline.hide();
     attrResizable.show();
     attrResizable.value(wn.resizableFlag);
-    if (numWidgetsSelected > 1) attrResizable.deactivate();
+    // A Flex or Grid places its children itself: Resizable has no
+    // effect on a widget in one.
+    if (numWidgetsSelected > 1 || cast(FlexNode) wn.parent !is null || cast(GridNode) wn.parent !is null)
+      attrResizable.deactivate();
     else attrResizable.activate();
   \}
 attrVisible.value(!wn.hidden);
 attrActive.value(!wn.deactivated);
-// FLTK's own cb_Hotspot returns immediately after deactivating on
-// numselected > 1, leaving the label/value showing whatever they last
-// did rather than resetting them -- replicated faithfully, not
-// "fixed" to always redisplay the primary widget's own state.
+// Greyed out during a multi-selection, still showing what it showed last.
 if (numWidgetsSelected > 1)
   \{
     attrHotspot.deactivate();
   \}
 else
   \{
-    attrHotspot.label(mi !is null ? "divider" : "Hotspot");
+    attrHotspot.label(mi !is null ? "Divider" : "Hotspot");
+    attrHotspot.tooltip(mi !is null ? "Draw a line under this item, separating it from the next one."
+        : "Center the window under this widget.");
     attrHotspot.value(wn.hotspotFlag);
     attrHotspot.activate();
   \}
@@ -1439,7 +1237,7 @@ if (labelfontIdx < 0 || labelfontIdx > 15) labelfontIdx = 0;
 styleLabelFont.value(labelfontIdx);
 styleLabelSize.value(wn.labelsize > 0 ? wn.labelsize : shown !is null ? shown.labelsize() : 14);
 \{
-  Color c = wn.labelcolorRaw >= 0 ? cast(Color) wn.labelcolorRaw
+  Color c = wn.labelcolorRaw != -1 ? cast(Color) wn.labelcolorRaw
       : shown !is null ? shown.labelcolor() : black;
   wLabelcolor.color(c);
   wLabelcolor.labelcolor(contrast(black, c));
@@ -1451,7 +1249,7 @@ string boxKeyword = wn.hasBoxtype ? wn.boxtype
 int boxIdx = boxKeyword.length ? cast(int) boxtypeNames.countUntil(boxKeyword) : -1;
 if (boxIdx >= 0) styleBox.value(styleBoxMenuIdx[boxIdx]);
 \{
-  Color c = wn.color >= 0 ? cast(Color) wn.color
+  Color c = wn.color != -1 ? cast(Color) wn.color
       : shown !is null ? shown.color() : backgroundColor;
   wColor.color(c);
   wColor.labelcolor(contrast(black, c));
@@ -1467,7 +1265,7 @@ string downBoxKeyword = wn.downBoxtype;
 int downBoxIdx = downBoxKeyword.length ? cast(int) boxtypeNames.countUntil(downBoxKeyword) : -1;
 if (downBoxIdx >= 0) styleDownbox.value(styleDownboxMenuIdx[downBoxIdx]);
 \{
-  Color c = wn.selectionColor >= 0 ? cast(Color) wn.selectionColor
+  Color c = wn.selectionColor != -1 ? cast(Color) wn.selectionColor
       : shown !is null ? shown.selectionColor() : selectionColor;
   wSelectcolor.color(c);
   wSelectcolor.labelcolor(contrast(black, c));
@@ -1484,7 +1282,7 @@ if (downBoxIdx >= 0) styleDownbox.value(styleDownboxMenuIdx[downBoxIdx]);
 \{
   Color shownTextColor = black;
   if (shown !is null) getTextColor(shown, shownTextColor);
-  Color c = wn.textcolorRaw >= 0 ? cast(Color) wn.textcolorRaw : shownTextColor;
+  Color c = wn.textcolorRaw != -1 ? cast(Color) wn.textcolorRaw : shownTextColor;
   wTextcolor.color(c);
   wTextcolor.labelcolor(contrast(black, c));
 \}
@@ -1557,14 +1355,9 @@ else
     cppSubtypeChoice.deactivate();
   \}
 cppSubtypeChoice.redraw();
-// FLTK's own cb_10 (the Name field) hides itself entirely once more
-// than one widget is selected, rather than merely deactivating like
-// Resizable/Hotspot above -- a name is unique per widget, so there is
-// no single value to display, let alone edit, across a multi-
-// selection. Its own LOAD branch also drives the whole panel's title
-// bar ("Widget Properties (%d widgets)" vs. "<title> Properties"),
-// replicated here too rather than leaving the title stuck on
-// whichever widget happened to be primary.
+// The Name field is hidden during a multi-selection, as a name belongs
+// to one widget. The panel's title names the widget, or the number of
+// widgets selected.
 if (numWidgetsSelected == 1)
   \{
     cppNameInput.value(wn.instanceName);
@@ -1644,12 +1437,12 @@ else
     wWhenBox.label(whenSymbolName(whenN));
   \}
 
-// ---- Availability gating (FLTK: each control's own LOAD branch) ----
+// ---- Which controls can be used ----
 // A control that means nothing for the selected node is greyed out (or
 // hidden, above) rather than left looking editable.
 \{
   bool isWindow = winNode !is null;
-  // FLTK's `is_true_widget()`: false only for menu items.
+  // A menu item is not a widget of its own.
   bool trueWidget = !isMenuItem;
   void gate(Widget w, bool on) \{ if (on) w.activate(); else w.deactivate(); \}
 
@@ -1658,8 +1451,7 @@ else
   gate(widgetDeimageInput, !isWindow);
   gate(widgetDeimageBrowse, !isWindow);
 
-  // FLTK's `align_cb()`/`align_position_cb()`/`align_text_image_cb()`:
-  // a menu item has no label alignment of its own.
+  // A menu item has no label alignment of its own.
   gate(alignClipBtn, !isMenuItem);
   gate(alignWrapBtn, !isMenuItem);
   showInside(align_, !isMenuItem);
@@ -1681,18 +1473,18 @@ else
   gate(wSelectcolor, !isMenuItem);
   gate(wSelectcolorMenu, !isMenuItem);
 
-  // Down Box: FLTK's `Button_Node` (every button, and every menu item,
-  // since `Menu_Item_Node` derives from it), `Input_Choice_Node` and
-  // `Menu_Manager_Node`.
+  // Down Box: buttons, menu items, input choices and menu widgets.
   gate(styleDownbox, isMenuItem || cast(Button) liveForGating !is null
       || cast(InputChoice) liveForGating !is null
       || cast(Menu_) liveForGating !is null);
 
+  // A Markdown editor has a text size, but no text font or color of its own.
   bool hasText = widgetHasTextStuff(liveForGating);
-  gate(styleTextFont, hasText);
+  bool hasFont = hasText && cast(MarkdownEditor) liveForGating is null;
+  gate(styleTextFont, hasFont);
   gate(styleTextSize, hasText);
-  gate(wTextcolor, hasText);
-  gate(wTextcolorMenu, hasText);
+  gate(wTextcolor, hasFont);
+  gate(wTextcolorMenu, hasFont);
 
   gate(marginHorizontal, trueWidget);
   gate(marginVertical, trueWidget);
@@ -1701,12 +1493,7 @@ else
       {
       }
   }
-code {/// FLTK: `Widget_Node::textstuff()` returns non-zero (the widget has a
-/// text font/size/color of its own, separate from its label) only for
-/// the node kinds overriding it: inputs, text displays, value inputs/
-/// outputs/sliders, spinners, counters, browsers, HTML and Markdown views, terminals,
-/// input choices and menu widgets.
-private bool widgetHasTextStuff(Widget w)
+code {private bool widgetHasTextStuff(Widget w)
 \{
     return cast(Input_) w !is null
         || cast(TextDisplay) w !is null
@@ -1718,52 +1505,38 @@ private bool widgetHasTextStuff(Widget w)
         || cast(Browser_) w !is null
         || cast(HtmlView) w !is null
         || cast(MarkdownView) w !is null
+        || cast(MarkdownEditor) w !is null
         || cast(Terminal) w !is null
         || cast(InputChoice) w !is null
         || cast(Menu_) w !is null;
 \}}
   {
+    comment {Whether `w` has a text font, size and color of its own, apart from its
+label's: inputs, text displays, value inputs, outputs and sliders,
+spinners, counters, browsers, HTML and Markdown views, Markdown editors
+(a text size only), terminals, input choices and menu widgets.}
   }
-code {/// FLTK's own `whenmenu[]` (`Widget_Node.cxx`) is a single
-/// Fl_Menu_Button popup mixing 5 individually-toggleable bits
-/// (Changed/Not Changed/Release/Enter Key/Closed, `menuToggle`) with 4
-/// non-toggle presets that set the whole value at once (Never/Release
-/// Always/Enter Key Always/Enter Key Changed) -- FLTK tells a preset
-/// apart from a toggle pick via `mvalue()->argument()` (each preset's
-/// own void*-cast numeric payload). This port's MenuItem has no such
-/// per-item payload slot at all (see CONVENTIONS.md's "callbacks are D
-/// delegates" note), so `onUserDataWhenChanged()` uses pointer identity
-/// against this held array instead -- the direct D-shaped equivalent,
-/// not a design compromise. `menu(MenuItem[])` retains the array by
-/// reference (see fl.menu_.d's own doc comment), so later .set()/
-/// .clear() calls on it are reflected in the live popup automatically.
-private MenuItem[10] whenMenuItems_;
-
-/// FLTK's own `set_whenmenu(int n)` (`widget_panel_callbacks.cxx`) --
-/// checks/unchecks the 5 toggle items in `whenMenuItems_` to match bits
-/// in `n`, leaving the 4 preset items untouched (they're not toggles,
-/// so FLTK never checks/unchecks them either).
-private void setWhenMenu(int n)
+code {private MenuItem[10] whenMenuItems_;}
+  {
+    comment {The items of the When menu: five on/off items for the bits (Changed,
+Not Changed, Release, Enter Key, Closed) and four presets that set the
+whole value (Never, Release Always, Enter Key Always, Enter Key
+Changed). The menu keeps a reference to this array, so checking an item
+here shows in the menu; `onUserDataWhenChanged()` tells the items apart
+by their place in it.}
+  }
+code {private void setWhenMenu(int n)
 \{
   if (n & whenChanged) whenMenuItems_[0].set(); else whenMenuItems_[0].clear();
   if (n & whenNotChanged) whenMenuItems_[1].set(); else whenMenuItems_[1].clear();
   if (n & whenRelease) whenMenuItems_[2].set(); else whenMenuItems_[2].clear();
   if (n & whenEnterKey) whenMenuItems_[3].set(); else whenMenuItems_[3].clear();
   if (n & whenClosed) whenMenuItems_[4].set(); else whenMenuItems_[4].clear();
-\}
-
-/// FLTK's own `when_symbol_name(int n)` (`Widget_Node.cxx`) -- same
-/// table/special-case structure (an exact-16 match prints `whenClosed`
-/// alone rather than falling through to `table[16&15=0]` = `whenNever`
-/// plus the `| whenClosed` suffix every other `whenClosed`-combined
-/// value gets), but displaying fldtk's own bare D constant spelling
-/// (`whenChanged`, not `FL_WHEN_CHANGED`) -- this label exists
-/// specifically to show a Fluid user which `when()` constant(s) the
-/// current selection corresponds to, so it should teach the D
-/// vocabulary a Fluid-generated program actually uses, matching the
-/// same standing rule CONVENTIONS.md's convention apply to the demo/test
-/// samples (`source/test/boxtype.d` etc.).
-private string whenSymbolName(int n)
+\}}
+  {
+    comment {Checks the When menu's five on/off items to match the bits of `n`.}
+  }
+code {private string whenSymbolName(int n)
 \{
   static immutable string[16] table = [
     "whenNever", "whenChanged", "whenNotChanged",
@@ -1780,18 +1553,12 @@ private string whenSymbolName(int n)
   string sym = table[n & 15];
   if (n & whenClosed) sym ~= " | whenClosed";
   return sym;
-\}
-
-/// FLTK's own "When" Fl_Menu_Button store branch. Picking one of the 4
-/// non-toggle presets sets the whole value directly (identified by
-/// pointer identity against `whenMenuItems_[5..8]`, see that field's
-/// own doc comment); picking one of the 5 toggles instead recomputes
-/// `n` by OR-ing together every currently-checked toggle's own bit.
-/// Loops every selected widget now, matching FLTK's own `cb_When()`
-/// (`widget_panel.cxx`, `for (Widget_Node *q : all_selected_widgets())
-/// q->o->when(n);`) -- the same `n` is written to every selected node,
-/// no per-node read-back, matching FLTK's own real shape exactly.
-private void onUserDataWhenChanged()
+\}}
+  {
+    comment {The `when()` value `n` written as the constants a program uses, such as
+`whenRelease | whenClosed`, for the label next to the When menu.}
+  }
+code {private void onUserDataWhenChanged()
 \{
   int n = 0;
   auto picked = userDataWhen.mvalue();
@@ -1816,6 +1583,9 @@ private void onUserDataWhenChanged()
     wn.whenRaw = n;
 \}}
   {
+    comment {The When menu: a preset sets the whole value, an on/off item makes the
+value from the items that are checked. Sets it in every selected
+widget.}
   }
 Function {propagateLoadComment(Node n)}
   {
@@ -1881,8 +1651,7 @@ tabsWizard.value(codeTabs);
 codeText.buffer().text(nd.instanceName);
 codeComment.buffer().text(nd.comment);
 thePanel.label("Code Properties");
-// FLTK also restores cursor_position()/scroll row+col here -- see
-// codeText's own callback comment for why that's not ported.}
+// The editor opens at the top, not where its cursor was last.}
       {
       }
   }
@@ -1896,51 +1665,112 @@ Function current()
       {
       }
   }
+Function {showBlockPage(BlockKind kind)}
+  {
+    comment {Shows the tab, and on the D tab the page, that holds the
+current widget's block of kind `kind`: the GUI tab for its position,
+size and label, the D tab for its name, and the comment, setup,
+finalize or callback page for that code. Called when the cursor enters
+a block in the Code Editor.}
+    return_type void
+    open
+  }
+  {
+    code {if (cast(WidgetNode) primaryNode_ is null) return;
+Widget tab = wpCppTab;
+Button page;
+switch (kind)
+\{
+  case BlockKind.comment: page = codeChoice0; break;
+  case BlockKind.setup: page = codeChoice3; break;
+  case BlockKind.finalize: page = codeChoice4; break;
+  case BlockKind.menuCallback, BlockKind.widgetCallback: page = codeChoice5; break;
+  case BlockKind.name: break;
+  case BlockKind.args: tab = wpGuiTab; break;
+  default: return;
+\}
+if (widgetTabs.value() !is tab)
+\{
+  widgetTabs.value(tab);
+  widgetTabs.redraw();
+\}
+if (page !is null && page.active() && !page.value())
+\{
+  page.setonly();
+  page.doCallback();
+\}}
+      {
+      }
+  }
 Function refreshCodeFromNode()
   {
-    comment {Reloads just the code buffer's text from current()'s own
-instanceName -- called by gui_main.d after its poll timer pulls in a
-change an external editor made to the currently-selected node,
-without disturbing the rest of the dialog's own load state. Matches
-`widget_panel.d`'s (`WidgetPanelDialog`) own method of the same name.}
+    comment {Reloads just the code editors' text from current()'s node (a Code
+node's text, a widget's name, setup, finalize and callback code, the
+node's comment or a Comment node's text, a Conditional node's header, a Function's signature and return type, a Class's name and base), leaving the
+rest of the panel as it is. Called by gui_main.d after its poll timer pulls in a change an external editor
+made to the selected node, and while code is typed in the Code Editor.}
     return_type void
     open
   }
   {
     code {if (primaryNode_ is null) return;
+void put(TextEditor e, string text)
+\{
+  if (e.buffer().text() != text) e.buffer().text(text);
+\}
 if (auto con = cast(CodeNode) primaryNode_)
-  \{
-    codeText.buffer().text(con.instanceName);
-  \}}
+\{
+  put(codeText, con.instanceName);
+  put(codeComment, con.comment);
+\}
+if (auto cmn = cast(CommentNode) primaryNode_)
+  put(commentText, cmn.instanceName);
+if (auto fn = cast(FunctionNode) primaryNode_)
+\{
+  put(funcComment, fn.comment);
+  put(funcNameArgs, fn.instanceName);
+  put(funcReturnType, fn.returnType);
+\}
+if (auto cls = cast(ClassNode) primaryNode_)
+\{
+  put(classComment, cls.comment);
+  if (classNameInput.value() != cls.instanceName) classNameInput.value(cls.instanceName);
+  if (classBaseInput.value() != cls.baseClass) classBaseInput.value(cls.baseClass);
+\}
+if (auto cond = cast(ConditionalNode) primaryNode_)
+\{
+  put(conditionalComment, cond.comment);
+  if (conditionalHeader.value() != cond.instanceName) conditionalHeader.value(cond.instanceName);
+\}
+if (auto wn = cast(WidgetNode) primaryNode_)
+\{
+  put(wComment, wn.comment);
+  codeChoice0.labelfont(wn.comment.length ? helveticaBoldItalic : helvetica);
+  codeChoice0.redraw();
+  if (cppNameInput.value() != wn.instanceName) cppNameInput.value(wn.instanceName);
+  put(vCodeInput2, wn.setupCode);
+  put(vCodeInput3, wn.finalizeCode);
+  put(wCallback, wn.callback);
+  codeChoice3.labelfont(wn.setupCode.length ? helveticaBoldItalic : helvetica);
+  codeChoice4.labelfont(wn.finalizeCode.length ? helveticaBoldItalic : helvetica);
+  codeChoice5.labelfont(wn.callback.length ? helveticaBoldItalic : helvetica);
+  codeChoice3.redraw();
+  codeChoice4.redraw();
+  codeChoice5.redraw();
+\}}
       {
       }
   }
 Function {wireEditHooks(Widget root)}
   {
-    comment {Recursively wraps every leaf widget's own callback under
-`root` so it fires `onBeforeEdit()` before and, after the field's own
-callback (which only ever updates the *Node* model -- most fields loop
-`selectedWidgetNodes()`/etc now (see the "---- widget_tabs ----"
-comment block above for which fields do and don't), but never touch the
-live canvas widget directly either way), a generic model->live-widget
-re-sync, then
-`onEdited()` -- see the "gui_main.d integration surface" comment above
-for why this walks the whole tree instead of hand-threading a sync
-call into each of this file's own ~100 individual field callbacks.
-Called once, by gui_main.d, right after `make_widget_panel()` returns
-(`wireEditHooks(widgetTabs)` -- not `thePanel` itself, so the bottom
-bar's own `liveModeCb`/`overlayCb`/`okCb` stay exactly as gui_main.d
-wired them, not double-wrapped).
-
-This generic re-sync is load-bearing: without it, every field
-(`wpGuiLabel`, `wpGuiLabeltype`,
-`widgetXInput`/`Y`/`W`/`H`, box/color/align/when, image -- everything)
-would silently regress to
-Node-only edits with zero live effect. It lives here, generically, in the one place every field's callback
-already funnels through, matching the earlier, now-retired
-`widget_panel.d` (`WidgetPanelDialog.syncCurrentToLive()`,
-`instantiate.d`'s own `applyProperties()` doc comment still describes
-it).}
+    comment {Wraps the callback of every widget under `root`, recursively: first
+`onBeforeEdit()` (`onBeforeTextEdit()` for a text field), then the
+field's own callback, then the edited nodes applied to their live
+widgets on the canvas, then `onEdited()`. The fields' own callbacks
+change only the nodes, so this one place keeps the canvas in step with
+every field. `gui_main.d` calls it after `make_widget_panel()`, for
+`tabsWizard` and for `widgetTabsRepo` (so not for the bottom bar's
+buttons).}
     return_type void
     open
   }
@@ -1982,24 +1812,11 @@ root.callback((w) \{
   foreach (wn; selectedWidgetNodes())
     geometryBefore[wn] = [wn.x, wn.y, wn.w, wn.h];
   orig(w);
-  // Generic model->live-widget re-sync -- see this function's own doc
-  // comment above. Loops every selected `WidgetNode`, not just the
-  // primary/current one, matching FLTK's own multi-select field
-  // callbacks (`for (Widget_Node *q : Fluid.proj.tree.all_selected_
-  // widgets()) ...`) now that the field callbacks below actually mutate
-  // every selected node's own model, not just `currentWidgetNode_`'s.
-  // Safe to run unconditionally even for a field that stayed single-
-  // target on purpose (Name, Resizable, Hotspot, ...): `applyProperties()`
-  // re-applies a node's own model to its own widget, so it's a no-op for
-  // every node whose model this callback didn't actually touch.
-  // `applyXywh` is `false` for a selected top-level `WindowNode`: that Node's own
-  // `x`/`y` is its editor-session *screen* position, not meaningful
-  // geometry to `.resize()` the live canvas window to (matches
-  // `instantiate()`'s own root-window call in `instantiate.d`) -- and,
-  // more importantly, `applyProperties()`'s `hidden`/`deactivated`
-  // handling would otherwise call `.hide()`/`.deactivate()` on the
-  // canvas window itself. `liveTree_`'s own map only ever has an entry
-  // once a project is actually loaded.
+  // Applies every selected node to its live widget; a node the field
+  // didn't change comes out the same. For a top-level window the
+  // position, Hidden and Inactive are left out: its x and y are where it
+  // sits on the screen, and hiding or deactivating it would act on the
+  // canvas window itself.
   bool gridCellChanged = false;
   foreach (wn; selectedWidgetNodes())
     if (auto liveW = liveTree_.widgetOf.get(wn, null))
@@ -2024,58 +1841,23 @@ root.callback((w) \{
   // neither saved nor generated. The live widget already has the value.
   foreach (wn; selectedWidgetNodes())
     clearDefaultProperties(wn);
-  // A menu item has no live widget of its own: as in FLTK's
-  // `Widget_Node::redraw()`, an edit to one rebuilds the menu it sits in.
+  // A menu item has no live widget of its own: an edit to one rebuilds
+  // the menu it sits in.
   foreach (wn; selectedWidgetNodes())
     if (cast(MenuItemNode) wn !is null)
       refreshLiveMenuOf(wn);
   if (gridCellChanged) widgetTabGridChild.load(currentWidgetNode_);
   if (onEdited !is null) onEdited();
-  if (typing)
-  \{
-    // Settled by settleCheck() once the focus leaves this field.
-    settlePending_ = w;
-    if (!settleCheckAdded_)
-    \{
-      addCheck(() \{ settleCheck(); \});
-      settleCheckAdded_ = true;
-    \}
-  \}
-  else if (onEditSettled !is null)
-    onEditSettled();
 \});}
-      {
-      }
-  }
-Function settleCheck()
-  {
-    comment {Runs after every pass of the event loop (`addCheck()`): once the
-text field being typed in has lost the focus, its edit is complete and
-`onEditSettled` is called. A ValueInput's focus sits in its embedded
-input, hence `contains()`.}
-    return_type void
-    open
-  }
-  {
-    code {if (settlePending_ is null) return;
-auto f = fl.core.focus();
-if (f !is null && (f is settlePending_ || settlePending_.contains(f))) return;
-settlePending_ = null;
-if (onEditSettled !is null) onEditSettled();}
       {
       }
   }
 Function {load(Node[] selected, LiveTree live, string projectDir)}
   {
-    comment {FLTK: propagate_load(), cascading LOAD through the whole
-panel on every selection change. `selected` is the full
-multi-selection; the "current_widget" this panel's fields load *from*
-is FLTK's own convention of "the last selected node"
-(`selected[$ - 1]`). Matches `widget_panel.d`'s (`WidgetPanelDialog`)
-own `load()` method of the same name and signature, minus its
-explicit "nothing selected" field-blanking branch -- see this
-function's own trailing comment for why that's a disclosed
-simplification here, not a silent one.}
+    comment {Shows the page for `selected`, the whole selection; the fields show
+its last node (`selected[$ - 1]`). With nothing selected, or a node
+kind with no page of its own (a bare root Group), the page loaded last
+stays.}
     return_type void
     open
   }
@@ -2118,11 +1900,8 @@ if (auto con = cast(CodeNode) n)
     propagateLoadCode(n);
     return;
   \}
-// Nothing selected, or a node kind with no property page of its own
-// (e.g. a bare root Group) -- unlike `widget_panel.d`'s own `load()`,
-// there's no explicit field-blanking branch here: the dialog just
-// keeps showing whichever page loaded last. A disclosed
-// simplification, not a silent gap.}
+// Nothing selected, or a node kind with no page of its own (a bare
+// root Group): the page loaded last stays.}
       {
       }
   }
@@ -2134,12 +1913,8 @@ Function make_widget_panel()
   {
     Window thePanel
       {
-        comment {Use a Double Window to avoid flickering. Named (FLTK's
-own node here is anonymous) so the growing set of converted-page
-propagateLoadX() functions can reach it directly (`thePanel.label(...)`)
--- FLTK's own `the_panel` global is assigned from widget_panel.h/
-.cxx's own hand-written glue, deliberately not copied into this
-project.}
+        comment {A double-buffered window, so the panel doesn't flicker while its pages
+change.}
         xywh {491 188 420 400}
         labelsize 11
         align 80
@@ -2665,7 +2440,7 @@ h, ph, sh, ch, and i}
                       }
                     Group wpGuiFlexp
                       {
-                        label {Flex Parent:}
+                        label {Flex:}
                         comment {This group is only visible if the parent is a Flex widget}
                         xywh {95 150 314 20}
                         labelfont 1
@@ -2674,12 +2449,12 @@ h, ph, sh, ch, and i}
                         hide
                       }
                       {
-                        ValueInput widgetFlexSize
+                        Input widgetFlexSize
                           {
                             label {Size:}
-                            callback {bool isFixed = widgetFlexFixed.value() != 0;
-int size = isFixed ? cast(int) widgetFlexSize.value() : 0;
+                            callback {int size = widgetFlexSize.value();
 if (size < 0) size = 0;
+widgetFlexSize.value(size);
 foreach (wn; selectedWidgetNodes())
 \{
   auto parentFlex = cast(FlexNode) wn.parent;
@@ -2688,28 +2463,11 @@ foreach (wn; selectedWidgetNodes())
   flexSetFixedSize(parentFlex, idx, size);
 \}}
                             xywh {95 150 55 20}
+                            class FormulaInput
                             labelsize 11
                             textsize 11
                             align 5
-                            tooltip {Fixed Width or Height for a horizontal or vertical Flex Parent.}
-                          }
-                        CheckButton widgetFlexFixed
-                          {
-                            label {fixed}
-                            callback {bool isFixed = widgetFlexFixed.value() != 0;
-int size = isFixed ? cast(int) widgetFlexSize.value() : 0;
-if (size < 0) size = 0;
-foreach (wn; selectedWidgetNodes())
-\{
-  auto parentFlex = cast(FlexNode) wn.parent;
-  if (parentFlex is null) continue;
-  int idx = cast(int) parentFlex.children.countUntil(wn);
-  flexSetFixedSize(parentFlex, idx, size);
-\}}
-                            xywh {155 150 55 20}
-                            down_box DOWN_BOX
-                            labelsize 11
-                            tooltip {If checked, the size of the widget stays fixed.}
+                            tooltip {The fixed width of the widget in a row, or its fixed height in a column. 0: not fixed; the widgets that aren't fixed share the rest of the row or column.}
                           }
                         Box {}
                           {
@@ -2736,6 +2494,7 @@ foreach (wn; selectedWidgetNodes())
   wn.hasSliderSize = true;
 \}}
                             xywh {95 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             align 5
@@ -2751,6 +2510,7 @@ foreach (wn; selectedWidgetNodes())
   wn.hasMinimum = true;
 \}}
                             xywh {155 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             align 5
@@ -2766,6 +2526,7 @@ foreach (wn; selectedWidgetNodes())
   wn.hasMaximum = true;
 \}}
                             xywh {215 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             value {1}
@@ -2782,6 +2543,7 @@ foreach (wn; selectedWidgetNodes())
   wn.hasStep = true;
 \}}
                             xywh {275 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             align 5
@@ -2797,6 +2559,7 @@ foreach (wn; selectedWidgetNodes())
   wn.hasValue = true;
 \}}
                             xywh {335 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             align 5
@@ -2819,51 +2582,56 @@ foreach (wn; selectedWidgetNodes())
                         hide
                       }
                       {
-                        ValueInput marginsLeft
+                        Input marginsLeft
                           {
                             label {Left:}
                             callback {onFlexMarginChanged(0);}
                             xywh {95 185 55 20}
+                            class FormulaInput
                             labelsize 11
                             textsize 11
                             align 5
                             tooltip {Left margin in group.}
                           }
-                        ValueInput marginsTop
+                        Input marginsTop
                           {
                             label {Top:}
                             callback {onFlexMarginChanged(1);}
                             xywh {155 185 55 20}
+                            class FormulaInput
                             labelsize 11
                             textsize 11
                             align 5
                             tooltip {Top margin in group.}
                           }
-                        ValueInput marginsRight
+                        Input marginsRight
                           {
                             label {Right:}
                             callback {onFlexMarginChanged(2);}
                             xywh {215 185 55 20}
+                            class FormulaInput
                             labelsize 11
                             textsize 11
                             align 5
                             tooltip {Right margin in group.}
                           }
-                        ValueInput marginsBottom
+                        Input marginsBottom
                           {
                             label {Bottom:}
                             callback {onFlexMarginChanged(3);}
                             xywh {275 185 55 20}
+                            class FormulaInput
                             labelsize 11
                             textsize 11
                             align 5
                             tooltip {Bottom margin in group.}
                           }
-                        ValueInput marginsGap
+                        Input marginsGap
                           {
                             label {Gap:}
                             callback {onFlexMarginChanged(4);}
                             xywh {335 185 55 20}
+                            class FormulaInput
                             labelsize 11
                             textsize 11
                             align 5
@@ -2890,63 +2658,66 @@ foreach (wn; selectedWidgetNodes())
                             label {Minimum Size:}
                             callback {onSizeRangeChanged();}
                             xywh {95 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             maximum {2048}
                             step {1}
                             align 5
-                            tooltip {The size of the slider.}
+                            tooltip {The smallest width the window can be resized to, in pixels. With all four Size Range fields at 0, the window works out its own minimum from its resizable widget.}
                           }
                         ValueInput sizerangeMinH
                           {
                             callback {onSizeRangeChanged();}
                             xywh {155 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             maximum {2048}
                             step {1}
                             align 5
-                            tooltip {The minimum value of the widget.}
+                            tooltip {The smallest height the window can be resized to, in pixels. With all four Size Range fields at 0, the window works out its own minimum from its resizable widget.}
                           }
                         Button sizerangeMinSet
                           {
                             label {set}
-                            callback {// FLTK: fills Min Size from the window's own current live
-// w()/h() -- no live-canvas-widget access in this file yet (see the
-// module-level "widget_tabs" comment above).}
+                            callback {copyWindowSizeToSizeRange(false);}
                             xywh {215 185 25 20}
                             labelsize 11
+                            tooltip {Copy the window's current width and height into Minimum Size.}
                           }
                         ValueInput sizerangeMaxW
                           {
                             label {Maximum Size:}
                             callback {onSizeRangeChanged();}
                             xywh {245 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             maximum {2048}
                             step {1}
                             align 5
-                            tooltip {The maximum value of the widget.}
+                            tooltip {The largest width the window can be resized to, in pixels. 0: no limit.}
                           }
                         ValueInput sizerangeMaxH
                           {
                             callback {onSizeRangeChanged();}
                             xywh {305 185 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             maximum {2048}
                             step {1}
                             align 5
-                            tooltip {The resolution of the widget value.}
+                            tooltip {The largest height the window can be resized to, in pixels. 0: no limit.}
                           }
                         Button sizerangeMaxSet
                           {
                             label {set}
-                            callback {// FLTK: fills Max Size from the window's own current live
-// w()/h() -- see sizerangeMinSet's own callback comment above.}
+                            callback {copyWindowSizeToSizeRange(true);}
                             xywh {365 185 25 20}
                             labelsize 11
+                            tooltip {Copy the window's current width and height into Maximum Size.}
                           }
                         Box {}
                           {
@@ -2999,6 +2770,7 @@ Use 'Backspace' key to clear.}
 foreach (winNode; selectedWindowNodes())
   winNode.xclass = v;}
                             xywh {95 235 95 20}
+                            when 5
                             labelfont 1
                             labelsize 11
                             textsize 11
@@ -3017,32 +2789,42 @@ winNode.noBorder_ = xclassBorder.value() == 0;}
                             labelsize 11
                             tooltip {Add a border around the window.}
                           }
-                        LightButton xclassModal
+                        Choice xclassBehavior
                           {
-                            label {Modal}
                             callback {if (currentWidgetNode_ is null) return;
 auto winNode = cast(WindowNode) currentWidgetNode_;
 if (winNode is null) return;
-winNode.modal_ = xclassModal.value() != 0;
-if (winNode.modal_) winNode.nonModal_ = false;}
-                            xywh {260 235 55 20}
-                            selection_color 1
+immutable idx = xclassBehavior.value();
+winNode.nonModal_ = idx == 1;
+winNode.modal_ = idx == 2;}
+                            xywh {260 235 135 20}
+                            down_box BORDER_BOX
                             labelsize 11
-                            tooltip {Make the window modal.}
+                            textsize 11
+                            tooltip {How the window behaves next to the program's other windows.
+Normal: an ordinary window.
+Stays on top: stays above the program's other windows, which can still be used (a tool palette).
+Modal: stays on top, and the program's other windows take no input until it is closed (a dialog).}
                           }
-                        LightButton xclassNonmodal
                           {
-                            label {Nonmodal}
-                            callback {if (currentWidgetNode_ is null) return;
-auto winNode = cast(WindowNode) currentWidgetNode_;
-if (winNode is null) return;
-winNode.nonModal_ = xclassNonmodal.value() != 0;
-if (winNode.nonModal_) winNode.modal_ = false;}
-                            xywh {320 235 75 20}
-                            selection_color 1
-                            labelsize 11
-                            align 148
-                            tooltip {Make the window non-modal.}
+                            MenuItem {}
+                              {
+                                label {Normal}
+                                xywh {10 10 100 20}
+                                labelsize 11
+                              }
+                            MenuItem {}
+                              {
+                                label {Stays on top}
+                                xywh {10 10 100 20}
+                                labelsize 11
+                              }
+                            MenuItem {}
+                              {
+                                label {Modal}
+                                xywh {10 10 100 20}
+                                labelsize 11
+                              }
                           }
                       }
                     Group wpGuiAttributes
@@ -3082,12 +2864,12 @@ foreach (wn; selectedWidgetNodes())
                             callback {if (currentWidgetNode_ is null) return;
 auto wn = cast(WidgetNode) currentWidgetNode_;
 if (wn is null) return;
-wn.resizableFlag = attrResizable.value() != 0;}
+markResizable(wn, attrResizable.value() != 0, liveTree_);}
                             xywh {225 260 75 20}
-                            selection_color 1
+                            selection_color 0xff8c0000
                             labelsize 11
                             when 1
-                            tooltip {Make the widget resizable.}
+                            tooltip {Make this the widget that grows and shrinks when its window or group is resized; widgets past it move along. A window or group has one: turning this on turns it off for the others in the same window or group. On the window itself, everything in it scales while no widget in it is resizable. Has no effect on a widget in a Flex or Grid, which places its widgets itself.}
                           }
                         LightButton attrHeadline
                           {
@@ -3132,6 +2914,7 @@ if ((cast(MenuItemNode) wn) is null && wn.hotspotFlag)
 foreach (wn; selectedWidgetNodes())
   wn.tooltip = v;}
                         xywh {95 285 310 20}
+                        when 5
                         labelfont 1
                         labelsize 11
                         textsize 11
@@ -3187,6 +2970,7 @@ if (n <= 0) n = 14;
 foreach (wn; selectedWidgetNodes())
   wn.labelsize = n;}
                             xywh {247 40 49 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             value {14}
@@ -3355,6 +3139,7 @@ if (s <= 0) s = 14;
 foreach (wn; selectedWidgetNodes())
   wn.textsize = s;}
                             xywh {247 115 49 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             value {14}
@@ -3400,6 +3185,7 @@ applyTextColor(colorMenuValues[idx]);}
 foreach (wn; selectedWidgetNodes())
   wn.hLabelMargin = n;}
                             xywh {99 150 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             minimum {-127}
@@ -3415,6 +3201,7 @@ foreach (wn; selectedWidgetNodes())
 foreach (wn; selectedWidgetNodes())
   wn.vLabelMargin = n;}
                             xywh {159 150 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             minimum {-127}
@@ -3430,6 +3217,7 @@ foreach (wn; selectedWidgetNodes())
 foreach (wn; selectedWidgetNodes())
   wn.imageSpacing = n;}
                             xywh {219 150 55 20}
+                            when 5
                             labelsize 11
                             textsize 11
                             maximum {255}
@@ -3515,6 +3303,7 @@ foreach (wn; selectedWidgetNodes())
   wn.hasClassOverride = v.length > 0;
 \}}
                                 xywh {95 40 172 20}
+                                when 5
                                 labelfont 1
                                 labelsize 11
                                 textsize 11
@@ -3529,8 +3318,7 @@ if (primary is null) return;
 auto table = subtypesFor(primary.typeName);
 if (table is null || o.value() < 0 || o.value() >= cast(int) table.items.length) return;
 auto chosen = table.items[o.value()];
-// Applies to every selected widget of the same kind, like FLTK's
-// `q->subtypes() == m` test.
+// Applies to every selected widget of the same kind.
 foreach (wn; selectedWidgetNodes())
   \{
     if (subtypesFor(wn.typeName) !is table) continue;
@@ -3570,13 +3358,29 @@ foreach (wn; selectedWidgetNodes())
                                 callback {if (currentWidgetNode_ is null) return;
 auto wn = cast(WidgetNode) currentWidgetNode_;
 if (wn is null) return;
-wn.instanceName = cppNameInput.value();}
+// A new name is renamed in all the project's code; a name that isn't a
+// valid identifier is taken back. Empty makes the widget unnamed.
+string name = cppNameInput.value();
+string old = wn.instanceName;
+if (name == old) return;
+if (name.length && !isWidgetName(name))
+\{
+  cppNameInput.value(old);
+  fl.core.beep();
+  return;
+\}
+wn.instanceName = name;
+if (old.length && name.length)
+\{
+  renameInProject(projectRoots(), old, name);
+  refreshCodeFromNode();
+\}}
                                 xywh {95 65 235 20}
                                 labelfont 1
                                 labelsize 11
                                 textsize 11
                                 textfont 4
-                                tooltip {The name of the widget.}
+                                tooltip {The name of the widget: the variable that holds it. A new name is also changed everywhere the project's code uses the old one.}
                                 resizable
                               }
                             Choice cppAccessChoice
@@ -3725,7 +3529,6 @@ codeChoice0.redraw();}
                                 textcolor 59
                                 align 4
                                 when 1
-                                setup {o.buffer(new TextBuffer());}
                                 tooltip {Write a comment that will appear in the source code and in the widget tree overview.}
                                 resizable
                               }
@@ -3748,6 +3551,7 @@ foreach (wn; selectedWidgetNodes())
 \}
 codeChoice3.labelfont(v.length ? helveticaBoldItalic : helvetica);
 codeChoice3.redraw();}
+                                when 5
                                 xywh {15 120 390 235}
                                 box DOWN_BOX
                                 labelfont 1
@@ -3755,8 +3559,7 @@ codeChoice3.redraw();}
                                 textsize 11
                                 textfont 4
                                 align 4
-                                setup {o.buffer(new TextBuffer());
-enableHighlighting(o);
+                                setup {enableHighlighting(o);
 enableAutoIndent(o);}
                                 tooltip {D code that performs additional tasks to properly set up this widget, inserted right after it is created and its attributes are set, before any children are instantiated. Use 'o' to refer to the widget.}
                               }
@@ -3779,6 +3582,7 @@ foreach (wn; selectedWidgetNodes())
 \}
 codeChoice4.labelfont(v.length ? helveticaBoldItalic : helvetica);
 codeChoice4.redraw();}
+                                when 5
                                 xywh {15 120 390 235}
                                 box DOWN_BOX
                                 labelfont 1
@@ -3786,8 +3590,7 @@ codeChoice4.redraw();}
                                 textsize 11
                                 textfont 4
                                 align 4
-                                setup {o.buffer(new TextBuffer());
-enableHighlighting(o);
+                                setup {enableHighlighting(o);
 enableAutoIndent(o);}
                                 tooltip {D code inserted after this container and all its children have been instantiated, before its end(). Use 'o' to refer to the container. The split between setup and finalize only matters for a group or window with children; for any other widget the two would run one right after the other, so this page is only available for groups and windows.}
                               }
@@ -3814,6 +3617,7 @@ foreach (n; selectedNodes_)
   n.callback = c;
 codeChoice5.labelfont(c.length ? helveticaBoldItalic : helvetica);
 codeChoice5.redraw();}
+                                    when 5
                                     xywh {15 120 390 180}
                                     box DOWN_BOX
                                     labelfont 1
@@ -3821,8 +3625,7 @@ codeChoice5.redraw();}
                                     textsize 11
                                     textfont 4
                                     align 4
-                                    setup {o.buffer(new TextBuffer());
-enableHighlighting(o);
+                                    setup {enableHighlighting(o);
 enableAutoIndent(o);}
                                     tooltip {The code that runs when the widget is used. Use the variable name 'o' to access the widget itself; to call a shared function, write name(o);}
                                     resizable
@@ -3850,6 +3653,7 @@ enableAutoIndent(o);}
 foreach (n; selectedNodes_)
   n.userData = v;}
                                         xywh {95 307 158 20}
+                                        when 5
                                         labelfont 1
                                         labelsize 11
                                         textsize 11
@@ -3864,9 +3668,7 @@ foreach (n; selectedNodes_)
                                         xywh {260 307 145 20}
                                         labelfont 1
                                         labelsize 11
-                                        setup {// Labels use fldtk's own bare D constant spelling, not
-// FLTK's C `FL_*` macro name -- see CONVENTIONS.md's convention on
-// this standing rule for GUI text that names a constant.
+                                        setup {// The items are named as the constants a program uses.
 whenMenuItems_[0] = MenuItem("whenChanged", 0, null, menuToggle);
 whenMenuItems_[1] = MenuItem("whenNotChanged", 0, null, menuToggle);
 whenMenuItems_[2] = MenuItem("whenRelease", 0, null, menuToggle);
@@ -3947,6 +3749,7 @@ if (currentCommentNode_.instanceName != c)
     currentCommentNode_.instanceName = c;
   \}}
                         xywh {95 45 310 235}
+                        when 5
                         box DOWN_BOX
                         labelfont 1
                         labelsize 11
@@ -3954,8 +3757,6 @@ if (currentCommentNode_.instanceName != c)
                         textfont 6
                         textcolor 58
                         align 4
-                        setup {o.when(cast(When) (whenEnterKeyChanged | whenRelease));
-o.buffer(new TextBuffer());}
                         resizable
                       }
                     Group {}
@@ -3984,13 +3785,7 @@ string fname = filechooser(
   "Load Comment From File",
   "Can't open text file.",
   "",
-  // FLTK: Fluid.proj.projectfile_path() -- this project's
-  // current-project directory has no free-function accessor yet
-  // (see this file's own top comment on currentXNode_ tracking for
-  // the same "gui_main.d integration not wired in yet" reasoning);
-  // an empty fallback just means the chooser opens at its own
-  // platform default instead of the project's own directory.
-  "",
+  projectDir_,
   ""
 );
 if (fname.length)
@@ -4054,6 +3849,7 @@ auto nd = cast(ClassNode) currentClassNode_;
 if (nd is null) return;
 nd.prefix = o.value();}
                         xywh {95 50 305 20}
+                        when 5
                         labelfont 1
                         labelsize 11
                         textsize 11
@@ -4075,14 +3871,18 @@ if (filtered.length == 0) filtered = "MyClass";
 o.value(filtered);
 if (nd.instanceName != filtered)
   \{
+    // A new class name is renamed wherever the project names the class.
+    string old = nd.instanceName;
     nd.instanceName = filtered;
+    if (isWidgetName(old) && isWidgetName(filtered))
+      renameClassInProject(projectRoots(), old, filtered);
   \}}
                         xywh {95 75 305 20}
                         labelfont 1
                         labelsize 11
                         textsize 11
                         textfont 4
-                        tooltip {class name, must be a single D identifier}
+                        tooltip {The class name, a single D identifier. A new name is also changed everywhere the project names the class: its code, widgets of this class, other classes based on it, and function signatures.}
                       }
                     Input classBaseInput
                       {
@@ -4095,6 +3895,7 @@ if (nd.baseClass != o.value())
     nd.baseClass = o.value();
   \}}
                         xywh {95 100 305 20}
+                        when 5
                         labelfont 1
                         labelsize 11
                         textsize 11
@@ -4112,6 +3913,7 @@ if (currentClassNode_.comment != c)
     currentClassNode_.comment = c;
   \}}
                         xywh {95 125 305 110}
+                        when 5
                         box DOWN_BOX
                         labelfont 1
                         labelsize 11
@@ -4119,7 +3921,6 @@ if (currentClassNode_.comment != c)
                         textfont 6
                         textcolor 59
                         align 4
-                        setup {o.buffer(new TextBuffer());}
                         resizable
                       }
                   }
@@ -4152,6 +3953,7 @@ if (nd.instanceName != o.value())
     nd.instanceName = o.value();
   \}}
                         xywh {95 50 305 20}
+                        when 5
                         labelfont 1
                         labelsize 11
                         textsize 11
@@ -4168,6 +3970,7 @@ if (currentConditionalNode_.comment != c)
     currentConditionalNode_.comment = c;
   \}}
                         xywh {95 75 305 142}
+                        when 5
                         box DOWN_BOX
                         labelfont 1
                         labelsize 11
@@ -4175,14 +3978,6 @@ if (currentConditionalNode_.comment != c)
                         textfont 6
                         textcolor 59
                         align 4
-                        setup {o.buffer(new TextBuffer());
-// FLTK: o->add_key_binding(FL_Tab, 0, use_tab_navigation) --
-// use_tab_navigation() (still-unconverted, top of file) is itself a
-// no-op stub (`return 0;`, its own comment says "Allow widget
-// navigation on text fields with Tab" but it never actually does
-// anything beyond that -- returning 0 from an Fl_Text_Editor key
-// binding means "not handled, use the default"), so this key binding
-// has no real effect to port at all.}
                         tooltip {A comment written before the block in the generated code}
                         resizable
                       }
@@ -4222,11 +4017,6 @@ if (currentCodeNode_.instanceName != c)
   \{
     currentCodeNode_.instanceName = c;
   \}
-// FLTK also tracks cursor_position()/scroll row+col across
-// LOAD/store here (Code_Node::save_editor_state()); not ported --
-// same accepted, cosmetic-only gap panels/widget_panel.fl's own Code
-// section already has (the editor just opens at the top instead of
-// wherever it was last left).
 }
                         xywh {15 65 390 205}
                         box DOWN_BOX
@@ -4234,8 +4024,7 @@ if (currentCodeNode_.instanceName != c)
                         textsize 11
                         textfont 4
                         when 15
-                        setup {o.buffer(new TextBuffer());
-enableHighlighting(o);
+                        setup {enableHighlighting(o);
 enableAutoIndent(o);
 o.linenumberWidth(60);
 o.linenumberSize(11);}
@@ -4251,6 +4040,7 @@ if (currentCodeNode_.comment != c)
     currentCodeNode_.comment = c;
   \}}
                         xywh {95 280 310 75}
+                        when 5
                         box DOWN_BOX
                         labelfont 1
                         labelsize 11
@@ -4258,7 +4048,6 @@ if (currentCodeNode_.comment != c)
                         textfont 6
                         textcolor 59
                         align 4
-                        setup {o.buffer(new TextBuffer());}
                         tooltip {A comment written before the code in the generated code}
                       }
                   }
@@ -4385,22 +4174,43 @@ o.sizeRange(2, 25, 50);}
                                 label {Function
 Name and
 Args:}
-                                callback {if (currentFuncNode_ is null) return;
+                                callback {// When the field is left, a new function name is renamed in
+// all the project's code.
+void renamePending()
+\{
+  if (funcRenameNode_ is null) return;
+  string from = functionName(funcRenameFrom_), to = functionName(funcRenameNode_.instanceName);
+  funcRenameNode_ = null;
+  if (from != to && isWidgetName(from) && isWidgetName(to))
+    renameInProject(projectRoots(), from, to);
+\}
+if (fl.core.callbackReason() == CallbackReason.lostFocus)
+\{
+  renamePending();
+  return;
+\}
+if (currentFuncNode_ is null) return;
 string c = o.buffer().text();
 if (currentFuncNode_.instanceName != c)
   \{
+    if (funcRenameNode_ !is currentFuncNode_)
+    \{
+      renamePending();
+      funcRenameNode_ = currentFuncNode_;
+      funcRenameFrom_ = currentFuncNode_.instanceName;
+    \}
     currentFuncNode_.instanceName = c;
   \}}
                                 xywh {95 100 310 50}
+                                when 7
                                 labelfont 1
                                 labelsize 11
                                 textsize 11
                                 textfont 4
                                 align 132
-                                setup {o.buffer(new TextBuffer());
-enableHighlighting(o);
+                                setup {enableHighlighting(o);
 enableAutoIndent(o);}
-                                tooltip {Blank makes this function the program's main(). Type a name and arguments, like makeWindow(), for a function the program calls itself.}
+                                tooltip {Blank makes this function the program's main(). Type a name and arguments, like makeWindow(), for a function the program calls itself. A new name is also changed everywhere the project's code calls the old one.}
                                 resizable
                               }
                           }
@@ -4425,13 +4235,13 @@ if (nd.returnType != c)
     nd.returnType = c;
   \}}
                                 xywh {95 160 310 50}
+                                when 5
                                 labelfont 1
                                 labelsize 11
                                 textsize 11
                                 textfont 4
                                 align 132
-                                setup {o.buffer(new TextBuffer());
-enableHighlighting(o);
+                                setup {enableHighlighting(o);
 enableAutoIndent(o);}
                                 tooltip {return type, or blank to return outermost widget}
                                 resizable
@@ -4453,6 +4263,7 @@ if (currentFuncNode_.comment != c)
     currentFuncNode_.comment = c;
   \}}
                                 xywh {95 220 310 100}
+                                when 5
                                 box DOWN_BOX
                                 labelfont 1
                                 labelsize 11
@@ -4460,7 +4271,6 @@ if (currentFuncNode_.comment != c)
                                 textfont 6
                                 textcolor 59
                                 align 4
-                                setup {o.buffer(new TextBuffer());}
                                 resizable
                               }
                           }
@@ -4472,12 +4282,8 @@ if (currentFuncNode_.comment != c)
           {
             xywh {10 10 400 350}
             setup {o.hide();
-// The correct steady state for "nothing selected yet" already parks
-// widgetTabGrid/widgetTabGridChild here rather than in widgetTabs --
-// propagateLoadWidget()'s own reparenting only runs once something is
-// actually selected, so without this, both auto-parent into widgetTabs
-// at construction time (same as every other tab) and show a tab
-// button from startup until the first selection moves them out.
+// The Grid pages start here, so that they show no tab until a Grid is
+// selected (`propagateLoadWidget()` moves them).
 o.add(widgetTabGrid);
 o.add(widgetTabGridChild);}
             hide
@@ -4548,33 +4354,28 @@ o.add(widgetTabGridChild);}
           }
       }
   }
-comment {`liveModeCb`/`overlayCb`/`runCb`/`helpCb`/`okCb` are the callbacks
-of the bottom bar's five buttons (`wLiveMode`, `overlayButton`,
-`runButton`, `helpButton` and the Close `ReturnButton`). `gui_main.d`
-assigns them; each button calls whatever its variable holds when it is
-pressed. `liveModeCb` runs Live Resize (ported from FLTK's
-`live_mode_cb()`), `overlayCb` forwards to `toggleOverlays()`, `runCb`
-runs File > Run (`runProject()`), `helpCb` shows the selected widget's
-section of the Technical Reference, and `okCb` closes the panel.}
+code {// Called before a property edit, so the undo step it records holds the
+// project as it was; `wireEditHooks()` calls it around every field.
+void delegate() onBeforeEdit;
+// The same for a keystroke in a text field: the keystrokes of one editing
+// session, named by `key`, make one undo step.
+void delegate(Object) onBeforeTextEdit;
+// Called after a property edit, to update the canvas and the tree.
+void delegate() onEdited;
+// The Code page's button that opens the code in an external editor.
+void delegate(Node) onOpenExternalEditor;
+// Changes the selected widgets into the given kind (`fluid.change_type`);
+// `gui_main.d` reloads the panel afterwards.
+void delegate(string) changeTypeCb;
+
+// The bottom bar's buttons: Live Resize, Hide Overlays, Run, Help
+// (the selected widget's section of the Technical Reference) and Close.
+void delegate(Widget) liveModeCb;
+void delegate(Widget) overlayCb;
+void delegate(Widget) runCb;
+void delegate(Widget) helpCb;
+void delegate(Widget) okCb;}
   {
-  }
-code {void delegate(Widget) liveModeCb;}
-  {
-  }
-code {void delegate(Widget) runCb;}
-  {
-  }
-code {void delegate(Widget) helpCb;}
-  {
-  }
-code {void delegate(Widget) overlayCb;}
-  {
-  }
-code {void delegate(Widget) okCb;}
-  {
-  }
-code {/// Changes the selected widgets into the given kind (`fluid.change_type`);
-/// set by `gui_main.d`, which also reloads the panel afterwards.
-void delegate(string) changeTypeCb;}
-  {
+    comment {Delegates, set by `gui_main.d`. A button or field calls whatever its
+delegate holds when it is used, so the order they are set in does not matter.}
   }

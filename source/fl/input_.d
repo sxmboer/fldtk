@@ -334,6 +334,15 @@ class Input_ : Widget
         eraseCursorOnly_ = false;
     }
 
+    // Redraws the cursor, to show or hide it while it blinks
+    // (fl.core.cursorShown()).
+    private void redrawCursorArea()
+    {
+        if (damage() & damageExpose) return;
+        minimalUpdate(position_);
+        eraseCursorOnly_ = true;
+    }
+
     private void minimalUpdate(int p, int q)
     {
         if (q < p) p = q;
@@ -670,7 +679,8 @@ class Input_ : Widget
 
         CONTINUE2:
             if (drawActive && (fl.core.markedTextActive() || selstart == selend)
-                && insertPosition() >= p && insertPosition() <= e)
+                && insertPosition() >= p && insertPosition() <= e
+                && fl.core.cursorShown(this, &redrawCursorArea))
             {
                 fldraw.fl_color(cursorColor());
                 int rn;

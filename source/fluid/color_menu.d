@@ -3,7 +3,7 @@
  * widget_panel_callbacks.cxx`): the 14-entry quick-pick color list
  * every "role color" swatch button in Fluid's own panels opens
  * (`widget_panel.fl`'s Style tab -- Color/Selection Color/Label Color/
- * Text Color -- and `settings_panel.fl`'s User tab -- 6 role colors).
+ * Text Color -- and `settings_panel.fl`'s Style tab -- 6 role colors).
  * Same story as `fluid.font_menu` (see that module's own doc comment
  * for the full design rationale): avoids
  * duplicating this as literal `MenuItem {}` children -- `settings_panel.fl`

@@ -149,17 +149,17 @@ button. Passing it to `countClick()` hands that function the button itself, so
 it can read from it or change it. The callback calls your code, and your code
 changes the button. Step 5 shows where `o` comes from.
 
-Press F5. The build fails. Fluid opens the Code View, which shows the D
+Press F5. The build fails. Fluid opens the Code Editor, which shows the D
 code Fluid wrote for the design, and marks every line the compiler
 complained about: red line numbers, the offending word red and
 underlined, and under each such line the compiler's message about it,
 on a light red background. It also selects the Say Hello button, which the first error
 is about, opens its properties and highlights its part of the code:
 
-![The Code View with the errors marked](tutorial02/fig09.png)
+![The Code Editor with the errors marked](tutorial02/fig09.png)
 
 Hovering the mouse over the red text shows the same message in a
-tooltip. (Edit > Settings > General > Errors turns either of the two
+tooltip. (Edit > Settings > General > Build Errors turns either of the two
 off.) It is the same message the Run window lists for that line:
 
 ![The build fails: undefined identifier sayHello](tutorial02/fig10.png)
@@ -169,7 +169,7 @@ yet. (The errors under each one, that none of the overloads of
 `callback` are callable, follow from the same mistake; that is the
 red `(` after `o.callback`.) A double-click on an error message in the
 Run window, such as the one about `countClick`, selects that item and
-shows its line in the Code View.
+shows its line in the Code Editor.
 
 ## 4. Writing a module of your own
 
@@ -226,7 +226,7 @@ tutorial02/
   hello              the program (hello.exe on Windows)
 ```
 
-Press F5 again. **It still fails!** The Code View marks the same lines,
+Press F5 again. **It still fails!** The Code Editor marks the same lines,
 and the compiler's messages are the same:
 
 ![Still undefined identifier sayHello](tutorial02/fig11.png)
@@ -268,10 +268,10 @@ Click Counter a few times; it counts the number of times it has been clicked:
 ![The button after three clicks](tutorial02/fig14.png)
 
 To look under the hood and see how Fluid builds the interface, choose
-Edit > Show Code View (or press Alt+C). It shows the code Fluid writes
+Edit > Show Code Editor (or press Alt+C). It shows the code Fluid writes
 to `hello.d`:
 
-![The Code View](tutorial02/fig15.png)
+![The Code Editor](tutorial02/fig15.png)
 
 Notice how the nested layout of the code tree (main, Window, Button, Button) corresponds to
 the indentation levels in the generated source code.
@@ -291,7 +291,8 @@ in a variable called `o`:
 ```D
 {
     auto o = new Button(89, 25, 64, 22, "Counter");
-    o.callback((raw_) {
+    o.callback((raw_)
+    {
         countClick(o);
     });
 }
@@ -326,10 +327,11 @@ and have its callbacks call the functions the program already has.
 The finished design is the same as [`hello.fl`](tutorial02/hello.fl) in
 fldtk's `docs/tutorial02` folder, with the module `actions.d` next to
 it. When you read this tutorial in Fluid (Help > fldtk README..., then
-the tutorials), clicking the file's name opens the design in Fluid;
-[Where fldtk and the tutorials
-are](TUTORIALS.md#where-fldtk-and-the-tutorials-are) explains where the
-folder is.
+the tutorials), clicking the file's name opens the design in Fluid.
+It can't be built there: to run it, copy `hello.fl` into a folder of
+your own and `actions.d` into a folder `source` in it, as [Where fldtk
+and the tutorials are](TUTORIALS.md#where-fldtk-and-the-tutorials-are)
+explains. With `actions.d` anywhere else, the build fails.
 
 ## Summary
 

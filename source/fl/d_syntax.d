@@ -1,7 +1,7 @@
 /**
  * D syntax highlighting: a lexer that gives every character of D source a
  * style letter, and the colours and fonts for those letters. Fluid's code
- * editors and its Code View use it through a `TextDisplay`'s style buffer
+ * editors and its Code Editor use it through a `TextDisplay`'s style buffer
  * (`fluid.code_highlight.enableHighlighting()`); `fl.markdown_view.MarkdownView`
  * uses it for code blocks marked as D (```` ```D ````), so code looks the
  * same in both.

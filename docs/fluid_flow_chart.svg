@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="320" viewBox="0 0 800 320">
-<!-- Editable source of the flow chart on Fluid's "Rapid development with
-     FLUID" help page. Fluid embeds fluid_flow_chart_paths.svg, this file
-     with its text converted to outlines, since the SVG renderer
-     (fl.nanosvg) draws no text: regenerate it with Inkscape's plain-SVG
-     export with text converted to paths. Shapes use plain attributes and
-     drawn arrowheads, which that renderer supports, not CSS or markers. -->
+<!-- Editable source of the flow chart in docs/GETTING_STARTED.md, which
+     shows fluid_flow_chart_paths.svg: this file with its text converted
+     to outlines, since the SVG renderer (fl.nanosvg) draws no text.
+     Regenerate it with Inkscape's plain-SVG export with text converted to
+     paths. Shapes use plain attributes and drawn arrowheads, which that
+     renderer supports, not CSS or markers. -->
 <rect width="800" height="320" fill="#ffffff"/>
 <path d="M34.5,79 H137.5 L125.5,141 H22.5 Z" fill="#ffffff" stroke="#000000" stroke-width="1.6"/>
 <text x="80" y="115" font-family="Helvetica, Arial, sans-serif" text-anchor="middle" fill="#000000" font-size="15">.fl file</text>
@@ -44,8 +44,5 @@
 <path d="M565,228 L569,237 L561,237 Z" fill="#000000"/>
 <path d="M627,175 L658,175" fill="none" stroke="#000000" stroke-width="1.4"/>
 <path d="M667,175 L658,179 L658,171 Z" fill="#000000"/>
-<path d="M390,79 L390,40 L80,40 L80,69" fill="none" stroke="#000000" stroke-width="1.4" stroke-dasharray="6 4"/>
-<path d="M80,78 L76,69 L84,69 Z" fill="#000000"/>
-<text x="235" y="32" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#000000">MergeBack: code edited in the .d goes back into the .fl</text>
 <text x="285" y="96" font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="start" fill="#000000">fluid -c</text>
 </svg>

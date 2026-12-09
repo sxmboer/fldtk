@@ -54,16 +54,17 @@ labelsize(11);}
                 label {Rows:}
                 callback {if (gn_ is null) return;
 int m;
-try m = to!int(widgetGridRows.value()); catch (ConvException) m = 0;
+m = widgetGridRows.value();
 if (m < 1)
   \{
     m = 1;
-    widgetGridRows.value("1");
+    widgetGridRows.value(1);
   \}
 gn_.rows = m;
 gn_.hasDimensions = true;
 load(gn_);}
                 xywh {85 30 40 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -78,8 +79,8 @@ load(gn_);}
                   {
                     label {−}
                     callback {int m;
-try m = to!int(widgetGridRows.value()); catch (ConvException) m = 0;
-widgetGridRows.value(to!string(m - 1));
+m = widgetGridRows.value();
+widgetGridRows.value(m - 1);
 widgetGridRows.doCallback();}
                     xywh {125 30 15 20}
                     labelsize 11
@@ -90,8 +91,8 @@ widgetGridRows.doCallback();}
                   {
                     label {+}
                     callback {int m;
-try m = to!int(widgetGridRows.value()); catch (ConvException) m = 0;
-widgetGridRows.value(to!string(m + 1));
+m = widgetGridRows.value();
+widgetGridRows.value(m + 1);
 widgetGridRows.doCallback();}
                     xywh {140 30 15 20}
                     labelsize 11
@@ -104,16 +105,17 @@ widgetGridRows.doCallback();}
                 label {Columns:}
                 callback {if (gn_ is null) return;
 int m;
-try m = to!int(widgetGridCols.value()); catch (ConvException) m = 0;
+m = widgetGridCols.value();
 if (m < 1)
   \{
     m = 1;
-    widgetGridCols.value("1");
+    widgetGridCols.value(1);
   \}
 gn_.cols = m;
 gn_.hasDimensions = true;
 load(gn_);}
                 xywh {165 30 40 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -128,8 +130,8 @@ load(gn_);}
                   {
                     label {−}
                     callback {int m;
-try m = to!int(widgetGridCols.value()); catch (ConvException) m = 0;
-widgetGridCols.value(to!string(m - 1));
+m = widgetGridCols.value();
+widgetGridCols.value(m - 1);
 widgetGridCols.doCallback();}
                     xywh {205 30 15 20}
                     labelsize 11
@@ -140,8 +142,8 @@ widgetGridCols.doCallback();}
                   {
                     label {+}
                     callback {int m;
-try m = to!int(widgetGridCols.value()); catch (ConvException) m = 0;
-widgetGridCols.value(to!string(m + 1));
+m = widgetGridCols.value();
+widgetGridCols.value(m + 1);
 widgetGridCols.doCallback();}
                     xywh {220 30 15 20}
                     labelsize 11
@@ -164,60 +166,68 @@ widgetGridCols.doCallback();}
             align 4
           }
           {
-            ValueInput marginLeftInput
+            Input marginLeftInput
               {
                 label {Left:}
                 callback {if (gn_ is null) return;
-gn_.marginLeft = cast(int) marginLeftInput.value();
+int m = marginLeftInput.value();
+if (m < 0) m = 0;
+marginLeftInput.value(m);
+gn_.marginLeft = m;
 gn_.hasMargin = true;}
                 xywh {85 70 55 20}
                 labelsize 11
                 textsize 11
-                maximum {1000}
-                step {1}
+                class FormulaInput
                 align 5
                 tooltip {Left margin in group.}
               }
-            ValueInput marginTopInput
+            Input marginTopInput
               {
                 label {Top:}
                 callback {if (gn_ is null) return;
-gn_.marginTop = cast(int) marginTopInput.value();
+int m = marginTopInput.value();
+if (m < 0) m = 0;
+marginTopInput.value(m);
+gn_.marginTop = m;
 gn_.hasMargin = true;}
                 xywh {145 70 55 20}
                 labelsize 11
                 textsize 11
-                maximum {1000}
-                step {1}
+                class FormulaInput
                 align 5
                 tooltip {Top margin in group.}
                 selected
               }
-            ValueInput marginRightInput
+            Input marginRightInput
               {
                 label {Right:}
                 callback {if (gn_ is null) return;
-gn_.marginRight = cast(int) marginRightInput.value();
+int m = marginRightInput.value();
+if (m < 0) m = 0;
+marginRightInput.value(m);
+gn_.marginRight = m;
 gn_.hasMargin = true;}
                 xywh {205 70 55 20}
                 labelsize 11
                 textsize 11
-                maximum {1000}
-                step {1}
+                class FormulaInput
                 align 5
                 tooltip {Right margin in group.}
               }
-            ValueInput marginBottomInput
+            Input marginBottomInput
               {
                 label {Bottom:}
                 callback {if (gn_ is null) return;
-gn_.marginBottom = cast(int) marginBottomInput.value();
+int m = marginBottomInput.value();
+if (m < 0) m = 0;
+marginBottomInput.value(m);
+gn_.marginBottom = m;
 gn_.hasMargin = true;}
                 xywh {265 70 55 20}
                 labelsize 11
                 textsize 11
-                maximum {1000}
-                step {1}
+                class FormulaInput
                 align 5
                 tooltip {Bottom margin in group.}
               }
@@ -236,33 +246,37 @@ gn_.hasMargin = true;}
             align 4
           }
           {
-            ValueInput gapRowInput
+            Input gapRowInput
               {
                 label {Row:}
                 callback {if (gn_ is null) return;
-gn_.gapRow = cast(int) gapRowInput.value();
+int g = gapRowInput.value();
+if (g < 0) g = 0;
+gapRowInput.value(g);
+gn_.gapRow = g;
 gn_.hasGap = true;}
                 xywh {85 105 55 20}
                 labelsize 11
                 textsize 11
-                maximum {1000}
-                step {1}
+                class FormulaInput
                 align 5
-                tooltip {Gap between children.}
+                tooltip {The space between rows, where a row's own Gap is -1. 0: no gap.}
               }
-            ValueInput gapColInput
+            Input gapColInput
               {
                 label {Col:}
                 callback {if (gn_ is null) return;
-gn_.gapCol = cast(int) gapColInput.value();
+int g = gapColInput.value();
+if (g < 0) g = 0;
+gapColInput.value(g);
+gn_.gapCol = g;
 gn_.hasGap = true;}
                 xywh {145 105 55 20}
                 labelsize 11
                 textsize 11
-                maximum {1000}
-                step {1}
+                class FormulaInput
                 align 5
-                tooltip {Gap between children.}
+                tooltip {The space between columns, where a column's own Gap is -1. 0: no gap.}
               }
             Box {}
               {
@@ -284,12 +298,13 @@ gn_.hasGap = true;}
                 label {Index}
                 callback {if (gn_ is null) return;
 int r;
-try r = to!int(widgetGridCurrRow.value()); catch (ConvException) r = 0;
+r = widgetGridCurrRow.value();
 if (r < 0) r = 0;
 if (r >= gn_.rows) r = gn_.rows - 1;
-widgetGridCurrRow.value(to!string(r));
+widgetGridCurrRow.value(r);
 loadRowAttrs();}
                 xywh {85 145 40 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -303,8 +318,8 @@ loadRowAttrs();}
                   {
                     label {−}
                     callback {int r;
-try r = to!int(widgetGridCurrRow.value()); catch (ConvException) r = 0;
-widgetGridCurrRow.value(to!string(r - 1));
+r = widgetGridCurrRow.value();
+widgetGridCurrRow.value(r - 1);
 widgetGridCurrRow.doCallback();}
                     xywh {125 145 15 20}
                     labelsize 11
@@ -315,8 +330,8 @@ widgetGridCurrRow.doCallback();}
                   {
                     label {+}
                     callback {int r;
-try r = to!int(widgetGridCurrRow.value()); catch (ConvException) r = 0;
-widgetGridCurrRow.value(to!string(r + 1));
+r = widgetGridCurrRow.value();
+widgetGridCurrRow.value(r + 1);
 widgetGridCurrRow.doCallback();}
                     xywh {140 145 15 20}
                     labelsize 11
@@ -340,42 +355,51 @@ widgetGridCurrRow.doCallback();}
                     label {Height:}
                     callback {if (gn_ is null) return;
 int r, h;
-try r = to!int(widgetGridCurrRow.value()); catch (ConvException) r = 0;
-try h = to!int(widgetGridCurrRowHeight.value()); catch (ConvException) h = 0;
+r = widgetGridCurrRow.value();
+h = widgetGridCurrRowHeight.value();
 if (h < 0) h = 0;
+widgetGridCurrRowHeight.value(h);
 gridIntSet(gn_.rowHeights, r, h, 0);}
                     xywh {170 145 55 20}
+                    class FormulaInput
                     labelsize 11
                     textsize 11
                     align 5
+                    tooltip {The smallest height of this row. The row is at least as tall as its widgets' minimum size.}
                   }
                 Input widgetGridCurrRowWeight
                   {
                     label {Weight:}
                     callback {if (gn_ is null) return;
 int r, h;
-try r = to!int(widgetGridCurrRow.value()); catch (ConvException) r = 0;
-try h = to!int(widgetGridCurrRowWeight.value()); catch (ConvException) h = 0;
+r = widgetGridCurrRow.value();
+h = widgetGridCurrRowWeight.value();
 if (h < 0) h = 0;
-gridIntSet(gn_.rowWeights, r, h, 0);}
+widgetGridCurrRowWeight.value(h);
+gridIntSet(gn_.rowWeights, r, h, 50);}
                     xywh {230 145 55 20}
+                    class FormulaInput
                     labelsize 11
                     textsize 11
                     align 5
+                    tooltip {This row's share of extra height when the grid grows, relative to the other rows (50 for every row unless set). 0: the row keeps its height.}
                   }
                 Input widgetGridCurrRowGap
                   {
                     label {Gap:}
                     callback {if (gn_ is null) return;
 int r, h;
-try r = to!int(widgetGridCurrRow.value()); catch (ConvException) r = 0;
-try h = to!int(widgetGridCurrRowGap.value()); catch (ConvException) h = -1;
+r = widgetGridCurrRow.value();
+h = widgetGridCurrRowGap.text().length ? widgetGridCurrRowGap.value() : -1;
 if (h < -1) h = -1;
+if (widgetGridCurrRowGap.text().length) widgetGridCurrRowGap.value(h);
 gridIntSet(gn_.rowGaps, r, h, -1);}
                     xywh {290 145 55 20}
+                    class FormulaInput
                     labelsize 11
                     textsize 11
                     align 5
+                    tooltip {The space below this row. -1: the grid's Row gap.}
                   }
               }
             Box {}
@@ -399,12 +423,13 @@ gridIntSet(gn_.rowGaps, r, h, -1);}
                 label {Index}
                 callback {if (gn_ is null) return;
 int c;
-try c = to!int(widgetGridCurrCol.value()); catch (ConvException) c = 0;
+c = widgetGridCurrCol.value();
 if (c < 0) c = 0;
 if (c >= gn_.cols) c = gn_.cols - 1;
-widgetGridCurrCol.value(to!string(c));
+widgetGridCurrCol.value(c);
 loadColAttrs();}
                 xywh {85 180 40 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -418,8 +443,8 @@ loadColAttrs();}
                   {
                     label {−}
                     callback {int c;
-try c = to!int(widgetGridCurrCol.value()); catch (ConvException) c = 0;
-widgetGridCurrCol.value(to!string(c - 1));
+c = widgetGridCurrCol.value();
+widgetGridCurrCol.value(c - 1);
 widgetGridCurrCol.doCallback();}
                     xywh {125 180 15 20}
                     labelsize 11
@@ -430,8 +455,8 @@ widgetGridCurrCol.doCallback();}
                   {
                     label {+}
                     callback {int c;
-try c = to!int(widgetGridCurrCol.value()); catch (ConvException) c = 0;
-widgetGridCurrCol.value(to!string(c + 1));
+c = widgetGridCurrCol.value();
+widgetGridCurrCol.value(c + 1);
 widgetGridCurrCol.doCallback();}
                     xywh {140 180 15 20}
                     labelsize 11
@@ -455,42 +480,51 @@ widgetGridCurrCol.doCallback();}
                     label {Width:}
                     callback {if (gn_ is null) return;
 int c, h;
-try c = to!int(widgetGridCurrCol.value()); catch (ConvException) c = 0;
-try h = to!int(widgetGridCurrColWidth.value()); catch (ConvException) h = 0;
+c = widgetGridCurrCol.value();
+h = widgetGridCurrColWidth.value();
 if (h < 0) h = 0;
+widgetGridCurrColWidth.value(h);
 gridIntSet(gn_.colWidths, c, h, 0);}
                     xywh {170 180 55 20}
+                    class FormulaInput
                     labelsize 11
                     textsize 11
                     align 5
+                    tooltip {The smallest width of this column. The column is at least as wide as its widgets' minimum size.}
                   }
                 Input widgetGridCurrColWeight
                   {
                     label {Weight:}
                     callback {if (gn_ is null) return;
 int c, h;
-try c = to!int(widgetGridCurrCol.value()); catch (ConvException) c = 0;
-try h = to!int(widgetGridCurrColWeight.value()); catch (ConvException) h = 0;
+c = widgetGridCurrCol.value();
+h = widgetGridCurrColWeight.value();
 if (h < 0) h = 0;
-gridIntSet(gn_.colWeights, c, h, 0);}
+widgetGridCurrColWeight.value(h);
+gridIntSet(gn_.colWeights, c, h, 50);}
                     xywh {230 180 55 20}
+                    class FormulaInput
                     labelsize 11
                     textsize 11
                     align 5
+                    tooltip {This column's share of extra width when the grid grows, relative to the other columns (50 for every column unless set). 0: the column keeps its width.}
                   }
                 Input widgetGridCurrColGap
                   {
                     label {Gap:}
                     callback {if (gn_ is null) return;
 int c, h;
-try c = to!int(widgetGridCurrCol.value()); catch (ConvException) c = 0;
-try h = to!int(widgetGridCurrColGap.value()); catch (ConvException) h = -1;
+c = widgetGridCurrCol.value();
+h = widgetGridCurrColGap.text().length ? widgetGridCurrColGap.value() : -1;
 if (h < -1) h = -1;
+if (widgetGridCurrColGap.text().length) widgetGridCurrColGap.value(h);
 gridIntSet(gn_.colGaps, c, h, -1);}
                     xywh {290 180 55 20}
+                    class FormulaInput
                     labelsize 11
                     textsize 11
                     align 5
+                    tooltip {The space right of this column. -1: the grid's Col gap.}
                   }
               }
             Box {}
@@ -519,8 +553,8 @@ resize(x, y, w, h);}
       {
         code {gn_ = gn;
 if (gn_ is null) return;
-widgetGridRows.value(to!string(gn_.rows));
-widgetGridCols.value(to!string(gn_.cols));
+widgetGridRows.value(gn_.rows);
+widgetGridCols.value(gn_.cols);
 marginLeftInput.value(gn_.marginLeft);
 marginTopInput.value(gn_.marginTop);
 marginRightInput.value(gn_.marginRight);
@@ -542,13 +576,13 @@ loadColAttrs();}
       {
         code {if (gn_ is null) return;
 int r;
-try r = to!int(widgetGridCurrRow.value()); catch (ConvException) r = 0;
+r = widgetGridCurrRow.value();
 if (r < 0) r = 0;
 if (gn_.rows > 0 && r >= gn_.rows) r = gn_.rows - 1;
-widgetGridCurrRow.value(to!string(r));
-widgetGridCurrRowHeight.value(to!string(gridIntAt(gn_.rowHeights, r, 0)));
-widgetGridCurrRowWeight.value(to!string(gridIntAt(gn_.rowWeights, r, 0)));
-widgetGridCurrRowGap.value(to!string(gridIntAt(gn_.rowGaps, r, -1)));}
+widgetGridCurrRow.value(r);
+widgetGridCurrRowHeight.value(gridIntAt(gn_.rowHeights, r, 0));
+widgetGridCurrRowWeight.value(gridIntAt(gn_.rowWeights, r, 50));
+widgetGridCurrRowGap.value(gridIntAt(gn_.rowGaps, r, -1));}
           {
           }
       }
@@ -559,13 +593,13 @@ widgetGridCurrRowGap.value(to!string(gridIntAt(gn_.rowGaps, r, -1)));}
       {
         code {if (gn_ is null) return;
 int c;
-try c = to!int(widgetGridCurrCol.value()); catch (ConvException) c = 0;
+c = widgetGridCurrCol.value();
 if (c < 0) c = 0;
 if (gn_.cols > 0 && c >= gn_.cols) c = gn_.cols - 1;
-widgetGridCurrCol.value(to!string(c));
-widgetGridCurrColWidth.value(to!string(gridIntAt(gn_.colWidths, c, 0)));
-widgetGridCurrColWeight.value(to!string(gridIntAt(gn_.colWeights, c, 0)));
-widgetGridCurrColGap.value(to!string(gridIntAt(gn_.colGaps, c, -1)));}
+widgetGridCurrCol.value(c);
+widgetGridCurrColWidth.value(gridIntAt(gn_.colWidths, c, 0));
+widgetGridCurrColWeight.value(gridIntAt(gn_.colWeights, c, 50));
+widgetGridCurrColGap.value(gridIntAt(gn_.colGaps, c, -1));}
           {
           }
       }

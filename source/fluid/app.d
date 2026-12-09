@@ -12,7 +12,6 @@
  * on purpose rather than being copied literally:
  *
  *     fluid [ -c | -cs [ -s strings-filename ] ] [ -o code-filename ] [ --dub-header ] [ filename.fl ]
- *     fluid ( -m | --merge-back-if-safe | --merge-back-info ) [ -c ] [ -o code-filename ] filename.fl
  *
  * Every option has a short and a long spelling (`-c`/`--compile`, ...);
  * `fluid --help` lists them.
@@ -47,18 +46,6 @@
  * 1`). This flag only ever *adds* the header on top of whatever the
  * project file already says -- see `compile.d`'s `compileFile()` doc
  * comment for why there's no equivalent "force it off" case.
- *
- * `-m`/`--merge-back`, `-mb`/`--merge-back-if-safe` and `-mi`/`--merge-back-info`
- * are the headless entry points to MergeBack (`fluid.mergeback`), the
- * counterparts of FLTK's `-mb=apply` and `-mb=info`. `-m` merges edits
- * made in the generated `.d` file back into the `.fl` project and saves
- * it; `--merge-back-if-safe` does so only if there are no conflicts
- * (exit status 1 otherwise); `--merge-back-info` only reports what would
- * be merged. `-o` names the code file to read, defaulting to the
- * one most recently written for the project, else the default `-c`
- * location; combined with `-c` the merge runs first, then the project
- * is compiled, so a build script can fold external edits in before
- * regenerating.
  *
  * `-h`/`--help` deliberately means something different here than
  * FLTK's own SYNOPSIS line, a real, reasoned deviation, not an
@@ -96,7 +83,7 @@ module fluid.app;
 import std.stdio : writefln, stderr;
 import fl.enumerations : FL_MAJOR_VERSION, FL_MINOR_VERSION, FL_PATCH_VERSION;
 static import fl.core;
-import fluid.compile : CommandLine, parseCommandLine, compileFile, normalizeProject, mergeBackProject;
+import fluid.compile : CommandLine, parseCommandLine, compileFile, normalizeProject;
 
 /// Applies `--bg`, `--fg`, `--scheme` and `--scaling-factor`, which style
 /// the editor itself and don't touch the generated code.
@@ -115,7 +102,7 @@ private void applyEditorStyle(const ref CommandLine cl)
 /// The first line of `--help`; the option list below it is generated
 /// from the option descriptions in `compile.d`'s `parseCommandLine()`.
 private enum usageLine = "usage: fluid [options] [filename.fl]\n"
-    ~ "Without -c, -u, or a merge option: opens the interactive editor.\n"
+    ~ "Without -c or -u: opens the interactive editor.\n"
     ~ "fldtk's standard switches (-geometry, -display, -name, -title, ...) are accepted as well.\n";
 
 /**
@@ -169,20 +156,6 @@ int main(string[] args)
             return 1;
         }
         return normalizeProject(cl.inPath) ? 0 : 1;
-    }
-
-    if (cl.wantsMerge())
-    {
-        if (cl.inPath.length == 0)
-        {
-            stderr.writefln("fluid: merging needs a .fl file");
-            return 1;
-        }
-        int status = mergeBackProject(cl.inPath, cl.output, cl.mergeMode());
-        if (status != 0)
-            return status;
-        if (!cl.compile)
-            return 0;
     }
 
     if (!cl.compile)

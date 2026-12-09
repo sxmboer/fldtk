@@ -32,6 +32,12 @@
  * Not read: footnotes, task-list check boxes, GitHub's `www.` and bare
  * e-mail links. Tabs in code blocks are expanded to spaces.
  *
+ * Every inline knows where in the source it was written (`MdInline.at`,
+ * `start` and `end`), so a view of the document can find the source
+ * text of what it shows: an editor that lets you type into the
+ * formatted page uses it. A code block's text has its places in
+ * `MdBlock.textAt`.
+ *
  * Each heading gets an `id` the way GitHub makes one (lower case,
  * punctuation removed, spaces as hyphens, `-1`, `-2` for repeats), so
  * links to `#a-heading` work.
@@ -66,6 +72,19 @@ struct MdInline
     string url;        /// The target of `link` and `image`.
     string title;      /// The title of `link` and `image`, if any.
     MdInline[] children; /// The contents of `emphasis`, `strong`, `strike` and `link`.
+    /// For `text`, `code` and `image`: the place in the source (a byte
+    /// offset into the text given to `parseMarkdown()` or `parseInlines()`)
+    /// of each byte of `text`. A character written as an escape (`\*`)
+    /// or a character reference (`&amp;`) has the place of the character
+    /// after the backslash or of the `&`; an image given as HTML has the
+    /// place of its tag for every byte.
+    int[] at;
+    /// The part of the source the inline was written in, markup included
+    /// (`start` to `end`, byte offsets as `at`): `**bold**` from the first
+    /// star to after the last. A `text` inline goes from the place of its
+    /// first byte to after the place of its last.
+    int start = -1;
+    int end = -1; /// ditto
 }
 
 /// The kind of a `MdBlock`.
@@ -100,12 +119,19 @@ final class MdBlock
     int level;           /// A heading's level, 1 to 6.
     string id;           /// A heading's anchor, for `#id` links.
     string text;         /// A code block's text, ending in a newline.
+    /// The place in the source of each byte of a code block's `text`; a
+    /// line break's is that of the source line's break (its end).
+    int[] textAt;
     string info;         /// A fenced code block's info string (its language).
     bool ordered;        /// Whether a list is numbered.
     int start = 1;       /// The first number of an ordered list.
     bool tight;          /// Whether a list's items are tight: no blank lines between or inside them.
     MdInline[][][] rows; /// A table's rows of cells; `rows[0]` is the header row.
     MdAlign[] aligns;    /// A table's column alignments.
+    /// For each cell of a table, as `rows`: the place in the source where
+    /// text typed into it goes while it is empty (after its first space),
+    /// or -1 for a cell its row doesn't have.
+    int[][] cellPlaces;
     int line = -1;       /// The source line the block starts on, counting from 0 (-1 for the document).
     int lineCount;       /// The number of source lines the block takes.
 
@@ -131,8 +157,24 @@ struct MdLinkRef
  */
 MdBlock parseMarkdown(string source)
 {
+    auto saved = origins_;
+    origins_ = new Origins(source);
+    scope (exit) origins_ = saved;
+
     MdLinkRef[string] refs;
-    auto lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n");
+    // The lines, as slices of the source, so that their places are known.
+    string[] lines;
+    size_t b;
+    for (size_t k = 0; k < source.length; k++)
+    {
+        if (source[k] == '\n' || source[k] == '\r')
+        {
+            lines ~= source[b .. k];
+            if (source[k] == '\r' && k + 1 < source.length && source[k + 1] == '\n') k++;
+            b = k + 1;
+        }
+    }
+    lines ~= source[b .. $];
     if (lines.length && lines[$ - 1].length == 0) lines = lines[0 .. $ - 1]; // the final line ending
     foreach (ref l; lines) l = expandTabs(l);
 
@@ -174,6 +216,33 @@ string plainText(const(MdInline)[] inlines)
     return buf.data;
 }
 
+/// The places in the source (`MdInline.at`) of the bytes of
+/// `plainText(inlines)`; a line break has the place where it starts.
+int[] plainAt(const(MdInline)[] inlines)
+{
+    int[] r;
+    void walk(const(MdInline)[] list)
+    {
+        foreach (ref i; list)
+        {
+            final switch (i.kind)
+            {
+            case MdInlineKind.text, MdInlineKind.code, MdInlineKind.image:
+                r ~= i.at;
+                break;
+            case MdInlineKind.emphasis, MdInlineKind.strong, MdInlineKind.strike, MdInlineKind.link:
+                walk(i.children);
+                break;
+            case MdInlineKind.softBreak, MdInlineKind.hardBreak:
+                r ~= i.start;
+                break;
+            }
+        }
+    }
+    walk(inlines);
+    return r;
+}
+
 /**
  * The anchor GitHub gives a heading with the text `text`: lower case,
  * with everything but letters, digits, spaces, hyphens and
@@ -193,27 +262,127 @@ string headingSlug(string text)
 }
 
 // ---------------------------------------------------------------------
+// Places in the source
+// ---------------------------------------------------------------------
+
+// The parser works on slices of the source where it can, and their
+// places follow from their addresses. Text it puts together itself (a
+// paragraph's lines joined, tabs expanded, a table cell) is registered
+// here with the place of each of its bytes, and so are its slices.
+private final class Origins
+{
+    string source;
+    static struct Made { string text; int[] at; }
+    Made[] made;
+    this(string source) { this.source = source; }
+}
+
+private Origins origins_; // during parseMarkdown()
+
+/// Registers `text`, made by the parser, with the places of its bytes.
+private string made(string text, int[] at)
+{
+    assert(text.length == at.length);
+    if (origins_ !is null && text.length) origins_.made ~= Origins.Made(text, at);
+    return text;
+}
+
+/// The places in the source of the bytes of `x`: a slice of the source
+/// or of registered text. -1 for bytes of other text (outside
+/// `parseMarkdown()`).
+private int[] placesOf(string x)
+{
+    auto r = new int[x.length];
+    if (x.length == 0) return r;
+    auto o = origins_;
+    if (o !is null)
+    {
+        auto p = x.ptr, src = o.source.ptr;
+        if (p >= src && p + x.length <= src + o.source.length)
+        {
+            int first = cast(int)(p - src);
+            foreach (k, ref v; r) v = first + cast(int) k;
+            return r;
+        }
+        foreach_reverse (ref m; o.made)
+            if (p >= m.text.ptr && p + x.length <= m.text.ptr + m.text.length)
+            {
+                size_t first = p - m.text.ptr;
+                r[] = m.at[first .. first + x.length];
+                return r;
+            }
+    }
+    r[] = -1;
+    return r;
+}
+
+/// The place in the source of where `x` starts, also for an empty `x`
+/// (a slice of the source or of registered text); -1 if unknown.
+private int placeOfStart(string x)
+{
+    auto o = origins_;
+    if (o is null) return -1;
+    auto p = x.ptr, src = o.source.ptr;
+    if (p >= src && p <= src + o.source.length) return cast(int)(p - src);
+    foreach_reverse (ref m; o.made)
+        if (p >= m.text.ptr && p < m.text.ptr + m.text.length) return m.at[p - m.text.ptr];
+    return -1;
+}
+
+/// The places of the bytes of `line` followed by its line break: the
+/// break has the place where the line ends.
+private int[] linePlaces(string line)
+{
+    int[] at = placesOf(line);
+    at ~= line.length ? (at[$ - 1] >= 0 ? at[$ - 1] + 1 : -1) : placeOfStart(line);
+    return at;
+}
+
+/// `parts` joined with line breaks, registered; a line break has the
+/// place after the line before it.
+private string joinLines(string[] parts)
+{
+    auto buf = appender!string();
+    int[] at;
+    foreach (k, part; parts)
+    {
+        if (k)
+        {
+            buf.put('\n');
+            at ~= at.length ? at[$ - 1] + 1 : -1;
+        }
+        buf.put(part);
+        at ~= placesOf(part);
+    }
+    return made(buf.data, at);
+}
+
+// ---------------------------------------------------------------------
 // Blocks
 // ---------------------------------------------------------------------
 
 private string expandTabs(string line)
 {
     if (!line.canFind('\t')) return line;
+    auto places = placesOf(line);
     auto buf = appender!string();
+    int[] at;
     size_t col;
-    foreach (dchar c; line)
+    foreach (size_t k, dchar c; line)
     {
         if (c == '\t')
         {
-            do { buf.put(' '); col++; } while (col % 4);
+            do { buf.put(' '); at ~= places[k]; col++; } while (col % 4);
         }
         else
         {
+            size_t before = buf.data.length;
             buf.put(c);
+            foreach (j; 0 .. buf.data.length - before) at ~= places[k + j];
             col++;
         }
     }
-    return buf.data;
+    return made(buf.data, at);
 }
 
 private bool isBlank(string line) { return line.strip().length == 0; }
@@ -337,34 +506,78 @@ private bool isHtmlCommentStart(string line)
 /// Splits a table row into its cells' text.
 private string[] tableCells(string line)
 {
+    int[] typed;
+    return tableCells(line, typed);
+}
+
+/// ditto; `typed` are the places where text typed into each cell goes
+/// while it is empty: after the first space after its left border.
+private string[] tableCells(string line, out int[] typed)
+{
     auto s = line.strip();
     if (s.startsWith("|")) s = s[1 .. $];
     if (s.endsWith("|") && !s.endsWith("\\|")) s = s[0 .. $ - 1];
+    // The place in the source of s[i], also of s.length (just after s).
+    int placeAt(size_t i)
+    {
+        if (i < s.length) return placeOfStart(s[i .. $]);
+        if (s.length)
+        {
+            int p = placeOfStart(s[$ - 1 .. $]);
+            if (p >= 0) return p + 1;
+        }
+        int[] w = placesOf(line);
+        return w.length && w[$ - 1] >= 0 ? w[$ - 1] + 1 : -1;
+    }
     string[] cells;
-    auto cur = appender!string();
+    // One cell, s[a .. e]: a slice of the line, or with an escaped pipe
+    // in it, the text without the backslash.
+    void cell(size_t a, size_t e)
+    {
+        auto seg = s[a .. e];
+        if (!seg.canFind("\\|"))
+            cells ~= seg.strip();
+        else
+        {
+            auto places = placesOf(seg);
+            auto cur = appender!string();
+            int[] at;
+            for (size_t i = 0; i < seg.length; i++)
+            {
+                if (seg[i] == '\\' && i + 1 < seg.length && seg[i + 1] == '|')
+                {
+                    cur.put('|');
+                    at ~= places[i + 1];
+                    i++;
+                }
+                else
+                {
+                    cur.put(seg[i]);
+                    at ~= places[i];
+                }
+            }
+            cells ~= made(cur.data, at).strip();
+        }
+        int p = placeAt(a);
+        if (p >= 0 && e > a && s[a] == ' ') p++;
+        typed ~= p;
+    }
+    size_t segStart;
     bool inCode;
     for (size_t i = 0; i < s.length; i++)
     {
         char c = s[i];
-        if (c == '\\' && i + 1 < s.length && s[i + 1] == '|')
-        {
-            cur.put('|');
-            i++;
-        }
+        if (c == '\\' && i + 1 < s.length && (s[i + 1] == '|' || s[i + 1] == '`'))
+            i++; // an escaped pipe or backtick: no cell end, no code span
         else if (c == '`')
-        {
             inCode = !inCode;
-            cur.put(c);
-        }
         else if (c == '|' && !inCode)
         {
-            cells ~= cur.data.strip();
-            cur = appender!string();
+            cell(segStart, i);
+            segStart = i + 1;
         }
-        else
-            cur.put(c);
     }
-    cells ~= cur.data.strip();
+    cell(segStart, s.length);
     return cells;
 }
 
@@ -611,6 +824,7 @@ private MdBlock[] parseBlocks(string[] lines, ref MdLinkRef[string] refs, size_t
             auto b = new MdBlock(MdBlockKind.codeBlock);
             b.info = info;
             auto buf = appender!string();
+            int[] at;
             i++;
             while (i < lines.length)
             {
@@ -626,9 +840,11 @@ private MdBlock[] parseBlocks(string[] lines, ref MdLinkRef[string] refs, size_t
                 size_t strip = min(ind, indentOf(l));
                 buf.put(l[strip .. $]);
                 buf.put('\n');
+                at ~= linePlaces(l[strip .. $]);
                 i++;
             }
             b.text = buf.data;
+            b.textAt = at;
             blocks ~= b;
             continue;
         }
@@ -640,11 +856,13 @@ private MdBlock[] parseBlocks(string[] lines, ref MdLinkRef[string] refs, size_t
             string[] code;
             while (i < lines.length && (indentOf(lines[i]) >= 4 || isBlank(lines[i])))
             {
-                code ~= isBlank(lines[i]) ? "" : lines[i][4 .. $];
+                // A blank line as the empty end of the line, for its place.
+                code ~= isBlank(lines[i]) ? lines[i][$ .. $] : lines[i][4 .. $];
                 i++;
             }
             while (code.length && code[$ - 1].length == 0) code = code[0 .. $ - 1];
             b.text = code.join("\n") ~ "\n";
+            foreach (l; code) b.textAt ~= linePlaces(l);
             blocks ~= b;
             continue;
         }
@@ -802,18 +1020,29 @@ private MdBlock[] parseBlocks(string[] lines, ref MdLinkRef[string] refs, size_t
             auto b = new MdBlock(MdBlockKind.table);
             b.aligns = tableAligns(lines[i + 1]);
             size_t cols = b.aligns.length;
-            string[] fit(string[] cells)
+            void addRow(string line)
             {
-                if (cells.length > cols) cells = cells[0 .. cols];
-                while (cells.length < cols) cells ~= "";
-                return cells;
+                int[] typed;
+                string[] cells = tableCells(line, typed);
+                if (cells.length > cols)
+                {
+                    cells = cells[0 .. cols];
+                    typed = typed[0 .. cols];
+                }
+                while (cells.length < cols)
+                {
+                    cells ~= "";
+                    typed ~= -1;
+                }
+                b.rawRows_ ~= cells;
+                b.cellPlaces ~= typed;
             }
-            b.rawRows_ ~= fit(tableCells(lines[i]));
+            addRow(lines[i]);
             i += 2;
             while (i < lines.length && !isBlank(lines[i]) && lines[i].canFind('|')
                 && !(indentOf(lines[i]) <= 3 && lines[i].stripLeft().startsWith(">")))
             {
-                b.rawRows_ ~= fit(tableCells(lines[i]));
+                addRow(lines[i]);
                 i++;
             }
             blocks ~= b;
@@ -837,7 +1066,7 @@ private MdBlock[] parseBlocks(string[] lines, ref MdLinkRef[string] refs, size_t
         }
         // Link reference definitions at the paragraph's start define
         // links and aren't shown.
-        string text = para.join("\n");
+        string text = joinLines(para);
         size_t used;
         while (text.length && (used = parseLinkRefDef(text, refs)) != 0)
             text = text[used .. $];
@@ -853,13 +1082,13 @@ private MdBlock[] parseBlocks(string[] lines, ref MdLinkRef[string] refs, size_t
         {
             auto b = new MdBlock(MdBlockKind.heading);
             b.level = setext;
-            b.raw_ = para.join("\n").strip();
+            b.raw_ = joinLines(para).strip();
             blocks ~= b;
         }
         else
         {
             auto b = new MdBlock(MdBlockKind.paragraph);
-            b.raw_ = para.join("\n").stripRight();
+            b.raw_ = joinLines(para).stripRight();
             blocks ~= b;
         }
     }
@@ -892,7 +1121,8 @@ private string lazyLine(string line)
     if (!interruptsParagraph([s], 0) && !setextLevel(s) && !listMarker(s).ok) return s;
     size_t k;
     while (k < s.length && isDigit(s[k])) k++;
-    return s[0 .. k] ~ "\\" ~ s[k .. $];
+    auto places = placesOf(s);
+    return made(s[0 .. k] ~ "\\" ~ s[k .. $], places[0 .. k] ~ (k < s.length ? places[k] : -1) ~ places[k .. $]);
 }
 
 private bool hasBlankBefore(string[] itemLines)
@@ -912,10 +1142,10 @@ private void resolveInlines(MdBlock b, ref MdLinkRef[string] refs, ref int[strin
     final switch (b.kind)
     {
     case MdBlockKind.paragraph:
-        b.inlines = parseInlines(b.raw_, refs);
+        b.inlines = InlineParser(b.raw_, refs, placesOf(b.raw_)).run();
         break;
     case MdBlockKind.heading:
-        b.inlines = parseInlines(b.raw_, refs);
+        b.inlines = InlineParser(b.raw_, refs, placesOf(b.raw_)).run();
         string slug = headingSlug(plainText(b.inlines));
         if (auto n = slug in usedIds)
         {
@@ -932,7 +1162,7 @@ private void resolveInlines(MdBlock b, ref MdLinkRef[string] refs, ref int[strin
         foreach (row; b.rawRows_)
         {
             MdInline[][] cells;
-            foreach (c; row) cells ~= parseInlines(c, refs);
+            foreach (c; row) cells ~= InlineParser(c, refs, placesOf(c)).run();
             b.rows ~= cells;
         }
         break;
@@ -1020,6 +1250,7 @@ private struct Tok
     enum Kind { text, delim, node }
     Kind kind;
     string text;
+    int[] at;      // the places of the bytes of `text`
     MdInline node;
     char ch;
     int count, origCount;
@@ -1028,20 +1259,26 @@ private struct Tok
 
 /**
  * Parses the inline Markdown `s` (a paragraph's, heading's or table
- * cell's text) into inlines, with `refs` for reference links.
+ * cell's text) into inlines, with `refs` for reference links. The
+ * inlines' places (`MdInline.at`, `start`, `end`) are byte offsets
+ * into `s`.
  */
 MdInline[] parseInlines(string s, MdLinkRef[string] refs = null)
 {
-    return InlineParser(s, refs).run();
+    auto at = new int[s.length];
+    foreach (k, ref v; at) v = cast(int) k;
+    return InlineParser(s, refs, at).run();
 }
 
 private struct InlineParser
 {
     string s;
     MdLinkRef[string] refs;
+    int[] at;        // the place in the source of each byte of `s`
     size_t pos;
     Tok[] toks;
     char[] text;
+    int[] textAt;    // the places of the bytes of `text`
 
     // An open `[` or `![`, at toks[tok]; `start` is where its text begins.
     struct Bracket
@@ -1051,10 +1288,33 @@ private struct InlineParser
     }
     Bracket[] brackets;
 
-    this(string s, MdLinkRef[string] refs)
+    this(string s, MdLinkRef[string] refs, int[] at)
     {
+        assert(at.length == s.length);
         this.s = s;
         this.refs = refs;
+        this.at = at;
+    }
+
+    /// The place of `s[p]`; for the end of `s`, the place after its last byte.
+    int place(size_t p) const
+    {
+        if (p < at.length) return at[p];
+        return at.length ? at[$ - 1] + 1 : -1;
+    }
+
+    /// Adds the bytes `t`, written at place `where`, to the text.
+    void addText(const(char)[] t, int where)
+    {
+        text ~= t;
+        foreach (k; 0 .. t.length) textAt ~= where;
+    }
+
+    /// Adds `s[p]` to the text.
+    void addChar(size_t p)
+    {
+        text ~= s[p];
+        textAt ~= at[p];
     }
 
     void flushText()
@@ -1064,9 +1324,20 @@ private struct InlineParser
             Tok t;
             t.kind = Tok.Kind.text;
             t.text = text.idup;
+            t.at = textAt.dup;
             toks ~= t;
             text.length = 0;
+            textAt.length = 0;
         }
+    }
+
+    /// An inline written from `s[from]` up to `s[to]`.
+    MdInline node(MdInlineKind kind, size_t from, size_t to)
+    {
+        MdInline n = MdInline(kind);
+        n.start = place(from);
+        n.end = to > from ? place(to - 1) + 1 : place(from);
+        return n;
     }
 
     void addNode(MdInline n)
@@ -1088,18 +1359,18 @@ private struct InlineParser
             case '\\':
                 if (pos + 1 < s.length && s[pos + 1] == '\n')
                 {
-                    addNode(MdInline(MdInlineKind.hardBreak));
+                    addNode(node(MdInlineKind.hardBreak, pos, pos + 2));
                     pos += 2;
                     skipLeadingSpaces();
                 }
                 else if (pos + 1 < s.length && isAsciiPunct(s[pos + 1]))
                 {
-                    text ~= s[pos + 1];
+                    addChar(pos + 1);
                     pos += 2;
                 }
                 else
                 {
-                    text ~= c;
+                    addChar(pos);
                     pos++;
                 }
                 break;
@@ -1115,7 +1386,7 @@ private struct InlineParser
                     openBracket(true);
                     break;
                 }
-                text ~= c;
+                addChar(pos);
                 pos++;
                 break;
             case '[':
@@ -1126,7 +1397,7 @@ private struct InlineParser
                 break;
             case '<':
                 if (angle()) break;
-                text ~= c;
+                addChar(pos);
                 pos++;
                 break;
             case '&':
@@ -1134,12 +1405,12 @@ private struct InlineParser
                 auto e = entity(s[pos .. $], len);
                 if (len)
                 {
-                    text ~= e;
+                    addText(e, at[pos]);
                     pos += len;
                 }
                 else
                 {
-                    text ~= c;
+                    addChar(pos);
                     pos++;
                 }
                 break;
@@ -1148,17 +1419,20 @@ private struct InlineParser
                 size_t sp;
                 while (text.length > sp && text[$ - 1 - sp] == ' ') sp++;
                 text.length -= sp;
-                addNode(MdInline(sp >= 2 ? MdInlineKind.hardBreak : MdInlineKind.softBreak));
+                textAt.length -= sp;
+                auto br = node(sp >= 2 ? MdInlineKind.hardBreak : MdInlineKind.softBreak, pos, pos + 1);
+                if (sp) br.start = place(pos) - cast(int) sp;
+                addNode(br);
                 pos++;
                 skipLeadingSpaces();
                 break;
             case 'h':
                 if (bareUrl()) break;
-                text ~= c;
+                addChar(pos);
                 pos++;
                 break;
             default:
-                text ~= c;
+                addChar(pos);
                 pos++;
                 break;
             }
@@ -1188,9 +1462,16 @@ private struct InlineParser
                 if (m == n)
                 {
                     auto code = s[pos + n .. i].replace("\n", " ");
+                    auto codeAt = at[pos + n .. i];
                     if (code.length >= 2 && code[0] == ' ' && code[$ - 1] == ' ' && code.strip().length)
+                    {
                         code = code[1 .. $ - 1];
-                    addNode(MdInline(MdInlineKind.code, code));
+                        codeAt = codeAt[1 .. $ - 1];
+                    }
+                    auto c = node(MdInlineKind.code, pos, i + m);
+                    c.text = code;
+                    c.at = codeAt.dup;
+                    addNode(c);
                     pos = i + m;
                     return;
                 }
@@ -1199,7 +1480,7 @@ private struct InlineParser
             else
                 i++;
         }
-        text ~= s[pos .. pos + n];
+        foreach (k; pos .. pos + n) addChar(k);
         pos += n;
     }
 
@@ -1233,6 +1514,7 @@ private struct InlineParser
         t.ch = c;
         t.count = t.origCount = cast(int) n;
         t.text = s[pos .. pos + n];
+        t.at = at[pos .. pos + n];
         if (c == '_')
         {
             t.canOpen = leftFlanking && (!rightFlanking || punct(before));
@@ -1256,6 +1538,7 @@ private struct InlineParser
         Tok t;
         t.kind = Tok.Kind.text;
         t.text = image ? "![" : "[";
+        t.at = at[pos .. pos + t.text.length];
         brackets ~= Bracket(toks.length, pos + t.text.length, image);
         toks ~= t;
         pos += t.text.length;
@@ -1272,7 +1555,7 @@ private struct InlineParser
         if (brackets.length == 0 || !brackets[$ - 1].active)
         {
             if (brackets.length) brackets.length--;
-            text ~= ']';
+            addChar(close);
             return;
         }
         auto br = brackets[$ - 1];
@@ -1296,7 +1579,7 @@ private struct InlineParser
             auto r = key.length <= 999 ? normalizeLabel(key) in refs : null;
             if (r is null)
             {
-                text ~= ']';
+                addChar(close);
                 return;
             }
             url = r.url;
@@ -1305,7 +1588,7 @@ private struct InlineParser
 
         flushText();
         processEmphasis(br.tok + 1);
-        MdInline n;
+        MdInline n = node(MdInlineKind.link, br.start - (br.image ? 2 : 1), end);
         n.url = url;
         n.title = title;
         auto inner = toInlines(toks[br.tok + 1 .. $]);
@@ -1314,6 +1597,7 @@ private struct InlineParser
         {
             n.kind = MdInlineKind.image;
             n.text = plainText(inner);
+            n.at = plainAt(inner);
         }
         else
         {
@@ -1360,9 +1644,12 @@ private struct InlineParser
         if ((end = scanAutolink(s, pos)) != 0)
         {
             auto inner = s[pos + 1 .. end - 1];
-            MdInline n = MdInline(MdInlineKind.link);
+            MdInline n = node(MdInlineKind.link, pos, end);
             n.url = inner.canFind(':') ? inner : "mailto:" ~ inner;
-            n.children = [MdInline(MdInlineKind.text, inner)];
+            auto t = node(MdInlineKind.text, pos + 1, end - 1);
+            t.text = inner;
+            t.at = at[pos + 1 .. end - 1];
+            n.children = [t];
             addNode(n);
             pos = end;
             return true;
@@ -1371,12 +1658,14 @@ private struct InlineParser
         string[string] attrs;
         if ((end = scanHtml(s, pos, name, attrs)) == 0) return false;
         if (name == "br")
-            addNode(MdInline(MdInlineKind.hardBreak));
+            addNode(node(MdInlineKind.hardBreak, pos, end));
         else if (name == "img" && "src" in attrs)
         {
-            MdInline n = MdInline(MdInlineKind.image);
+            MdInline n = node(MdInlineKind.image, pos, end);
             n.url = attrs["src"];
             n.text = attrs.get("alt", "");
+            n.at = new int[n.text.length];
+            n.at[] = place(pos);
             n.title = attrs.get("title", "");
             addNode(n);
         }
@@ -1399,9 +1688,12 @@ private struct InlineParser
         if (i > 0 && rest[i - 1] == ')' && rest[0 .. i].count('(') < rest[0 .. i].count(')')) i--;
         auto url = rest[0 .. i];
         if (url.length <= "https://".length) return false;
-        MdInline n = MdInline(MdInlineKind.link);
+        MdInline n = node(MdInlineKind.link, pos, pos + i);
         n.url = url;
-        n.children = [MdInline(MdInlineKind.text, url)];
+        auto t = node(MdInlineKind.text, pos, pos + i);
+        t.text = url;
+        t.at = at[pos .. pos + i];
+        n.children = [t];
         addNode(n);
         pos += i;
         return true;
@@ -1452,10 +1744,15 @@ private struct InlineParser
             n.kind = closer.ch == '~' ? MdInlineKind.strike
                 : use == 2 ? MdInlineKind.strong : MdInlineKind.emphasis;
             n.children = toInlines(toks[o + 1 .. c]);
+            // The opener's last marks and the closer's first ones are used.
+            n.start = opener.at[$ - use];
+            n.end = closer.at[use - 1] + 1;
             opener.count -= use;
             closer.count -= use;
             opener.text = opener.text[0 .. opener.count];
+            opener.at = opener.at[0 .. opener.count];
             closer.text = closer.text[0 .. closer.count];
+            closer.at = closer.at[use .. $];
 
             Tok node;
             node.kind = Tok.Kind.node;
@@ -1593,23 +1890,32 @@ private size_t scanHtml(string s, size_t p, out string name, out string[string] 
 private MdInline[] toInlines(Tok[] toks)
 {
     MdInline[] r;
-    void addText(string t)
+    void addText(string t, const(int)[] at)
     {
         if (t.length == 0) return;
         if (r.length && r[$ - 1].kind == MdInlineKind.text)
+        {
             r[$ - 1].text ~= t;
+            r[$ - 1].at ~= at;
+        }
         else
-            r ~= MdInline(MdInlineKind.text, t);
+        {
+            auto n = MdInline(MdInlineKind.text, t);
+            n.at = at.dup;
+            n.start = at[0];
+            r ~= n;
+        }
+        r[$ - 1].end = at[$ - 1] + 1;
     }
     foreach (ref t; toks)
     {
         final switch (t.kind)
         {
         case Tok.Kind.text:
-            addText(t.text);
+            addText(t.text, t.at);
             break;
         case Tok.Kind.delim:
-            addText(t.text);
+            addText(t.text, t.at);
             break;
         case Tok.Kind.node:
             r ~= t.node;
@@ -1749,6 +2055,8 @@ unittest
     assert(t.aligns == [MdAlign.left, MdAlign.right]);
     assert(t.rows.length == 3);
     assert(show(t.rows[1][1]) == "`x|y`");
+    auto esc = parseMarkdown("| a | b |\n|---|---|\n| Ctrl+\\` | c |\n").children[0];
+    assert(esc.rows[1].length == 2 && show(esc.rows[1][0]) == "Ctrl+`" && show(esc.rows[1][1]) == "c");
     assert(t.rows[2].length == 2 && t.rows[2][1].length == 0);
 }
 
@@ -1828,4 +2136,111 @@ unittest
     assert(list.children[1].children[1].line == 11);
     assert(c[4].kind == MdBlockKind.codeBlock && c[4].line == 13 && c[4].lineCount == 3);
     assert(c[5].kind == MdBlockKind.table && c[5].line == 16 && c[5].lineCount == 3);
+}
+
+version (unittest)
+{
+    // Checks the places of every inline of `d` against `source`: each
+    // byte of a text or code inline is the byte at its place (or, for a
+    // character reference, its place starts with '&'; a space can be a
+    // tab expanded or a code span's line break), the places
+    // increase, and an inline's markup lies within its start and end.
+    private void checkPlaces(string source, const(MdInline)[] list, int lo = 0, int hi = int.max)
+    {
+        import std.format : format;
+        foreach (ref i; list)
+        {
+            assert(i.start >= lo && i.end <= hi && i.start <= i.end,
+                format("%s %s..%s outside %s..%s", i.kind, i.start, i.end, lo, hi));
+            final switch (i.kind)
+            {
+            case MdInlineKind.text, MdInlineKind.code:
+                assert(i.at.length == i.text.length);
+                foreach (k, a; i.at)
+                {
+                    assert(a >= i.start && a < i.end, format("%s: place %s of %s", i.text, a, k));
+                    assert(source[a] == i.text[k] || source[a] == '&'
+                        || (i.text[k] == ' ' && source[a] == '\t')
+                        || (i.kind == MdInlineKind.code && i.text[k] == ' ' && source[a] == '\n'),
+                        format("%s: byte %s is '%s' at %s", i.text, k, source[a], a));
+                    if (k) assert(a >= i.at[k - 1]);
+                }
+                break;
+            case MdInlineKind.image:
+                assert(i.at.length == i.text.length);
+                break;
+            case MdInlineKind.emphasis, MdInlineKind.strong, MdInlineKind.strike, MdInlineKind.link:
+                checkPlaces(source, i.children, i.start, i.end);
+                break;
+            case MdInlineKind.softBreak, MdInlineKind.hardBreak:
+                break;
+            }
+        }
+    }
+
+    private void checkBlockPlaces(string source, const MdBlock b)
+    {
+        if (b.kind == MdBlockKind.codeBlock)
+        {
+            import std.format : format;
+            assert(b.textAt.length == b.text.length);
+            foreach (k, a; b.textAt)
+                assert(b.text[k] == '\n' ? (source[a] == '\n' || source[a] == '\r')
+                    : source[a] == b.text[k] || (b.text[k] == ' ' && source[a] == '\t'),
+                    format("code byte %s is '%s' at %s", k, source[a], a));
+        }
+        checkPlaces(source, b.inlines);
+        foreach (row; b.rows) foreach (cell; row) checkPlaces(source, cell);
+        foreach (c; b.children) checkBlockPlaces(source, c);
+    }
+}
+
+unittest
+{
+    // Every inline knows where it was written.
+    string src = "# A *head*\n\nSome **bold** and _it_ text,\nan escaped \\* star, &amp; `a  code`\n"
+        ~ "with ~~gone~~, a [link *x*](u.md), ![pic](p.png), <https://d.org> and https://e.org.\n\n"
+        ~ "> quoted **q**\nlazy *l*\n\n- item **one**\n  more\n- two\n\n  1. nested `n`\n\n"
+        ~ "| H **1** | `x\\|y` |\n|---|---|\n| c\\|d | *e* |\n\n"
+        ~ "Setext *s*\n===\n\nA\ttab *t*\r\nCR LF **c**  \r\nbreak\\\nnext\n\n"
+        ~ "```D\nint x;\n\n  y();\n```\n\n    indented\n\n    code\n\n> ```\n> q\n>\n> ```\n";
+    auto d = parseMarkdown(src);
+    checkBlockPlaces(src, d);
+
+    // Some places exactly.
+    auto p = d.children[1].inlines;
+    assert(p[1].kind == MdInlineKind.strong && src[p[1].start .. p[1].end] == "**bold**");
+    assert(p[3].kind == MdInlineKind.emphasis && src[p[3].start .. p[3].end] == "_it_");
+    auto bold = p[1].children[0];
+    assert(src[bold.at[0] .. bold.at[$ - 1] + 1] == "bold");
+    MdInline find(const(MdInline)[] list, MdInlineKind kind)
+    {
+        foreach (ref i; list) if (i.kind == kind) return cast(MdInline) i;
+        assert(0);
+    }
+    assert(src[find(p, MdInlineKind.link).start .. find(p, MdInlineKind.link).end] == "[link *x*](u.md)");
+    assert(src[find(p, MdInlineKind.image).start .. find(p, MdInlineKind.image).end] == "![pic](p.png)");
+    auto code = find(p, MdInlineKind.code);
+    assert(src[code.start .. code.end] == "`a  code`" && code.text == "a  code");
+
+    // An escaped star has the place of the star; &amp; that of the '&'.
+    MdInline text;
+    foreach (ref i; p) if (i.kind == MdInlineKind.text && i.text.canFind("escaped")) text = cast(MdInline) i;
+    auto star = text.text.indexOf('*');
+    assert(src[text.at[star] - 1 .. text.at[star] + 1] == "\\*");
+    auto amp = text.text.indexOf('&');
+    assert(src[text.at[amp] .. text.at[amp] + 5] == "&amp;");
+
+    // A tab, expanded to spaces, keeps the tab's place for each of them.
+    foreach (b; d.children)
+        if (b.kind == MdBlockKind.paragraph && plainText(b.inlines).startsWith("A"))
+        {
+            auto t = b.inlines[0];
+            assert(t.text.startsWith("A   tab ") && src[t.at[1]] == '\t' && t.at[1] == t.at[3]);
+        }
+
+    // A standalone parseInlines() counts from the start of its text.
+    auto s = parseInlines("ab **c**");
+    assert(s[1].start == 3 && s[1].end == 8 && s[1].children[0].at == [5]);
+    assert(plainAt(s) == [0, 1, 2, 5]);
 }

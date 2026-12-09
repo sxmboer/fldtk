@@ -9,16 +9,16 @@
  * filechooser()` wrapper every FLTK Open/Save/Browse dialog
  * funnels through) is still unported -- a real, separate follow-up.
  *
- * This is the i18n *string-table export* `codeview_panel.fl`'s own
+ * This is the i18n *string-table export* `code_editor_panel.fl`'s own
  * doc comment named as a real, deliberate scope cut when that panel
  * was first ported ("no separate i18n string-table export (a `.po`/
  * `.msg` catalog file)... both entire tabs FLTK has simply don't
- * apply here") -- that cut was specifically about *Code View*'s own
+ * apply here") -- that cut was specifically about *Code Editor*'s own
  * Header/Strings *tabs*, not about the underlying export capability
  * itself, which is genuinely independent (a one-shot file write, no
  * node<->text-position tracking needed) and is what's ported here,
  * reachable from `gui_main.d`'s own `&File/&Write Strings` menu item
- * instead of a Code View tab (this dialect's Code View only ever had
+ * instead of a Code Editor tab (this dialect's Code Editor only ever had
  * Source/Project tabs to begin with, see that module's own doc
  * comment -- there's no third tab to put this behind).
  *

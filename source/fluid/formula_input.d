@@ -89,8 +89,10 @@ class FormulaInput : Input
     {
         if (event == Event.mouseWheel)
         {
+            // The wheel steps a plain number only: stepping a formula
+            // would replace it by its result plus one.
             auto dy = eventDy();
-            if (dy != 0)
+            if (dy != 0 && isPlainNumber(text()))
             {
                 value(value() - dy);
                 setChanged();
@@ -99,6 +101,19 @@ class FormulaInput : Input
             return 1;
         }
         return super.handle(event);
+    }
+
+    /// Whether `s` is empty or a whole number, with an optional sign and
+    /// surrounding spaces: no operators, variables or parentheses.
+    private static bool isPlainNumber(string s)
+    {
+        import std.string : strip;
+        import std.ascii : isDigit;
+        auto t = s.strip();
+        if (t.length && (t[0] == '-' || t[0] == '+')) t = t[1 .. $];
+        foreach (c; t)
+            if (!isDigit(c)) return false;
+        return true;
     }
 
     private int evalTopLevel(string s) const
@@ -210,4 +225,15 @@ unittest
     assert(eval("x+1") == 1); // no variables: x is 0
 
     FlGroup.current(null);
+}
+
+unittest
+{
+    // The wheel steps a plain number, and leaves a formula alone.
+    assert(FormulaInput.isPlainNumber("12"));
+    assert(FormulaInput.isPlainNumber(" -1 "));
+    assert(FormulaInput.isPlainNumber(""));
+    assert(!FormulaInput.isPlainNumber("12*x+3*y"));
+    assert(!FormulaInput.isPlainNumber("96+12"));
+    assert(!FormulaInput.isPlainNumber("(5)"));
 }

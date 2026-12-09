@@ -1,0 +1,175 @@
+# data file for fldtk fluid (Fast Light User Interface Designer)
+version 1.0000
+code_name source/notepad.d
+code {import actions;}
+  {
+  }
+Function {}
+  {
+  }
+  {
+    Window window
+      {
+        label {Notepad}
+        callback {quit();}
+        xywh {720 380 640 480}
+        type Double
+      }
+      {
+        MenuBar menubar
+          {
+            xywh {0 0 640 22}
+          }
+          {
+            Submenu {}
+              {
+                label {&File}
+              }
+              {
+                MenuItem {}
+                  {
+                    label {&New}
+                    callback {newFile();}
+                    shortcut {0x4006e}
+                  }
+                MenuItem {}
+                  {
+                    label {&Open...}
+                    callback {openFile();}
+                    shortcut {0x4006f}
+                  }
+                MenuItem {}
+                  {
+                    label {&Save}
+                    callback {saveFile();}
+                    shortcut {0x40073}
+                  }
+                MenuItem {}
+                  {
+                    label {Save &As...}
+                    callback {saveFileAs();}
+                    shortcut {0x50073}
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {&Quit}
+                    callback {quit();}
+                    shortcut {0x40071}
+                  }
+              }
+            Submenu {}
+              {
+                label {&Edit}
+              }
+              {
+                MenuItem {}
+                  {
+                    label {&Undo}
+                    callback {editUndo();}
+                    shortcut {0x4007a}
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {Cu&t}
+                    callback {editCut();}
+                    shortcut {0x40078}
+                  }
+                MenuItem {}
+                  {
+                    label {&Copy}
+                    callback {editCopy();}
+                    shortcut {0x40063}
+                  }
+                MenuItem {}
+                  {
+                    label {&Paste}
+                    callback {editPaste();}
+                    shortcut {0x40076}
+                  }
+              }
+            Submenu {}
+              {
+                label {&View}
+              }
+              {
+                CheckMenuItem {}
+                  {
+                    label {&Word wrap}
+                    callback
+                      {
+if (pickedIsOn())
+    editor.wrapMode(WrapMode.wrapAtBounds, 0);
+else
+    editor.wrapMode(WrapMode.wrapNone, 0);
+                      }
+                  }
+                CheckMenuItem {}
+                  {
+                    label {&Line numbers}
+                    callback
+                      {
+editor.linenumberWidth(pickedIsOn() ? 40 : 0);
+editor.redraw();
+                      }
+                  }
+                CheckMenuItem {}
+                  {
+                    label {&Overwrite}
+                    callback {editor.insertMode(!pickedIsOn());}
+                    divider
+                  }
+                Submenu {}
+                  {
+                    label {&Cursor}
+                  }
+                  {
+                    RadioMenuItem {}
+                      {
+                        label {&Normal}
+                        callback {editor.cursorStyle(CursorStyle.normalCursor);}
+                        value {1}
+                      }
+                    RadioMenuItem {}
+                      {
+                        label {&Caret}
+                        callback {editor.cursorStyle(CursorStyle.caretCursor);}
+                      }
+                    RadioMenuItem {}
+                      {
+                        label {&Dim}
+                        callback {editor.cursorStyle(CursorStyle.dimCursor);}
+                      }
+                    RadioMenuItem {}
+                      {
+                        label {&Block}
+                        callback {editor.cursorStyle(CursorStyle.blockCursor);}
+                      }
+                    RadioMenuItem {}
+                      {
+                        label {&Heavy}
+                        callback {editor.cursorStyle(CursorStyle.heavyCursor);}
+                      }
+                    RadioMenuItem {}
+                      {
+                        label {&Simple}
+                        callback {editor.cursorStyle(CursorStyle.simpleCursor);}
+                      }
+                  }
+              }
+          }
+        TextEditor editor
+          {
+            xywh {0 22 640 458}
+            setup
+              {
+editor.buffer.addModifyCallback((pos, nInserted, nDeleted, nRestyled, deletedText) {
+    if (nInserted > 0 || nDeleted > 0)
+        setChanged(true);
+});
+              }
+            resizable
+          }
+      }
+  }

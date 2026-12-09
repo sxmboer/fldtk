@@ -38,20 +38,21 @@ class GridChildTab
     code {private Node child_;}
       {
       }
-    code {/// FLTK: `wp_gridc_align`'s Horizontal `Fl_Choice` -- real
-/// entries only, matching `GRID_LEFT`/`GRID_CENTER`/`GRID_RIGHT`/
-/// `GRID_FILL` menu item order.
-private immutable string[4] gridAlignHNames =
+    code {private immutable string[4] gridAlignHNames =
     ["GRID_LEFT", "GRID_CENTER", "GRID_RIGHT", "GRID_FILL"];
 private immutable int[4] gridAlignHValues =
-    [gridLeft, gridCenter, gridRight, gridHorizontal];
-
-/// FLTK: `wp_gridc_align`'s Vertical `Fl_Choice`.
-private immutable string[4] gridAlignVNames =
+    [gridLeft, gridCenter, gridRight, gridHorizontal];}
+      {
+        comment {FLTK: `wp_gridc_align`'s Horizontal `Fl_Choice` -- real
+entries only, matching `GRID_LEFT`/`GRID_CENTER`/`GRID_RIGHT`/
+`GRID_FILL` menu item order.}
+      }
+    code {private immutable string[4] gridAlignVNames =
     ["GRID_TOP", "GRID_CENTER", "GRID_BOTTOM", "GRID_FILL"];
 private immutable int[4] gridAlignVValues =
     [gridTop, gridCenter, gridBottom, gridVertical];}
       {
+        comment {FLTK: `wp_gridc_align`'s Vertical `Fl_Choice`.}
       }
     Function {this(int x, int y, int w, int h, string label = null)}
       {
@@ -77,10 +78,11 @@ labelsize(11);}
               {
                 label {Row:}
                 callback {auto cell = cellOrDefault();
-try cell.row = to!int(widgetGridRowInput.value()); catch (ConvException) cell.row = 0;
+cell.row = widgetGridRowInput.value();
 storeCell(cell);
 load(child_);}
                 xywh {85 30 40 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -94,8 +96,8 @@ load(child_);}
                   {
                     label {−}
                     callback {int m;
-try m = to!int(widgetGridRowInput.value()); catch (ConvException) m = 0;
-widgetGridRowInput.value(to!string(m - 1));
+m = widgetGridRowInput.value();
+widgetGridRowInput.value(m - 1);
 widgetGridRowInput.doCallback();}
                     xywh {125 30 15 20}
                     labelsize 11
@@ -106,8 +108,8 @@ widgetGridRowInput.doCallback();}
                   {
                     label {+}
                     callback {int m;
-try m = to!int(widgetGridRowInput.value()); catch (ConvException) m = 0;
-widgetGridRowInput.value(to!string(m + 1));
+m = widgetGridRowInput.value();
+widgetGridRowInput.value(m + 1);
 widgetGridRowInput.doCallback();}
                     xywh {140 30 15 20}
                     labelsize 11
@@ -119,10 +121,11 @@ widgetGridRowInput.doCallback();}
               {
                 label {Column:}
                 callback {auto cell = cellOrDefault();
-try cell.col = to!int(widgetGridColInput.value()); catch (ConvException) cell.col = 0;
+cell.col = widgetGridColInput.value();
 storeCell(cell);
 load(child_);}
                 xywh {165 30 40 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -136,8 +139,8 @@ load(child_);}
                   {
                     label {−}
                     callback {int m;
-try m = to!int(widgetGridColInput.value()); catch (ConvException) m = 0;
-widgetGridColInput.value(to!string(m - 1));
+m = widgetGridColInput.value();
+widgetGridColInput.value(m - 1);
 widgetGridColInput.doCallback();}
                     xywh {205 30 15 20}
                     labelsize 11
@@ -148,8 +151,8 @@ widgetGridColInput.doCallback();}
                   {
                     label {+}
                     callback {int m;
-try m = to!int(widgetGridColInput.value()); catch (ConvException) m = 0;
-widgetGridColInput.value(to!string(m + 1));
+m = widgetGridColInput.value();
+widgetGridColInput.value(m + 1);
 widgetGridColInput.doCallback();}
                     xywh {220 30 15 20}
                     labelsize 11
@@ -229,9 +232,10 @@ storeCell(cell);}
               {
                 label {Width:}
                 callback {auto cell = cellOrDefault();
-try cell.minW = to!int(widgetGridMinW.value()); catch (ConvException) cell.minW = 0;
+cell.minW = widgetGridMinW.value();
 storeCell(cell);}
                 xywh {85 105 55 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -240,9 +244,10 @@ storeCell(cell);}
               {
                 label {Height:}
                 callback {auto cell = cellOrDefault();
-try cell.minH = to!int(widgetGridMinH.value()); catch (ConvException) cell.minH = 0;
+cell.minH = widgetGridMinH.value();
 storeCell(cell);}
                 xywh {145 105 55 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -267,10 +272,11 @@ storeCell(cell);}
               {
                 label {Row Span:}
                 callback {auto cell = cellOrDefault();
-try cell.rowspan = to!int(widgetGridRowspanInput.value()); catch (ConvException) cell.rowspan = 0;
+cell.rowspan = widgetGridRowspanInput.value();
 storeCell(cell);
 load(child_);}
                 xywh {85 140 40 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -284,8 +290,8 @@ load(child_);}
                   {
                     label {−}
                     callback {int m;
-try m = to!int(widgetGridRowspanInput.value()); catch (ConvException) m = 0;
-widgetGridRowspanInput.value(to!string(m - 1));
+m = widgetGridRowspanInput.value();
+widgetGridRowspanInput.value(m - 1);
 widgetGridRowspanInput.doCallback();}
                     xywh {125 140 15 20}
                     labelsize 11
@@ -296,8 +302,8 @@ widgetGridRowspanInput.doCallback();}
                   {
                     label {+}
                     callback {int m;
-try m = to!int(widgetGridRowspanInput.value()); catch (ConvException) m = 0;
-widgetGridRowspanInput.value(to!string(m + 1));
+m = widgetGridRowspanInput.value();
+widgetGridRowspanInput.value(m + 1);
 widgetGridRowspanInput.doCallback();}
                     xywh {140 140 15 20}
                     labelsize 11
@@ -309,10 +315,11 @@ widgetGridRowspanInput.doCallback();}
               {
                 label {Col. Span:}
                 callback {auto cell = cellOrDefault();
-try cell.colspan = to!int(widgetGridColspanInput.value()); catch (ConvException) cell.colspan = 0;
+cell.colspan = widgetGridColspanInput.value();
 storeCell(cell);
 load(child_);}
                 xywh {165 140 40 20}
+                class FormulaInput
                 labelsize 11
                 textsize 11
                 align 5
@@ -326,8 +333,8 @@ load(child_);}
                   {
                     label {−}
                     callback {int m;
-try m = to!int(widgetGridColspanInput.value()); catch (ConvException) m = 0;
-widgetGridColspanInput.value(to!string(m - 1));
+m = widgetGridColspanInput.value();
+widgetGridColspanInput.value(m - 1);
 widgetGridColspanInput.doCallback();}
                     xywh {205 140 15 20}
                     labelsize 11
@@ -339,8 +346,8 @@ widgetGridColspanInput.doCallback();}
                   {
                     label {+}
                     callback {int m;
-try m = to!int(widgetGridColspanInput.value()); catch (ConvException) m = 0;
-widgetGridColspanInput.value(to!string(m + 1));
+m = widgetGridColspanInput.value();
+widgetGridColspanInput.value(m + 1);
 widgetGridColspanInput.doCallback();}
                     xywh {220 140 15 20}
                     labelsize 11
@@ -376,12 +383,12 @@ resize(x, y, w, h);}
 gn_ = child_ is null ? null : cast(GridNode) child_.parent;
 if (gn_ is null || child_ is null) return;
 auto cell = cellOrDefault();
-widgetGridRowInput.value(to!string(cell.row));
-widgetGridColInput.value(to!string(cell.col));
-widgetGridRowspanInput.value(to!string(cell.rowspan));
-widgetGridColspanInput.value(to!string(cell.colspan));
-widgetGridMinW.value(to!string(cell.minW));
-widgetGridMinH.value(to!string(cell.minH));
+widgetGridRowInput.value(cell.row);
+widgetGridColInput.value(cell.col);
+widgetGridRowspanInput.value(cell.rowspan);
+widgetGridColspanInput.value(cell.colspan);
+widgetGridMinW.value(cell.minW);
+widgetGridMinH.value(cell.minH);
 int hMask = gridLeft | gridRight | gridHorizontal;
 int hIdx = cast(int) gridAlignHValues[].countUntil(cell.alignRaw & hMask);
 if (hIdx >= 0) alignHChoice.value(hIdx);

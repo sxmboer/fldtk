@@ -1,0 +1,542 @@
+# data file for fldtk fluid (Fast Light User Interface Designer)
+version 1.0000
+comment {A live preview of the D source (and, separately, the `.fl`
+project text) this project's own tree would currently generate, kept in
+sync with whatever node is currently selected in the widget editor or
+the project tree: selecting a node pans both text views to its own
+generated block and highlights it, matching FLTK's own Code
+View panel.
+
+Ported from FLTK's fluid/panels/code_editor_panel.fl, with a few
+deliberate, disclosed scope adjustments rather than a full mechanical
+translation:
+
+ - No Header/Strings tabs. This dialect has no header/`.cxx` split (a
+   single generated `.d` file per project, matching every other
+   converted panel/sample so far) and no separate i18n *string-table
+   export* (a `.po`/`.msg` catalog file) -- both entire tabs FLTK
+   has simply don't apply here. Only Source (the generated D, via
+   `fluid.code_writer.Writer`) and Project (the `.fl` text, via the
+   already-real `fluid.project_writer.ProjectWriter`) remain. The
+   project's own i18n *settings* (`fluid.i18n.I18nSettings`) ARE
+   threaded through both remaining tabs though (`codeEditorRefresh()`'s
+   `i18n` parameter, `ceI18n_`) -- so a project with GNU/POSIX
+   translation configured shows its real, wrapped `gettext(...)`/
+   `catgets(...)` label/tooltip calls in the Source tab, not the plain
+   unwrapped string literals a stale `i18n`-less call would show.
+ - Node<->text-position sync covers every node that writes code in the
+   Source tab (its pieces, `fluid.code_piece`), and every node kind in
+   the Project tab (`fluid.project_writer.ProjectWriter.writeNode()`
+   walks the whole tree uniformly). A node that writes no code gets no
+   Source-tab highlight when selected, as in FLTK.
+ - The "code choice" dropdown has three entries (instantiate/setup/
+   finalize) rather than FLTK's five (prolog/static/instantiate/
+   setup/finalize): this dialect has no header (folding "prolog", which
+   FLTK itself just aliases to "instantiate", out) and no separate
+   per-node "static data" phase distinct from "setup" (a `.fl` node's
+   own declaration-shaped content -- e.g. a menu-owning widget's item
+   array -- is written inline as part of its own block here, not to a
+   separate pre-instantiation pass the way FLTK's menu/class
+   declarations are).
+ - The Source tab is editable where the programmer's own code is (Code
+   node text, callbacks, setup and finalize code) and fixed everywhere
+   else, so the generated code stays a valid design; the tree selection
+   follows the cursor. `fluid.code_editing` does this (see its top
+   comment), on a `fluid.code_editor.CodeEditor`, an
+   `fl.piece_editor.PieceEditor` showing the pieces the code writer
+   produced (`fluid.code_piece`), of which only the programmer's parts
+   accept edits. The highlight of a node's code and the node under the
+   cursor come from those pieces (`CodeEditor.nodeStretch()`,
+   `nodeAt()`). The Project
+   tab is read-only and shows the `.fl` text File > Save writes
+   (`ceProjectFileText`). Both follow the project at all times:
+   `gui_main.projectChanged()`, which every edit calls, calls
+   `codeEditorAutoRefresh()` (except for an edit made in the Code Editor
+   itself), keystroke by keystroke for typing in the properties panel.
+   The Project tab's text is written first; each node's stretch of it
+   tells the Source tab's code writer (`ceWriter_`, with a
+   `fluid.code_writer.CodeCache`) whether that node changed, so only the
+   code of the nodes that did is written again (with the opening and
+   closing lines of the nodes holding them). A refresh changes only the
+   part of the text that differs (`CodeEditor.showPieces()`), so the
+   view stays where it is. The
+   view scrolls to the selected node when the selection changes, except
+   when the Code Editor made the selection itself. The Follow light button
+   (`ceFollow`) switches both directions: off, selecting a node
+   elsewhere leaves the view where it is, and moving the cursor leaves
+   the selection where it is. The last Run's compiler messages,
+   marked in the Source tab (`gui_main.markBuildErrors()`), stay while
+   the code is edited, until the next Run or the Clear Errors button.
+ - `CodeEditor` draws its text on a gray, the node highlight on white
+   and the editable parts of the highlight on a pale yellow, so the
+   highlight stands out and what can be typed in is marked. The three
+   colors are set in Settings > Style, Code Editor.
+ - Current-project state (`ceRoots_`) is a private module-level `Node[]`
+   updated by whichever of `codeEditorRefresh()`/`codeEditorToggleVisibility()`
+   the caller (`gui_main.d`) invokes with a fresh copy -- matching
+   FLTK's own reliance on a single global (`Fluid.proj`) for the
+   same purpose, just passed explicitly rather than read from a
+   project-wide singleton this port doesn't have. `ceCurrent_` mirrors
+   FLTK's own `Fluid.proj.tree.current` the same way, tracking
+   whichever node the pan/highlight logic last ran for so the Tabs
+   switch callback and the code-choice dropdown's own callback can
+   re-apply it without needing the caller to pass it again. The node
+   at a text position (`findInText()`) is selected through
+   `ceOnReveal`, a module-level delegate `gui_main.d` assigns once
+   during startup.
+}
+  {
+  }
+code {import fluid;}
+  {
+  }
+code {Node[] ceRoots_;}
+  {
+  }
+code {I18nSettings ceI18n_;}
+  {
+  }
+code {bool ceDubHeader_;}
+  {
+  }
+code {ProjectSettings ceSettings_;}
+  {
+  }
+code {Node ceCurrent_;}
+  {
+  }
+code {Writer ceWriter_;
+string ceProjectText_;}
+  {
+    comment {The Source tab's code writer, which keeps the code of each top-level
+node (`fluid.code_writer.CodeCache`), and the Project tab's text, which
+tells the cache which nodes changed.}
+  }
+code {/// The nodes the Source and Project tabs last showed.
+Node ceShown_, ceProjectShown_;}
+  {
+  }
+code {/// Set while the Code Editor selects the node under its cursor, so the
+/// view doesn't scroll away from the cursor.
+bool ceFromView_;}
+  {
+  }
+code {import fluid.code_editing : ceAttachEditing, ceClearBlocks, ceApplyEdit;}
+  {
+  }
+code {string ceProjectDir_ = ".";
+string ceOutputDir_;}
+  {
+    comment {The project's folder, which image files are read from, and the
+folder of its code file, for the dub header: the Source tab
+generates the same text File > Run writes. Set by `ceLoadProject`.}
+  }
+code {void delegate() ceOnSourceChanged;}
+  {
+    comment {Set once by gui_main.d during startup; called whenever the Source
+tab gets new text, so the compiler errors of the last Run can be
+marked in it again.}
+  }
+code {void delegate() ceOnClearErrors;}
+  {
+    comment {Set once by gui_main.d during startup: the Clear Errors button
+forgets the last Run's compiler messages and takes their marks out
+of the Source tab.}
+  }
+code {void delegate(Node, bool) ceOnReveal;}
+  {
+    comment {Set once by gui_main.d during startup; called with the node under
+the Source tab's cursor when the cursor moves into another node's
+code, to select it, and whether to open it too.}
+  }
+code {void delegate() ceLoadProject;}
+  {
+    comment {Set once by gui_main.d during startup: copies the project on
+screen (its roots, i18n, dub header, settings and folders) into
+`ceRoots_` and the other `cv*_` variables. The project's list of top-level nodes is a
+new array whenever one is added or removed, so a refresh fetches it
+again instead of keeping the one it was first given.}
+  }
+code {string delegate() ceProjectFileText;}
+  {
+    comment {Set once by gui_main.d during startup: the project's `.fl` text as
+File > Save writes it, for the Project tab. Without it, the tab
+shows the nodes and the i18n, dub header and project settings only.}
+  }
+Function codeEditorRefreshCurrent()
+  {
+    comment {Refreshes the panel with the project as it is now: what every
+automatic refresh calls.}
+    return_type void
+  }
+  {
+    code {if (ceLoadProject !is null) ceLoadProject();
+codeEditorRefresh(ceRoots_, ceI18n_, ceDubHeader_, ceSettings_);}
+      {
+      }
+  }
+Function makeCodeEditorPanel()
+  {
+  }
+  {
+    Window codeEditorPanel
+      {
+        label {Code Editor}
+        callback {ceApplyEdit();
+codeEditorPanel.hide();}
+        xywh {518 271 520 515}
+        type Double
+        resizable
+      }
+      {
+        Tabs ceTab
+          {
+            callback {codeEditorUpdatePosition(ceCurrent_, ceFollow.value() != 0);}
+            xywh {10 10 500 440}
+            selection_color 4
+            labelcolor 7
+            resizable
+          }
+          {
+            Group {}
+              {
+                label {Source}
+                xywh {10 35 500 415}
+                labelsize 13
+                resizable
+              }
+              {
+                TextDisplay ceSource
+                  {
+                    xywh {10 40 500 410}
+                    textsize 11
+                    textfont 4
+                    class CodeEditor
+                    setup {enableHighlighting(o);
+ceAttachEditing(o);
+o.linenumberWidth(60);
+o.linenumberSize(11);}
+                    resizable
+                  }
+              }
+            Group {}
+              {
+                label {Project}
+                xywh {10 35 500 415}
+                labelsize 13
+                hide
+              }
+              {
+                TextDisplay ceProject
+                  {
+                    xywh {10 40 500 410}
+                    textsize 11
+                    textfont 4
+                    class CodeEditor
+                    setup {o.linenumberWidth(60);
+o.linenumberSize(11);}
+                    resizable
+                  }
+              }
+          }
+        Group {}
+          {
+            xywh {10 460 500 20}
+          }
+          {
+            Button ceFindTextCase
+              {
+                label {aA}
+                xywh {244 460 25 20}
+                labelsize 11
+                type Toggle
+              }
+            Input ceFindText
+              {
+                label {Find:}
+                callback {import std.string : toStringz;
+TextDisplay e = ceSource.visibleR() ? ceSource : ceProject;
+auto b = e.buffer();
+int pos = e.insertPosition();
+int found;
+bool ok = b.searchForward(pos, ceFindText.value(), found, ceFindTextCase.value() != 0);
+if (ok)
+\{
+    b.select(found, found + cast(int) ceFindText.value().length);
+    e.insertPosition(found);
+    e.showInsertPosition();
+\}}
+                xywh {40 460 200 20}
+                labelsize 11
+                textsize 11
+                when 15
+              }
+            Button {}
+              {
+                label {<<}
+                callback {TextDisplay e = ceSource.visibleR() ? ceSource : ceProject;
+auto b = e.buffer();
+string needle = ceFindText.value();
+int pos = e.insertPosition() - 1;
+if (pos < 0) pos = b.length() - 1;
+int found;
+bool ok = b.searchBackward(pos, needle, found, ceFindTextCase.value() != 0);
+if (!ok) ok = b.searchBackward(b.length() - 1, needle, found, ceFindTextCase.value() != 0);
+if (ok)
+\{
+    b.select(found, found + cast(int) needle.length);
+    e.insertPosition(found);
+    e.showInsertPosition();
+\}}
+                xywh {273 460 25 20}
+                labelsize 11
+              }
+            Button {}
+              {
+                label {>>}
+                callback {TextDisplay e = ceSource.visibleR() ? ceSource : ceProject;
+auto b = e.buffer();
+string needle = ceFindText.value();
+int pos = e.insertPosition() + 1;
+if (pos + 1 >= b.length()) pos = 0;
+int found;
+bool ok = b.searchForward(pos, needle, found, ceFindTextCase.value() != 0);
+if (!ok && pos > 0) ok = b.searchForward(0, needle, found, ceFindTextCase.value() != 0);
+if (ok)
+\{
+    b.select(found, found + cast(int) needle.length);
+    e.insertPosition(found);
+    e.showInsertPosition();
+\}}
+                xywh {298 460 25 20}
+                labelsize 11
+              }
+            Box {}
+              {
+                xywh {333 460 177 20}
+                resizable
+              }
+          }
+        Group {}
+          {
+            xywh {10 485 500 20}
+          }
+          {
+            Choice ceCodeChoice
+              {
+                callback {codeEditorUpdatePosition(ceCurrent_, true);}
+                xywh {10 485 90 20}
+                down_box BORDER_BOX
+                labelsize 11
+                textsize 11
+              }
+              {
+                MenuItem {}
+                  {
+                    label {instantiate}
+                  }
+                MenuItem {}
+                  {
+                    label {setup}
+                  }
+                MenuItem {}
+                  {
+                    label {finalize}
+                  }
+              }
+            LightButton ceFollow
+              {
+                label {Follow}
+                callback {if (ceFollow.value()) codeEditorUpdatePosition(ceCurrent_, true);}
+                tooltip {selecting a node in the project tree or a design window scrolls the code to it, and moving the cursor in the code selects the node it is in}
+                xywh {108 485 70 20}
+                labelsize 11
+                value {1}
+              }
+            Button {}
+              {
+                label {Clear Errors}
+                callback {if (ceOnClearErrors !is null) ceOnClearErrors();}
+                tooltip {Remove compiler and run time error messages.}
+                xywh {186 485 85 20}
+                labelsize 11
+              }
+            Box {}
+              {
+                xywh {279 485 171 20}
+                resizable
+              }
+            Button {}
+              {
+                label {Close}
+                callback {ceApplyEdit();
+codeEditorPanel.hide();}
+                xywh {460 485 50 20}
+                labelsize 11
+              }
+          }
+      }
+  }
+Function {codeEditorRefresh(Node[] roots, I18nSettings i18n = I18nSettings.init, bool dubHeader = false, ProjectSettings settings = ProjectSettings.init)}
+  {
+    return_type void
+  }
+  {
+    code {ceApplyEdit();
+ceRoots_ = roots;
+ceI18n_ = i18n;
+ceDubHeader_ = dubHeader;
+ceSettings_ = settings;
+// `Writer.generate()` throws on a `.fl` property this dialect's own
+// codegen doesn't recognize (an unknown boxtype/type/labeltype keyword
+// -- see code_writer.d's translateBoxtype()/translateTypeWord()/
+// translateLabeltype()) -- a real, expected case here specifically,
+// since this panel can be refreshed against a hand-edited or foreign
+// `.fl` file mid-session, not just a project this editor wrote itself.
+// Caught here, at the one place every caller already funnels through,
+// rather than at each of gui_main.d's own many call sites: shows the
+// failure directly in the Source pane instead of crashing the whole
+// editor over a single unrecognized keyword.
+// The Project tab's text first: it gives each node its `.fl` text
+// (`Node.projSpan1`/`projSpan2`), which tells the code writer's cache
+// whether the node changed.
+string project = ceProjectFileText !is null ? ceProjectFileText()
+    : new ProjectWriter().generate(roots, i18n, [], "", null, false, dubHeader, settings);
+ceProjectText_ = project;
+if (ceWriter_ is null)
+  \{
+    ceWriter_ = new Writer();
+    ceWriter_.cache = new CodeCache();
+    ceWriter_.cache.fingerprint = (Node r) \{
+        int s = r.projSpan1.start, e = r.projSpan2.end;
+        return s >= 0 && e >= s && e <= ceProjectText_.length ? ceProjectText_[s .. e] : null;
+    \};
+  \}
+try
+  \{
+    ceWriter_.outputDir = ceOutputDir_;
+    (cast(CodeEditor) ceSource).showPieces(ceWriter_.generatePieces(roots, ceProjectDir_, i18n, dubHeader, settings));
+  \}
+catch (Exception e)
+  \{
+    (cast(CodeEditor) ceSource).code("// fluid: could not generate D source:
+// " ~ e.msg);
+    ceClearBlocks();
+  \}
+if (ceOnSourceChanged !is null) ceOnSourceChanged();
+if (project != ceProject.buffer().text())
+  \{
+    ceProject.buffer().text(project);
+    ceProject.scroll(0, 0);
+    ceProjectShown_ = null;
+  \}
+codeEditorUpdatePosition(ceCurrent_);}
+      {
+      }
+  }
+Function codeEditorAutoRefresh()
+  {
+    comment {Called after every real project edit -- refreshes the panel if it's
+open.}
+    return_type void
+    open
+  }
+  {
+    code {if (codeEditorPanel is null || !codeEditorPanel.shown()) return;
+codeEditorRefreshCurrent();}
+      {
+      }
+  }
+Function {codeEditorToggleVisibility(Node[] roots, I18nSettings i18n = I18nSettings.init, bool dubHeader = false, ProjectSettings settings = ProjectSettings.init)}
+  {
+    return_type void
+  }
+  {
+    code {if (codeEditorPanel is null)
+    makeCodeEditorPanel();
+
+if (codeEditorPanel.shown())
+\{
+    ceApplyEdit();
+    codeEditorPanel.hide();
+\}
+else
+\{
+    codeEditorPanel.show();
+    codeEditorRefreshCurrent();
+    codeEditorUpdatePosition(ceCurrent_, true);
+\}}
+      {
+      }
+  }
+Function {codeEditorUpdatePosition(Node current, bool force = false)}
+  {
+    comment {Highlights `current`'s code in both tabs. When `current` is not the
+node shown before, or with `force`, the view scrolls to it too --
+except in the Source tab while the Code Editor selects the node under
+its own cursor. With Follow off, only `force` changes what the tabs
+show.}
+    return_type void
+  }
+  {
+    code {ceCurrent_ = current;
+if (codeEditorPanel is null || !codeEditorPanel.shown()) return;
+if (!ceFollow.value() && !force) return;
+bool moved = force || current !is ceShown_;
+bool projectMoved = force || current !is ceProjectShown_;
+ceShown_ = ceProjectShown_ = current;
+if (current is null) return;
+
+if (ceSource.visibleR())
+\{
+    int pos0, pos1;
+    if ((cast(CodeEditor) ceSource).nodeStretch(current, ceCodeChoice.value(), pos0, pos1))
+    \{
+        auto b = ceSource.buffer();
+        if (pos1 < pos0) pos1 = b.lineEnd(pos0);
+        b.highlight(pos0, pos1);
+        if (moved && !ceFromView_) ceSource.scroll(b.countLines(0, pos0), 0);
+    \}
+\}
+if (ceProject.visibleR())
+\{
+    int pos0 = -1, pos1 = -1;
+    switch (ceCodeChoice.value())
+    \{
+    case 0: pos0 = current.projSpan1.start; pos1 = current.projSpan2.end; break;
+    case 1: pos0 = current.projSpan1.start; pos1 = current.projSpan1.end; break;
+    case 2: pos0 = current.projSpan2.start; pos1 = current.projSpan2.end; break;
+    default: break;
+    \}
+    if (pos0 >= 0)
+    \{
+        auto b = ceProject.buffer();
+        if (pos1 < pos0) pos1 = b.lineEnd(pos0);
+        b.highlight(pos0, pos1);
+        if (projectMoved) ceProject.scroll(b.countLines(0, pos0), 0);
+    \}
+\}}
+      {
+      }
+  }
+Function {findInText(int textType, int pos)}
+  {
+    return_type Node
+  }
+  {
+    code {if (textType == 0) return (cast(CodeEditor) ceSource).nodeAt(pos);
+Node search(Node[] ns)
+\{
+    foreach (n; ns)
+    \{
+        bool hit = (pos >= n.projSpan1.start && pos < n.projSpan1.end)
+            || (pos >= n.projSpan2.start && pos < n.projSpan2.end);
+        if (hit) return n;
+        if (auto found = search(n.children)) return found;
+    \}
+    return null;
+\}
+return search(ceRoots_);}
+      {
+      }
+  }
