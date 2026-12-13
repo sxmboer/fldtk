@@ -109,7 +109,7 @@ class Reader
     string codeFileName;
 
     /// `Settings -> Project`'s "dub single-file-package header" checkbox
-    /// state (`settings_panel.fl`'s `dubHeaderButton`) -- see
+    /// state (`settings.fl`'s `dubHeaderButton`) -- see
     /// `project_writer.d`'s `generate()` `dubHeader` parameter for the
     /// write side and `code_writer.d`'s own `Writer.generate()`
     /// `dubHeader` parameter for what it actually controls. `false` for
@@ -497,7 +497,29 @@ class Reader
                 break;
             roots ~= n;
         }
+        applyCLinkage(roots, false);
         return roots;
+    }
+
+    /// An older file's `C` flag on a function outside a class becomes
+    /// `extern (C)` in its attributes. On a method the flag had no effect
+    /// and is dropped.
+    private static void applyCLinkage(Node[] nodes, bool inClass)
+    {
+        import fluid.class_node : ClassNode;
+        import fluid.function_node : FunctionNode;
+
+        foreach (n; nodes)
+        {
+            if (auto fn = cast(FunctionNode) n)
+                if (fn.cLinkage)
+                {
+                    fn.cLinkage = false;
+                    if (!inClass)
+                        fn.attributes = "extern (C)" ~ (fn.attributes.length ? " " ~ fn.attributes : "");
+                }
+            applyCLinkage(n.children, inClass || cast(ClassNode) n !is null);
+        }
     }
 
     /// Ported from FLTK's `Fd_Shell_Command_List::read(Project_

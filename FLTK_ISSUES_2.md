@@ -18,7 +18,7 @@ same as in `FLTK_ISSUES.md`; new entries go here.
 | Wayland: a postponed GL swap runs with another window's context current | Open |
 | Wayland: `gl_start()` drawing is never swapped | Open |
 | Wayland: the GL software overlay piles up | Open |
-| Wayland: offscreens made while drawing on a HiDPI screen get its scale twice | Open |
+| Wayland: offscreens made while drawing on a HiDPI screen get its scale twice | Fixed |
 | `fluid/pixmaps/flTable.xpm`: a color with seven hex digits | Open |
 | nanosvg: unitless gradient coordinates in `objectBoundingBox` units | Open |
 
@@ -338,7 +338,11 @@ on Wayland (`fl.gl_window_driver.overlayInBackBuffer()`).
 
 ### Wayland driver: an offscreen made while drawing on a HiDPI screen gets the screen's scale twice
 
-**FLTK status:** Open at `3a049d826`. Observed: FLTK's `test/penpal` on
+**FLTK status:** Fixed in `b66bdc78d` (refined in `46b541cdc`): the
+image surface now takes the screen's scale, not the drawing scale, and
+the integer scale of `Fl_Window::current()` (else `Fl::first_window()`),
+and FLTK's `Fl_Window::pixels_per_unit()` lets a program see the scale
+change. Observed before the fix: FLTK's `test/penpal` on
 Wayland (KDE Plasma 5.27), its window dragged from a scale-1 screen to a
 screen with a higher scale, no longer shows its canvases right, while
 with `FLTK_BACKEND=x11` it works; fldtk's port of `penpal` works after

@@ -34,9 +34,9 @@ yet: Fluid asks for it the first time you press F5, in step 6.
 
 1. **The function.** Choose New > Code > Function, or click
    ![Function](../source/fluid/pixmaps_svg/flFunction.svg) in the Widget
-   Bin. Its "Function Name and Args:" is blank, so it is `main()`;
+   Bin. Its "Name and Parameters:" is blank, so it is `main()`;
    click Close.
-2. **The window.** With `main()` selected, choose New > Group > Window,
+2. **The window.** With `main()` selected, choose New > Groups > Window,
    or click ![Window](../source/fluid/pixmaps_svg/flWindow.svg). In its
    properties, on the GUI tab, set the Label to `Four Buttons`, and
    click Close. The window's size does not matter; drag its edge or

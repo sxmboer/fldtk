@@ -5,7 +5,20 @@ Function {}
     open
   }
   {
-    Window {}
+    code {// --benchmark=N: repaint the whole window N times, then quit.
+// Time it with `time build/valuators --benchmark=1000`; see
+// docs/BENCHMARKS.md for the FLTK program that does the same.
+int benchmarkLoops;
+foreach (i, a; args)
+  if (a.startsWith("--benchmark="))
+    \{
+      benchmarkLoops = a["--benchmark=".length .. $].to!int;
+      args = args.remove(i);
+      break;
+    \}}
+      {
+      }
+    Window win
       {
         label {Valuator classes, showing values for type()}
         comment {The plain "0" labels below aren't placeholders -- FL_VERTICAL,
@@ -262,7 +275,7 @@ o.scale(Slider.ScaleType.logScale);}
                 tooltip {Value Input}
               }
           }
-        Group {}
+        Group valueOutputGroup
           {
             label {ValueOutput}
             xywh {175 450 155 50}
@@ -271,7 +284,7 @@ o.scale(Slider.ScaleType.logScale);}
             align 17
           }
           {
-            ValueOutput {}
+            ValueOutput valueOutput
               {
                 label {0}
                 xywh {190 470 125 25}
@@ -504,6 +517,21 @@ o.angles(0,360);}
             xywh {10 513 600 117}
             setup {o.ansi(true);}
           }
+      }
+    code {if (benchmarkLoops > 0)
+  \{
+    valueOutputGroup.label("Benchmark");
+    valueOutput.step(1);
+    win.waitForExpose();
+    foreach (i; 0 .. benchmarkLoops)
+      \{
+        valueOutput.value(i + 1);
+        win.redraw();
+        fl.flush();
+      \}
+    return;
+  \}}
+      {
       }
   }
 Function {valCb(string name)}

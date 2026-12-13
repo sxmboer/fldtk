@@ -4,6 +4,169 @@ What each release added, newest first. Release **v1.0.2** is the version that
 resembles FLTK as closely as possible; later releases take fldtk its own way
 (see the README's Direction section).
 
+## v1.2.1
+
+What's new since v1.2.0.
+
+### Library
+
+- **Clock colors:** a clock's hands, hour marks and the rim of a round
+  dial are all drawn in its `selectionColor()`, so one color changes the
+  whole drawing; before, only the inside of the hands took it and the
+  rest was always black.
+- **`Window.pixelsPerUnit()`:** every window now tells how many pixels one
+  unit of length takes on its screen. Before, only `GlWindow` had it. Use it to
+  convert mouse coordinates to pixels, or to see when an offscreen drawn into
+  the window needs `rescaleOffscreen()`.
+- **`XPMImage`, `XBMImage` and `PNMImage` read from memory:** like the
+  other image classes, each has a `(name, data)` constructor, for example
+  for `cast(immutable(ubyte)[]) import("icon.xpm")`.
+- **Widgets bound to variables:** `slider.bind(&volume)` keeps a widget
+  and a plain variable of your program in step without callback code.
+  When the program changes the variable, the widget shows it at the
+  next pass of the event loop; when the user changes the widget, the
+  variable takes its value just before the callback, so the widget's
+  `when` decides when: a slider while it is dragged, a text field when
+  you leave it. Numbers, `bool` and `string` variables can be
+  bound, several widgets can share one variable, and the variable stays
+  a plain variable, so an existing program needs no change to get a GUI
+  (`fl.bind`, `build/bind_variables`).
+- **Timer:** `new Timer(0.5)` calls its callback every half second until
+  `stop()`; `start()` runs it again, and setting `interval` changes the
+  pace, 0 stopping it. The callback gets the timer, so `o.stop()` ends it
+  from inside (`fl.timer`).
+- A repaint benchmark: `build/valuators --benchmark=N` redraws its window N
+  times and quits, and `benchmarks/valuators-fltk.fl` does the same in FLTK,
+  so `time` compares the two drawing the same widgets
+  (`BENCHMARKS.md`, "Repaint benchmark").
+- Faster drawing: a label's text is measured once per draw instead of
+  twice, drawing labels, clips and polygons allocates far less memory,
+  and the drawing state is global instead of thread-local. Labels with
+  Cairo/Pango text gain the most. With Cairo on X11, a repaint no longer
+  waits for the X server to report the window's size, so the program
+  draws the next frame while the server is still drawing the last. `fl_draw_shortcut` and
+  `fl_graphics_driver` are now `__gshared`: rebuild programs that use
+  them.
+
+### Fluid
+
+- **Properties in D's order and words:** the Function, Class, Code,
+  Conditional and Timer pages show the comment first and then the
+  declaration, as the generated code has them, and a widget's code
+  buttons read comment, callback, setup, finalize. Functions and widget
+  names get one access choice, `private`, `public` or `protected`, in
+  place of `static`/`global`/`local`.
+- **Grid pages:** the Grid Child tab lists Location, Span, Align and
+  Min. Size, in the order the code places the widget, and its alignment
+  menus read left, center, right, fill (and top, bottom) instead of
+  constant names. Every field of the Grid and Grid Child tabs has a
+  tooltip that says how the grid's rows and columns and each widget's
+  cell work together.
+- **One set of groups:** the New menu and the widget bin sort the widgets
+  into the same groups under the same names (Groups, Other; Clock and
+  Timer in Other, Terminal in Text, Value Output in Valuators), and use the same
+  widget names (Text Editor, Scrollbar, Submenu). A window's X Class is
+  now called App ID, the name the desktop groups the program's windows
+  under.
+- **When, in words:** the Callback page's When row has a menu of the
+  combinations that make sense for the selected widget, such as "On Enter, always" for an input or "On release, if
+  changed" for a slider, with its default marked, and next to it a
+  small toggle for each of the five `when` bits, named in its tooltip.
+  A toggle that does nothing for the widget is greyed out; Closed is
+  only for a group in a Tabs, where it gives its tab a close button.
+- **D attributes:** a Function has an Attributes field, written before
+  its return type, with boxes for `override`, `static`, `final` and
+  `abstract` on methods; the Class page has boxes for `final` and
+  `abstract`, and the Conditional page a Predefined menu with `if`,
+  `else`, `static if`, `version` and `debug`. The `declare "C"` box is
+  gone: write `extern (C)` in the Attributes, as older projects that used
+  it now get when opened.
+- **Module line:** the generated file starts with `module name;`, named
+  after the file, with characters D doesn't allow in a name replaced by
+  `_` (`my-design.d` gives `module my_design;`). A label or tooltip with
+  the word "module" in it no longer breaks `dub test`.
+- **Bind to:** the D tab has a "Bind to" field under Name. Type the name
+  of a variable of your program, such as `volume`, and the widget and
+  the variable stay in step with no callback code, through `bind()`
+  (see Library). The variable has to be module-level, declared or
+  imported in a Code block at the top.
+- **Timer node:** the widget bin's Other group has a Timer, next to the
+  Clock, as has New > Other. It goes in a function or among a window's widgets, with an
+  interval in seconds and a callback; it starts when the window is made
+  (an interval of 0 leaves it stopped) and its name lets the program call
+  `start()` and `stop()` (`build/stopwatch`).
+- **Callback page greyed out where it does nothing:** for a widget that
+  never calls its callback (a Box, a Group, a Pack, Flex, Grid, Scroll or
+  Wizard, an Output, a Clock, a Progress bar, a Chart, a TextDisplay or a
+  Terminal) the callback button on the D tab is greyed out. Code already
+  there stays editable.
+- **Images are read with `import()`:** the generated code names a widget's
+  image file, `import("pictures/logo.png")`, instead of holding a copy of
+  its bytes. The generated file stays small and every build takes the
+  file as it is now. The Storage choice in the image options (the "..."
+  button next to the Image field) can still embed the file's bytes or its
+  pixels, for a generated file that must stand alone. Images can come
+  from any folder: Fluid gives the compiler their folders, in the dub
+  header and in a dub project's `dub.sdl`, and a changed image rebuilds
+  the program.
+- **Designs build from any folder:** the dub header and Set Up dub
+  Project give the compiler the design's folder with `dflags "-J..."`
+  instead of `stringImportPaths`, which dub scanned to the bottom. A
+  design in a folder holding folders it may not read (a home folder) no
+  longer fails with "Permission denied" when its code reads a file.
+
+### Fixes
+
+- **A Clock added to an open window ticks:** it starts its timer when it
+  is first drawn, not only when its window is shown.
+- **SVG as raw pixels:** an SVG image whose storage is "embed raw
+  pixels" (`compress_image 0`) got an empty pixel array in the generated
+  code and showed as a broken image. It now gets the drawing's pixels.
+- **Progress in Fluid:** its Minimum, Maximum and Value can be set on
+  the GUI tab and show on the canvas. A new Progress starts empty, as it
+  does in the program; before, the canvas alone showed it half full. The
+  Color and Select Color tooltips say which part of the bar each colours.
+- **Bind to and Select Color greyed out where they do nothing:** Bind to
+  only for widgets with a value (a Box or a Group has none, and binding
+  one would not compile), Select Color not for a Box. A binding already
+  set stays editable, so it can be cleared.
+- **Several widgets selected:** a change in the Properties window goes
+  only to the selected widgets that have that property. Setting Minimum
+  with a slider and a box selected no longer gives the box a
+  `minimum()` call that does not compile; the same goes for Down Box,
+  the text font, size and color, Shortcut, Slider Size, Value and Bind
+  to.
+- **A button's Value is 0 or 1:** any other number entered for a button
+  or menu item is written as 1, where 0.5 gave code that did not
+  compile.
+- **Change to and Bind to:** changing a bound widget into one without a
+  value, such as a Tabs into a Group, drops the binding instead of
+  generating a `bind()` that does not compile.
+- **File Input's Down Box** can be set: it is the box of its path
+  buttons.
+- **A Timer's Interval** takes only a number of 0 or more. Fluid takes
+  anything else back, such as `-1`, or `.` and `1e`, which made code that
+  didn't compile.
+- **Round clocks in Fluid:** the Subtype of a Clock or Clock Output is
+  Square or Round; a round Clock is a `RoundClock`. Color and Select
+  Color say they are the face and the hands, and Bind to is greyed out
+  for a Clock, which sets its own time.
+- **Clock Output in Fluid:** it has the Clock's icon in the widget tree
+  and the New menu, and Help opens the Technical Reference's Clock
+  section, which now covers both.
+
+### Removed
+
+- **Widget user data:** `Widget.userData` and Fluid's User Data field
+  are gone. A callback delegate carries whatever it needs; for widgets
+  made in a loop, build each delegate in a small function, such as
+  `auto picker(int i) { return (Widget w) { pick(i); }; }`, so each keeps
+  its own `i`. An older design's User Data is kept in the widget's setup
+  code, as a comment. `TreeItem.userData` stays.
+- **Fluid's external editor:** the Code page's Edit Externally button and
+  the External Editor and Use for Code Nodes settings are gone. Code is
+  edited in the Code Editor, or on the Code page itself.
+
 ## v1.2.0
 
 What's new since v1.1.3.

@@ -263,7 +263,7 @@ knowing how the form works: `auto client = newClient();`. So the form becomes
 a function that returns a `Client`.
 
 1. **The function.** Double-click the function that holds the window,
-   `main()`, in the tree. Set its Name and Args to `newClient()` and
+   `main()`, in the tree. Set its Name and Parameters to `newClient()` and
    its Return Type to `Client`. It is now an ordinary function, which
    builds the form and returns a `Client`.
 
@@ -300,7 +300,7 @@ a function that returns a `Client`.
 
 4. **The program.** Choose Edit > Select None, and click
    ![Function](../source/fluid/pixmaps_svg/flFunction.svg) (Function).
-   Leave its Name and Args blank, so it is `main()`, and click Close.
+   Leave its Name and Parameters blank, so it is `main()`, and click Close.
    With `main()` selected, click
    ![Code](../source/fluid/pixmaps_svg/flCode.svg) (Code). Replace the
    `writeln("Hello, World!");` it holds by copying and pasting the
@@ -625,7 +625,7 @@ own, and the group resizes them by its own resizable widget.
    Cancel's left edge to Enter's right edge.
 2. Select the Cancel button and click
    ![Box](../source/fluid/pixmaps_svg/flBox.svg)
-   (Box, in the Misc group): the new box goes into the same group.
+   (Box, in the Other group): the new box goes into the same group.
    Clear its Label to make it invisible, and move the corners such that
    the box spans the exact area between the two buttons.
    In the example this means X is set to 228, Y 120, W 24 and H 24.
@@ -670,7 +670,7 @@ Settings..., Ctrl+G) has these parts. Every number is in pixels.
     layouts between computers or people.
 
   The two layouts that come with Fluid are stored in Fluid itself:
-  FLUID Built-In. They can't be renamed, deleted or stored elsewhere.
+  Fluid Built-In. They can't be renamed, deleted or stored elsewhere.
 - **Preset**: Application, Dialog or Toolbox, the three sizes of
   settings in each layout.
 - **Window**, Margins: the space kept free along the left, top, right
@@ -875,13 +875,13 @@ The Grid tab of the grid sets:
 
 The Grid Child tab of each widget in it sets where it goes:
 
-- Name and Address are in column 0 of rows 0 and 1, with a **Col.
-  Span** of 3: they span all three columns. ZIP, ST and City are in row
+- Name and Address are in column 0 of rows 0 and 1, with a
+  **Column Span** of 3: they span all three columns. ZIP, ST and City are in row
   2, each in a column of its own.
-- Cancel is in row 3, column 0, with a Col. Span of 2. Its **Align**
-  Horizontal is GRID_LEFT and its **Min. Size** 132 by 24, so it keeps
+- Cancel is in row 3, column 0, with a Column Span of 2. Its **Align**
+  Horizontal is left and its **Min. Size** 132 by 24, so it keeps
   its width at the left of its two cells.
-- Enter is in row 3, column 2, with Align Horizontal GRID_RIGHT and a
+- Enter is in row 3, column 2, with Align Horizontal right and a
   Min. Size of 132 by 24. It stays at the right end of the City
   column, which grows.
 

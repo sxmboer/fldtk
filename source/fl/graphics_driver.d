@@ -408,4 +408,4 @@ abstract class GraphicsDriver
  * thread-local globals for when the *other* choice is required (genuine
  * cross-thread state, which this isn't).
  */
-package(fl) GraphicsDriver currentDriver;
+package(fl) __gshared GraphicsDriver currentDriver;

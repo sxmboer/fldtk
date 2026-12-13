@@ -297,7 +297,7 @@ class GdiGraphicsDriver : GraphicsDriver
     /// `AlphaBlend()` call, checked for success.
     private bool canDoAlphaBlending()
     {
-        static bool checked, available;
+        __gshared bool checked, available;
         if (checked) return available;
         checked = true;
 

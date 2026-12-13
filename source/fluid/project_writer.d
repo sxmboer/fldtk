@@ -50,7 +50,7 @@
  * doc comment) -- it can't be recovered here, since nothing captured
  * it on the way in. `noborder` has a real `WindowNode.noBorder_` backing field
  * (and this file's own emission line, right below), wired to the "Border"
- * light button in `widget_panel.d`
+ * light button in `properties.d`
  * -- it round-trips like any other window
  * flag. The honest round-trip test for this class is "load -> save
  * -> load again -> the two in-memory Node trees agree field-by-field,"
@@ -63,7 +63,7 @@ import std.format : format;
 
 import fluid.node : Node, Access;
 import fluid.project_settings : ProjectSettings;
-import fluid.widget_node : WidgetNode;
+import fluid.widget_node : WidgetNode, ImageStorage;
 import fluid.window_node : WindowNode;
 import fluid.class_node : ClassNode;
 import fluid.group_node : GroupNode;
@@ -71,6 +71,7 @@ import fluid.function_node : FunctionNode;
 import fluid.comment_node : CommentNode;
 import fluid.grid_node : GridNode, GridCellInfo;
 import fluid.flex_node : FlexNode;
+import fluid.timer_node : TimerNode;
 import fluid.menu_item_node : MenuItemNode;
 import fluid.i18n : I18nSettings, I18nType;
 import fluid.layout_suite : LayoutList;
@@ -384,11 +385,11 @@ final class ProjectWriter
         if (includeUid_) writeBareProp(buf, depth, "uid", format("%04x", n.uid));
         if (n.hasLabel) writeBracedProp(buf, depth, "label", n.label);
         if (n.callback.length) writeCodeProp(buf, depth, "callback", n.callback);
-        if (n.userData.length) writeBracedProp(buf, depth, "user_data", n.userData);
         if (n.comment.length) writeBracedProp(buf, depth, "comment", n.comment);
 
         if (auto fn = cast(FunctionNode) n)
         {
+            if (fn.attributes.length) writeWordProp(buf, depth, "attributes", fn.attributes);
             if (fn.returnType.length) writeWordProp(buf, depth, "return_type", fn.returnType);
             final switch (fn.access)
             {
@@ -396,7 +397,6 @@ final class ProjectWriter
             case Access.public_: break;
             case Access.protected_: writeFlag(buf, depth, "protected"); break;
             }
-            if (fn.declareC) writeFlag(buf, depth, "C");
         }
 
         // A Class's base: a bare `:` token, see `ClassNode.readProperty()`.
@@ -405,6 +405,9 @@ final class ProjectWriter
 
         if (auto wn = cast(WidgetNode) n)
             writeWidgetProperties(buf, wn, depth);
+
+        if (auto tn = cast(TimerNode) n)
+            writeBracedProp(buf, depth, "interval", tn.interval);
 
         // A Comment node that stays in the project file only.
         if (auto comn = cast(CommentNode) n)
@@ -477,12 +480,15 @@ final class ProjectWriter
         if (wn.hasSetupCode) writeCodeProp(buf, depth, "setup", wn.setupCode);
         if (wn.hasFinalizeCode) writeCodeProp(buf, depth, "finalize", wn.finalizeCode);
         if (wn.tooltip.length) writeBracedProp(buf, depth, "tooltip", wn.tooltip);
+        if (wn.bindVar.length) writeBracedProp(buf, depth, "bind", wn.bindVar);
         if (wn.hasImage)
         {
             if (wn.scaleImageW || wn.scaleImageH)
                 writeBareProp(buf, depth, "scale_image", format("{%d %d}", wn.scaleImageW, wn.scaleImageH));
             writeBracedProp(buf, depth, "image", wn.imageFilename);
             writeBareProp(buf, depth, "compress_image", format("%d", wn.compressImage ? 1 : 0));
+            if (wn.embedImage && wn.compressImage)
+                writeBareProp(buf, depth, "embed_image", "1");
         }
         if (wn.bindImage)
             writeBareProp(buf, depth, "bind_image", "1");
@@ -492,6 +498,8 @@ final class ProjectWriter
                 writeBareProp(buf, depth, "scale_deimage", format("{%d %d}", wn.scaleDeimageW, wn.scaleDeimageH));
             writeBracedProp(buf, depth, "deimage", wn.deimageFilename);
             writeBareProp(buf, depth, "compress_deimage", format("%d", wn.compressDeimage ? 1 : 0));
+            if (wn.embedDeimage && wn.compressDeimage)
+                writeBareProp(buf, depth, "embed_deimage", "1");
         }
         if (wn.bindDeimage)
             writeBareProp(buf, depth, "bind_deimage", "1");
@@ -626,7 +634,7 @@ unittest
         ~ "    Box greeting {\n"
         ~ "      label {Hello\nWorld}\n"
         ~ "      xywh {10 10 100 30} box FLAT_BOX color 7\n"
-        ~ "      scale_image {32 24} image {pic.png} compress_image 0 bind_image 1 deimage {pic_gray.png} compress_deimage 1\n"
+        ~ "      scale_image {32 24} image {pic.png} compress_image 0 bind_image 1 deimage {pic_gray.png} compress_deimage 1 embed_deimage 1\n"
         ~ "      h_label_margin 3 v_label_margin 5 image_spacing 7 uses_font_menu uses_color_menu\n"
         ~ "    }\n"
         ~ "  }\n"
@@ -685,6 +693,8 @@ unittest
     assert(box1.deimageFilename == box2.deimageFilename && box1.deimageFilename == "pic_gray.png");
     assert(box1.compressImage == box2.compressImage && !box1.compressImage);
     assert(box1.compressDeimage == box2.compressDeimage && box1.compressDeimage);
+    assert(box1.imageStorage(false) == ImageStorage.embedPixels && box2.imageStorage(false) == ImageStorage.embedPixels);
+    assert(box1.imageStorage(true) == ImageStorage.embedFile && box2.imageStorage(true) == ImageStorage.embedFile);
     assert(box1.bindImage == box2.bindImage && box1.bindImage);
     assert(box1.bindDeimage == box2.bindDeimage && !box1.bindDeimage);
     assert(box1.scaleImageW == box2.scaleImageW && box1.scaleImageW == 32);

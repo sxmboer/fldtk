@@ -2,16 +2,20 @@
 
 [//]: # (This file is best viewed using a markdown reader https://md-reader.github.io/install)
 
-**fldtk** (Full-D-toolkit) is a complete port of [FLTK](https://www.fltk.org/), the
-Fast Light Toolkit GUI system, to the D programming language. It is not a binding layer: the
-toolkit is reimplemented as native D code, so the only things it links against are
-the system's own libraries (Xlib, OpenGL, ...), not a compiled FLTK. It also
-includes a port of Fluid, FLTK's UI designer, which exports D source files
-instead of C++.
+**fldtk** (Full-D-toolkit) is a complete GUI toolkit for the D programming
+language: a library of widgets, layouts, images and drawing, and Fluid, a
+graphical GUI designer with an integrated code editor. You design a window
+in Fluid, write your code in its Code Editor amid the D code Fluid
+generates, and press F5 to build and run the program. fldtk is written
+entirely in D, so a program links only against the system's own libraries
+(Xlib, OpenGL, ...), and the same source builds and runs on Linux and
+Windows.
 
-fldtk has the look and feel of FLTK, and its API mostly follows FLTK's,
-expressed in idiomatic D: callbacks are delegates, labels are `string`s, memory is
-garbage-collected, and `Fl_Widget` is `fl.widget.Widget`. Bugs found in FLTK along the way are fixed in fldtk.
+fldtk is based on [FLTK](https://www.fltk.org/), the Fast Light Toolkit,
+and has its look and feel. It started as a port of FLTK and Fluid, and has
+grown into a toolkit of its own, expressed in idiomatic D: callbacks are
+delegates, labels are `string`s, memory is garbage-collected, and choices
+are enums. Bugs found in FLTK along the way are fixed in fldtk.
 
 ## Example
 
@@ -52,9 +56,8 @@ which produces a window with a clickable button.
   in on Linux and optional on Windows (see [`docs/BUILDING.md`](docs/BUILDING.md)).
   fldtk itself draws through Cairo, with text through Pango, on Wayland,
   and on X11 when asked to (`FLDTK_GRAPHICS=cairo`).
-- **Fluid**, both the interactive designer and the headless
-  `fluid -c file.fl` converter that writes D source. Besides the
-  familiar FLTK designer, fldtk:fluid:
+- **Fluid**, the graphical designer, and `fluid -c file.fl`, which
+  writes a design's D code without opening a window. Fluid:
   - **runs your program with F5**: it saves the design, writes the D
     code, builds it with dub and starts the program, in seconds. It sets
     up a single-file program or a full dub project for you, or joins an
@@ -83,12 +86,52 @@ which produces a window with a clickable button.
 
 ![Fluid: the project tree, the design window and the widget bin](https://raw.githubusercontent.com/sxmboer/fldtk/main/docs/fluid-overview.png)
 
-[`docs/PORTING.md`](docs/PORTING.md) tracks the port file by file: what is complete, what
-is partial and why, what is deliberately left out, and what a platform such
-as Wayland doesn't allow; nearly every module is complete. Suspected bugs
-in FLTK itself, found while porting, are collected in
-the `FLTK_ISSUES_n.md` files at the repository root; the highest `n` is
-the latest batch.
+## Highlights of v1.2.1
+
+- **Give an existing program a GUI without changing it.** Bind a widget
+  to one of your program's own variables, and the two stay in step with
+  no callback code at all:
+
+  ``` D
+  int volume = 40;          // your program's variable, as it always was
+  slider.bind(&volume);     // the slider shows 40
+  volume = 80;              // the slider moves to 80
+                            // the user drags it to 30: volume is 30
+  ```
+
+  The variable stays a plain variable, so the code that uses it needs no
+  change: put a window next to it, bind the widgets, and the program has
+  a GUI. In Fluid it is one field: type the variable's name in **Bind
+  to**. Numbers, `bool`s and `string`s can be bound, several widgets can
+  share one variable, and the widget's When setting decides when the
+  variable follows, a slider while it is dragged, a text field when you
+  leave it (`build/bind_variables`).
+- **Fluid, reworked for D.** The Properties window speaks D: fields in
+  the order the generated code has them, `private`/`public`/`protected`
+  access, D attributes (`override`, `static`, `final`, `abstract`), a
+  Conditional's `static if`, `version` and `debug`, and the `module` line
+  written for you. When is a menu of choices in plain words, such as "On
+  Enter, always" or "On release, if changed", made for the selected
+  widget. A field that does nothing for the selected widget is greyed
+  out, and Fluid no longer writes code that doesn't compile for a value
+  that can't apply. The New menu and the widget bin sort the widgets
+  into the same groups, under the same names.
+- **As fast as FLTK, and with Xlib/Xft faster.** A repaint benchmark
+  draws the same window in fldtk and in FLTK (`docs/BENCHMARKS.md`).
+  What it showed was fixed: a label's text is measured once per draw,
+  drawing allocates far less memory, and a repaint no longer stops to
+  wait for an answer from the X server. Optimized, fldtk now uses the
+  same CPU time as FLTK, with Cairo/Pango and with Xlib/Xft alike, and
+  with Xlib/Xft it finishes about 15% sooner, because the X server has
+  less work with what fldtk sends it.
+- **Timers.** `new Timer(0.5)` calls its callback every half second until
+  `stop()`. In Fluid a Timer sits in the Other group next to the Clock,
+  with its interval and callback on its own page (`build/stopwatch`).
+- **Images by `import()`.** The generated code names a widget's image
+  file, `import("pictures/logo.png")`, instead of holding a copy of its
+  bytes, so the code stays small and every build takes the picture as
+  it is now. A design also builds from any folder, including your home
+  folder.
 
 ## Highlights of v1.2.0
 
@@ -124,6 +167,25 @@ Every change in this and earlier releases is in
 The library and Fluid run stably on **Linux/X11**, **Linux/Wayland** and
 **Windows**; Linux binaries pick Wayland or X11 at run time. macOS is out
 of scope for now because I don't have the hardware to test it.
+
+[`docs/PORTING.md`](docs/PORTING.md) lists the state of every part of the
+library that came from FLTK. Bugs found in FLTK itself are collected in the
+`FLTK_ISSUES_n.md` files at the repository root (the highest `n` is the
+latest); fldtk fixes them in its own code.
+
+## Testing
+
+About 900 D `unittest` blocks sit next to the code they check: about 750
+in the library, spread over 145 of its 220 modules, and about 150 in Fluid.
+They are run after every major change to fldtk, and you can run them
+yourself from the repository root, in a desktop session:
+
+    dub test                 # the library
+    dub test :fluid          # Fluid
+
+[`docs/BUILDING.md`](docs/BUILDING.md#running-the-tests) explains what they
+cover and what the output means. The demo programs in `source/test/` show
+each part of the toolkit working on screen.
 
 ## Direction
 

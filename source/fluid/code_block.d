@@ -413,7 +413,7 @@ void renameInProject(Node[] roots, string from, string to)
         {
             wn.setupCode = renameIdentifier(wn.setupCode, from, to);
             wn.finalizeCode = renameIdentifier(wn.finalizeCode, from, to);
-            wn.userData = renameIdentifier(wn.userData, from, to);
+            wn.bindVar = renameIdentifier(wn.bindVar, from, to);
         }
         renameInProject(n.children, from, to);
     }

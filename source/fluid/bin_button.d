@@ -1,5 +1,5 @@
 // Ported from `fluid/widgets/Bin_Button.h`/`.cxx` -- the `Fl_Button`
-// subclass used by the widget palette (`fluid/panels/function_panel.fl`'s
+// subclass used by the widget palette (`fluid/panels/widget_bin.fl`'s
 // `widgetBinPanel`, via a `class {BinButton}` override on every
 // button) to let the user either click a button (adds the widget at a
 // default position, via the shared `binButtonCb` hook that .fl file
@@ -20,7 +20,7 @@
 // `typeName()`/`typeName(string)` (getter/setter, not a constructor
 // parameter) exist because every generated widget-node constructor call
 // is a fixed `ClassName(x, y, w, h[, label])` shape (`code_writer.d`'s
-// `writeWidgetNode()`) -- `function_panel.fl` sets each button's type
+// `writeWidgetNode()`) -- `widget_bin.fl` sets each button's type
 // name via its own `setup {o.typeName("...");}` property instead,
 // matching how any other post-construction-only field in this dialect
 // is wired (see that .fl file's own top comment).

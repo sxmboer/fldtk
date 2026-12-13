@@ -97,7 +97,8 @@ private void drawTick(double x, double y, double w, double h)
 
 /// This widget can be used to display a program-supplied time. The
 /// time shown on the clock is not updated -- for that, use FlClock
-/// instead.
+/// instead. `color()` is the face; `selectionColor()` the hands, the
+/// hour marks and the rim of a round dial.
 class ClockOutput : Widget
 {
     private
@@ -182,7 +183,7 @@ class ClockOutput : Widget
             beginPolygon();
             circle(0, 0, 14);
             endPolygon();
-            fl_color(activeR() ? foregroundColor : inactive(foregroundColor));
+            fl_color(activeR() ? selectionColor() : inactive(selectionColor()));
             beginLoop();
             circle(0, 0, 14);
             endLoop();
@@ -200,7 +201,7 @@ class ClockOutput : Widget
 
         // draw the tick marks:
         pushMatrix();
-        fl_color(activeR() ? foregroundColor : inactive(foregroundColor));
+        fl_color(activeR() ? selectionColor() : inactive(selectionColor()));
         for (int i = 0; i < 12; i++)
         {
             if (i == 6) drawTick(-0.5, 9, 1, 2);
@@ -211,7 +212,8 @@ class ClockOutput : Widget
         popMatrix();
 
         // draw the hands:
-        drawHands(selectionColor(), foregroundColor);
+        // The hands, the hour marks and the round dial's rim share one color.
+        drawHands(selectionColor(), selectionColor());
         popMatrix();
     }
 
@@ -262,15 +264,29 @@ class FlClock : ClockOutput
         fl.core.removeTimeout(&tick);
     }
 
+    /// Whether the once-a-second timer is running.
+    private bool ticking_;
+
+    alias draw = ClockOutput.draw;
+
+    /// A clock added to a window that is already shown gets no
+    /// `Event.show`, so it also starts its timer when it is first drawn.
+    override void draw()
+    {
+        if (!ticking_) tick();
+        super.draw();
+    }
+
     override int handle(Event event)
     {
         switch (event)
         {
         case Event.show:
-            tick();
+            if (!ticking_) tick();
             break;
         case Event.hide:
             fl.core.removeTimeout(&tick);
+            ticking_ = false;
             break;
         default:
             break;
@@ -298,6 +314,7 @@ class FlClock : ClockOutput
         }
         value(cast(ulong) sec);
         fl.core.addTimeout(delta, &tick);
+        ticking_ = true;
     }
 }
 

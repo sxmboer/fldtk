@@ -44,7 +44,7 @@ and each explained at its own point of use below:
    compressed-format codegen path. A plain `data` node (already real)
    is used instead. `fluid -c` reads the file when it generates this
    panel and embeds its bytes, so `templates/fldtkLicense.fl` is a build
-   input of `panels/generated/template_panel.d`, not runtime data.
+   input of `panels/generated/templates.d`, not runtime data.
  - FLTK's `template_load()` also writes a second, slightly
    different, hardcoded-string copy of FLTK_License.fl's own content
    directly via `fputs()`, *immediately* before calling

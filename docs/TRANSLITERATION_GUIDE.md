@@ -12,7 +12,7 @@ re-read every time.
 
 Written for whoever (human or Claude) is about to sit down and convert
 a `.fl` file's `code`/`callback`/`setup`/`decl` bodies from C++ to D.
-`panels/widget_panel.fl`, the largest such conversion, is finished; this
+`panels/properties.fl`, the largest such conversion, is finished; this
 document is the general-purpose technique.
 
 ## The core idea: the `.fl` file already contains D
@@ -386,12 +386,12 @@ disambiguating import.
 `fluid/package.d` is an aggregator module, matching `fl/package.d`'s own
 pattern: a single top-level `code {import fluid;}` (once per
 `.fl` file, not once per type) reaches *any* `fluid.*` type or function.
-Every real panel (`widget_panel.fl`, `settings_panel.fl`, ...) does it this
+Every real panel (`properties.fl`, `settings.fl`, ...) does it this
 way.
 
 The aggregator does not cover two things: `fluid.app`/`fluid.bootstrap`
 (both real `void main()` entry points, deliberately excluded) and the
-*generated* panel modules (`widget_panel`, `code_editor_panel` and the
+*generated* panel modules (`properties`, `code_editor` and the
 others aren't under the `fluid.*` namespace at all — they're bare
 top-level modules, imported by their own file name).
 
@@ -629,8 +629,8 @@ level globals for every named field (`Fl_Input* wp_gui_label;` becomes
 `Input wpGuiLabel;` at module scope), and one module-level named
 `Function` per FLTK callback (`label_cb` -> `Function {labelCb
 (Widget o)} {...}`) — the same shape every other already-converted
-panel in this project already uses (`about_panel.fl`, `settings_panel.
-fl`, `function_panel.fl`, ...). **`fluid/panels/widget_panel.d` (the
+panel in this project already uses (`about.fl`, `settings.
+fl`, `widget_bin.fl`, ...). **`fluid/panels/widget_panel.d` (the
 current hand-written dialog) is reference material only — what fields
 exist and roughly what they do — not the architecture to target.** It
 is a `class WidgetPanelDialog : Window`, a design invented during an
@@ -705,7 +705,7 @@ tree.first; ...) if (o->selected...)` loop — and undo/dirty-flag
 bookkeeping both still need a real connection to `gui_main.d`'s own
 state once this is wired in for real, not just piloted in isolation:
 matching how already-converted flat panels reach out to the host
-application today (`settings_panel.fl`'s own `code {import fluid.
+application today (`settings.fl`'s own `code {import fluid.
 gui_main : ...;}`, calling free functions directly) is the established,
 flat-design-compatible mechanism — no delegate/callback-field
 indirection needed, unlike `widget_panel.d`'s own `onBeforeEdit`/

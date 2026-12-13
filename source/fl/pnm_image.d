@@ -48,6 +48,16 @@ class PNMImage : RGBImage
         super(r.bits, r.w, r.h, r.d);
         if (r.err != 0) ld(r.err);
     }
+
+    /// A PNM image from the contents of a PNM file, for example
+    /// `cast(immutable(ubyte)[]) import("photo.ppm")`. `name` names the
+    /// image; the data is not read from a file of that name.
+    this(string name, const(ubyte)[] data)
+    {
+        auto r = parsePnm(data);
+        super(r.bits, r.w, r.h, r.d);
+        if (r.err != 0) ld(r.err);
+    }
 }
 
 private struct PnmResult
@@ -76,7 +86,11 @@ private PnmResult readPnm(string filename)
         data = cast(ubyte[])(read(filename));
     catch (Exception)
         return PnmResult(null, 0, 0, 0, Image.errFileAccess);
+    return parsePnm(data);
+}
 
+private PnmResult parsePnm(const(ubyte)[] data)
+{
     if (data.length < 2 || data[0] != 'P' || !isDigitByte(data[1]))
         return PnmResult(null, 0, 0, 0, Image.errFormat);
     int format = data[1] - '0';
@@ -302,4 +316,17 @@ unittest
 
     auto bad = new PNMImage(path);
     assert(bad.fail() == Image.errFormat);
+}
+
+unittest
+{
+    // From memory, as `import("file")` gives it: binary PPM (P6), 2x1.
+    immutable(ubyte)[] data = cast(immutable(ubyte)[]) "P6\n2 1\n255\n\xFF\x00\x00\x00\x00\xFF";
+    auto img = new PNMImage("test.ppm", data);
+    assert(!img.fail());
+    assert(img.w() == 2 && img.h() == 1 && img.d() == 3);
+    assert(img.array == [255, 0, 0, 0, 0, 255]);
+
+    // A malformed header fails as it does from a file.
+    assert(new PNMImage("bad.ppm", cast(immutable(ubyte)[]) "X1").fail());
 }

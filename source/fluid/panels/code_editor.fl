@@ -42,7 +42,7 @@ translation:
    node text, callbacks, setup and finalize code) and fixed everywhere
    else, so the generated code stays a valid design; the tree selection
    follows the cursor. `fluid.code_editing` does this (see its top
-   comment), on a `fluid.code_editor.CodeEditor`, an
+   comment), on a `fluid.code_viewer.CodeEditor`, an
    `fl.piece_editor.PieceEditor` showing the pieces the code writer
    produced (`fluid.code_piece`), of which only the programmer's parts
    accept edits. The highlight of a node's code and the node under the
@@ -125,7 +125,8 @@ code {import fluid.code_editing : ceAttachEditing, ceClearBlocks, ceApplyEdit;}
   {
   }
 code {string ceProjectDir_ = ".";
-string ceOutputDir_;}
+string ceOutputDir_;
+string ceModuleName_;}
   {
     comment {The project's folder, which image files are read from, and the
 folder of its code file, for the dub header: the Source tab
@@ -415,6 +416,7 @@ if (ceWriter_ is null)
 try
   \{
     ceWriter_.outputDir = ceOutputDir_;
+    ceWriter_.moduleName = ceModuleName_;
     (cast(CodeEditor) ceSource).showPieces(ceWriter_.generatePieces(roots, ceProjectDir_, i18n, dubHeader, settings));
   \}
 catch (Exception e)

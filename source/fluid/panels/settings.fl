@@ -12,7 +12,7 @@ interactive in
 the sense that FLTK itself handles them (typing in an Input, clicking a
 CheckButton), but their callbacks are deliberately left unwired (no
 `callback`/`setup` property at all), matching this
-project's own established two-pass `widget_panel.fl` precedent.
+project's own established two-pass `properties.fl` precedent.
 Layout and
 User are both wired for real -- Project is the one tab still in that
 placed-but-unwired state; each tab's own top comment below
@@ -75,7 +75,7 @@ Browser`'s real per-row `icon()`
 code {import fluid;}
   {
   }
-code {import shell_run_window : showShellRunWindow;}
+code {import shell_output : showShellRunWindow;}
   {
   }
 Function makeSettingsPanel()
@@ -84,7 +84,7 @@ Function makeSettingsPanel()
   {
     Window settingsPanel
       {
-        label {FLUID Settings}
+        label {Fluid Settings}
         xywh {0 0 360 585}
         type Double
         resizable
@@ -251,39 +251,11 @@ o.value(c);}
                         resizable
                       }
                   }
-                Input editorCommandField
-                  {
-                    label {External Editor:}
-                    callback {appPrefs.set("external_editor_command", editorCommandField.value());}
-                    xywh {130 255 210 20}
-                    labelfont 1
-                    labelsize 12
-                    setup {string s;
-appPrefs.get("external_editor_command", s, "");
-o.value(s);}
-                    tooltip {The editor command to open your external text editor.
-Include any necessary flags to ensure your editor does not background itself.
-Examples:
-    gvim -f
-    gedit
-    emacs}
-                  }
-                CheckButton useExternalEditorButton
-                  {
-                    label {Use for Code Nodes}
-                    callback {appPrefs.set("use_external_editor", useExternalEditorButton.value());}
-                    xywh {130 278 210 20}
-                    down_box DOWN_BOX
-                    labelsize 12
-                    setup {int b;
-appPrefs.get("use_external_editor", b, 0);
-o.value(b != 0);}
-                  }
                 Input fldtkFolderField
                   {
                     label {fldtk Folder:}
                     callback {appPrefs.set(fldtkFolderPrefKey, fldtkFolderField.value());}
-                    xywh {130 303 210 20}
+                    xywh {130 255 210 20}
                     labelfont 1
                     labelsize 12
                     setup {string s;
@@ -294,7 +266,7 @@ o.value(s);}
                 Box {}
                   {
                     label {Overlays: }
-                    xywh {130 331 0 20}
+                    xywh {130 283 0 20}
                     labelfont 1
                     labelsize 12
                     align 4
@@ -303,7 +275,7 @@ o.value(s);}
                   {
                     label {Use Positioning Guides}
                     callback {showGuides(guidesButton.value() != 0);}
-                    xywh {130 331 210 20}
+                    xywh {130 283 210 20}
                     down_box DOWN_BOX
                     labelsize 12
                     setup {o.value(showGuides());}
@@ -313,7 +285,7 @@ o.value(s);}
                   {
                     label {Show Overlapping Areas}
                     callback {showRestricted(restrictedButton.value() != 0);}
-                    xywh {130 351 210 20}
+                    xywh {130 303 210 20}
                     down_box DOWN_BOX
                     labelsize 12
                     setup {o.value(showRestricted());}
@@ -323,7 +295,7 @@ o.value(s);}
                   {
                     label {Show Ghosted Group Outlines}
                     callback {showGhostedOutline(ghostedOutlineButton.value() != 0);}
-                    xywh {130 371 210 20}
+                    xywh {130 323 210 20}
                     down_box DOWN_BOX
                     labelsize 12
                     setup {o.value(showGhostedOutline());}
@@ -332,7 +304,7 @@ o.value(s);}
                 Box {}
                   {
                     label {Build Errors: }
-                    xywh {130 401 0 20}
+                    xywh {130 353 0 20}
                     labelfont 1
                     labelsize 12
                     align 4
@@ -342,7 +314,7 @@ o.value(s);}
                     label {Show as Tooltips}
                     callback {appPrefs.set("compiler_error_tooltips", errorTooltipsButton.value());
 markBuildErrors();}
-                    xywh {130 401 210 20}
+                    xywh {130 353 210 20}
                     down_box DOWN_BOX
                     labelsize 12
                     setup {int b;
@@ -355,7 +327,7 @@ o.value(b != 0);}
                     label {Show in Code Editor}
                     callback {appPrefs.set("compiler_errors_inline", errorsInlineButton.value());
 markBuildErrors();}
-                    xywh {130 421 210 20}
+                    xywh {130 373 210 20}
                     down_box DOWN_BOX
                     labelsize 12
                     setup {int b;
@@ -490,7 +462,7 @@ FLTK's own sparser "only at app exit or dialog Close" cadence -- a
 deliberate consistency choice, not a fidelity gap: FLTK's own real
 call sites are `Fluid.cxx`'s app-exit path and `cb_Close()`, both just
 batching writes that would otherwise happen this same way. The
-"FLUID Built-In"/"User Preference"/"Store in .fl Project File"/
+"Fluid Built-In"/"User Preference"/"Store in .fl Project File"/
 "Store in External File" storage menu items keep FLTK's leading
 `@fd_beaker`/`@fd_user`/`@fd_project`/`@fd_file` symbol
 (`fluid.pixmaps` registers the glyphs).}
@@ -564,7 +536,7 @@ rebuildLayoutMenu();}
                       }
                     MenuItem {}
                       {
-                        label {@fd_beaker  FLUID Built-In}
+                        label {@fd_beaker  Fluid Built-In}
                         callback {layoutList[layoutList.currentSuiteIndex()].storage = ToolStore.internal;
 layoutSaveUser();
 layoutRefreshTab();
@@ -1653,7 +1625,7 @@ projectChanged(Change.settings);}
                       }
                     Input i18nGnuStaticFunction
                       {
-                        label {Static Function:}
+                        label {Marker Function:}
                         callback {projectI18n().gnuStaticFunction = o.value();
 projectChanged(Change.settings);}
                         xywh {110 178 230 20}
@@ -1662,7 +1634,7 @@ projectChanged(Change.settings);}
                         textsize 12
                         textfont 4
                         setup {o.value(projectI18n().gnuStaticFunction);}
-                        tooltip {function to call to internationalize labels and tooltips, usually "gettext_noop" or "N_"}
+                        tooltip {The function that marks a text for translation without translating it, for texts translated later on, usually "gettext_noop" or "N_"}
                       }
                   }
                 Group i18nPosixGroup
@@ -1748,7 +1720,7 @@ with FLTK's real static defaults (not guessed -- traced from
 `Node_Browser.cxx` directly, including confirming `labelColor = 72`
 really is a deliberate dark-red accent color, not a placeholder
 number). Every row below edits its own field for real: font (a
-`Choice` over the same real 16-font list `widget_panel.d`'s own Style
+`Choice` over the same real 16-font list `properties.d`'s own Style
 tab already uses) and color (a swatch `Button` opening `fl.show_
 colormap.showColormap()`, matching FLTK's own `cb_Color_Chip`).
 Label/Class/Name/Comments are genuinely consulted by `NodeBrowserItem.
@@ -1770,7 +1742,7 @@ on each of the 6 rows, applying the chosen `Fl_Color` via the new
 swatch, persists via `savePrefs()`) plus the same conditional
 live-tree redraw each row's own swatch-button callback already does.
 
-The Code Editor rows set `fluid.code_editor`'s `codeBackgroundColor`/
+The Code Editor rows set `fluid.code_viewer`'s `codeBackgroundColor`/
 `codeHighlightColor`/`codeEditableColor`, saved with
 `saveCodeEditorPrefs()` and shown at once (`redrawCodeEditors()`).
 Reset sets the rows of both blocks back to their defaults.}
@@ -2302,7 +2274,7 @@ Function layoutSaveUser()
 suite to `appPrefs`, repaints the design windows, which show the
 grid, and marks the project modified when the change is one the
 project file holds (`layoutChanged()`) -- called from every Layout-tab mutating callback
-(`settings_panel.fl`) and from `gui_main.d`'s own main-menu Layout
+(`settings.fl`) and from `gui_main.d`'s own main-menu Layout
 callbacks, matching this project's established "persist immediately"
 convention (see the Layout tab's own top comment for why that's a
 deliberate deviation from FLTK's sparser real save cadence, not a

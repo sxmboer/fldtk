@@ -111,6 +111,56 @@ string dubPath(string from, string to)
     return path.replace('\\', '/');
 }
 
+/// Folder or file `to` as a dub recipe in folder `from` names it in a
+/// `dflags` or `extraDependencyFiles` line: through `$PACKAGE_DIR`, the
+/// recipe's folder, when `dubPath()` gives a relative path (dub runs the
+/// compiler from another folder), else absolute.
+string dubPackagePath(string from, string to)
+{
+    import std.path : isAbsolute;
+
+    string p = dubPath(from, to);
+    if (isAbsolute(p)) return p;
+    return p == "." ? "$PACKAGE_DIR" : "$PACKAGE_DIR/" ~ p;
+}
+
+/// The dub lines that let code in a recipe in folder `from` read files
+/// with `import()`: a `dflags "-J..."` line for each folder of `dirs`, in
+/// order (the compiler searches them in that order), and an
+/// `extraDependencyFiles` line for each of `files`, so that a changed
+/// file rebuilds the program. dub reads neither folder, unlike the
+/// folders of `stringImportPaths`, which it scans to the bottom.
+string[] importSdlLines(string from, const(string)[] dirs, const(string)[] files)
+{
+    string[] lines;
+    foreach (d; dirs)
+        lines ~= `dflags "-J` ~ dubPackagePath(from, d) ~ `"`;
+    foreach (f; files)
+        lines ~= `extraDependencyFiles "` ~ dubPackagePath(from, f) ~ `"`;
+    return lines;
+}
+
+/// Adds to the dub.sdl text `sdl` those of `lines` (`importSdlLines()`)
+/// its top level lacks, at its end, and returns the new text; `added`
+/// receives them. Lines already there are left as they are.
+string addSdlLines(string sdl, const(string)[] lines, out string[] added)
+{
+    bool[string] have;
+    foreach (raw; sdl.splitLines())
+        if (raw.length && raw[0] != ' ' && raw[0] != '\t')
+            have[raw.strip()] = true;
+    foreach (l; lines)
+        if (l !in have)
+        {
+            added ~= l;
+            have[l] = true;
+        }
+    if (added.length == 0) return sdl;
+    string text = sdl;
+    if (text.length && !text.endsWith("\n")) text ~= "\n";
+    return text ~ added.join("\n") ~ "\n";
+}
+
 /// The fldtk folder `fldtkDir` as the `dependency "fldtk" path=` of a
 /// recipe in folder `from`, with forward slashes. Absolute, so the
 /// project can be moved without breaking its build; relative only when
@@ -203,8 +253,9 @@ string dubPackageName(string s)
 /// `fldtkDubPath()` gives it) and to the design (`flPath`, ditto). The
 /// `preGenerateCommands` lines run `fluid -c` before every build, so a
 /// `dub build` or `dub run` typed in a terminal also uses the latest
-/// design. `stringImportPaths` names the design's folder, where a Code
-/// node's `import("file")` finds its files.
+/// design. The `dflags "-J..."` line names the design's folder, where
+/// the code's `import("file")` finds widget images and the files of Code
+/// nodes (`importSdlLines()` adds the folders of images kept elsewhere).
 string[] fldtkSdlLines(string fldtkPath, string flPath)
 {
     // In an SDL string, `\\` is one backslash.
@@ -215,13 +266,21 @@ string[] fldtkSdlLines(string fldtkPath, string flPath)
         `subConfiguration "fldtk" "program"`,
         `preGenerateCommands "\"$FLDTK_PACKAGE_DIR/fluid\" -c \"$PACKAGE_DIR/` ~ flPath ~ `\"" platform="linux"`,
         `preGenerateCommands "\"$FLDTK_PACKAGE_DIR\\fluid.exe\" -c \"$PACKAGE_DIR\\` ~ flWin ~ `\"" platform="windows"`,
-        `stringImportPaths "` ~ designDir(flPath) ~ `"`,
+        designImportLine(flPath),
     ];
 }
 
+/// The `dflags` line giving the compiler the folder of the design at
+/// `flPath` for `import()`.
+private string designImportLine(string flPath)
+{
+    string dir = designDir(flPath);
+    return `dflags "-J$PACKAGE_DIR` ~ (dir == "." ? "" : "/" ~ dir) ~ `"`;
+}
+
 /// The folder of the design at `flPath` (relative to the project
-/// folder, with forward slashes), as `stringImportPaths` names it: `.`
-/// for a design in the project folder itself.
+/// folder, with forward slashes): `.` for a design in the project folder
+/// itself.
 private string designDir(string flPath)
 {
     string dir = dirName(flPath);
@@ -239,7 +298,7 @@ string fldtkLinesJson(string fldtkPath, string flPath)
         ~ `"subConfigurations": { "fldtk": "program" },` ~ "\n"
         ~ `"preGenerateCommands-linux": [ "\"$FLDTK_PACKAGE_DIR/fluid\" -c \"$PACKAGE_DIR/` ~ flPath ~ `\"" ],` ~ "\n"
         ~ `"preGenerateCommands-windows": [ "\"$FLDTK_PACKAGE_DIR\\fluid.exe\" -c \"$PACKAGE_DIR\\` ~ flWin ~ `\"" ],` ~ "\n"
-        ~ `"stringImportPaths": [ "` ~ designDir(flPath) ~ `" ]`;
+        ~ `"dflags": [ "-J$PACKAGE_DIR` ~ (designDir(flPath) == "." ? "" : "/" ~ designDir(flPath)) ~ `" ]`;
 }
 
 /// A new dub.sdl for package `name`, with the lines `dub init` writes
@@ -270,8 +329,9 @@ bool sdlUsesFldtk(string sdl)
 /// when the recipe's top level has a line with the same directive for
 /// the same thing: any `targetType`, `dependency "fldtk"`,
 /// `subConfiguration "fldtk"`, a `preGenerateCommands` for the same
-/// platform that runs fluid, or a `stringImportPaths` that names the
-/// design's folder (dub adds up the paths of several such lines).
+/// platform that runs fluid, or the design folder's `dflags "-J..."`
+/// line (an older recipe's `stringImportPaths` naming that folder counts
+/// too).
 /// Existing lines are never changed, so a `dependency "fldtk"` with
 /// another path keeps it.
 string addFldtkSdlLines(string sdl, string fldtkPath, string flPath, out string[] added)
@@ -292,7 +352,8 @@ string addFldtkSdlLines(string sdl, string fldtkPath, string flPath, out string[
             else if (line.canFind(`platform="linux"`)) have["pre-linux"] = true;
             else { have["pre-windows"] = true; have["pre-linux"] = true; }
         }
-        if (line.startsWith("stringImportPaths") && line.canFind(`"` ~ designDir(flPath) ~ `"`))
+        if ((line.startsWith("stringImportPaths") && line.canFind(`"` ~ designDir(flPath) ~ `"`))
+            || line == designImportLine(flPath))
             have["stringImportPaths"] = true;
     }
 
@@ -435,7 +496,7 @@ unittest
     assert(sdl.canFind(`dependency "fldtk" path="../fldtk"`));
     assert(sdl.canFind(`"\"$FLDTK_PACKAGE_DIR/fluid\" -c \"$PACKAGE_DIR/hello.fl\"" platform="linux"`));
     assert(sdl.canFind(`"\"$FLDTK_PACKAGE_DIR\\fluid.exe\" -c \"$PACKAGE_DIR\\hello.fl\"" platform="windows"`));
-    assert(sdl.canFind("\nstringImportPaths \".\"\n"));
+    assert(sdl.canFind("\ndflags \"-J$PACKAGE_DIR\"\n"));
     assert(sdlUsesFldtk(sdl));
 
     // Nothing is added to a complete one.
@@ -450,7 +511,7 @@ unittest
     assert(added.length == 6);
     assert(result.startsWith(init ~ "\n"));
     assert(result.canFind(`$PACKAGE_DIR/ui/hello.fl`));
-    assert(result.canFind(`stringImportPaths "ui"`));
+    assert(result.canFind(`dflags "-J$PACKAGE_DIR/ui"`));
     assert(result.canFind(`$PACKAGE_DIR\\ui\\hello.fl`));
     assert(!sdlUsesFldtk(init) && sdlUsesFldtk(result));
 
@@ -463,15 +524,40 @@ unittest
     assert(added[0] == `subConfiguration "fldtk" "program"`);
     assert(!result.canFind(`path="../fldtk"`));
 
-    // A project set up before stringImportPaths was written gets it; one
-    // whose stringImportPaths names other folders gets the design's too.
-    string older = sdl.replace("stringImportPaths \".\"\n", "");
+    // A project without the design folder's -J gets it; one whose
+    // stringImportPaths names that folder (an older Set Up) has it.
+    string older = sdl.replace("dflags \"-J$PACKAGE_DIR\"\n", "");
     addFldtkSdlLines(older, "../fldtk", "hello.fl", added);
-    assert(added == [`stringImportPaths "."`]);
+    assert(added == [`dflags "-J$PACKAGE_DIR"`]);
     addFldtkSdlLines(older ~ "stringImportPaths \"views\"\n", "../fldtk", "hello.fl", added);
-    assert(added == [`stringImportPaths "."`]);
+    assert(added == [`dflags "-J$PACKAGE_DIR"`]);
     addFldtkSdlLines(older ~ "stringImportPaths \"views\" \".\"\n", "../fldtk", "hello.fl", added);
     assert(added.length == 0);
+}
+
+unittest
+{
+    // The import lines name folders and files through $PACKAGE_DIR when
+    // they are near, and absolutely when far; only missing ones are added.
+    import std.path : absolutePath;
+
+    string root = absolutePath("/tmp/fluid_import_lines/a/b/c/d/proj");
+    assert(dubPackagePath(root, root) == "$PACKAGE_DIR");
+    assert(dubPackagePath(root, root ~ "/pics") == "$PACKAGE_DIR/pics");
+    assert(dubPackagePath(root, "/tmp/fluid_import_lines/a/b/c/art") == "$PACKAGE_DIR/../../art");
+    assert(dubPackagePath(root, "/tmp/elsewhere/art") == "/tmp/elsewhere/art");
+
+    auto lines = importSdlLines(root, [root, "/tmp/fluid_import_lines/a/b/c/art"],
+        [root ~ "/logo.png", "/tmp/fluid_import_lines/a/b/c/art/x.svg"]);
+    assert(lines == [`dflags "-J$PACKAGE_DIR"`, `dflags "-J$PACKAGE_DIR/../../art"`,
+        `extraDependencyFiles "$PACKAGE_DIR/logo.png"`, `extraDependencyFiles "$PACKAGE_DIR/../../art/x.svg"`]);
+
+    string[] added;
+    string sdl = "name \"x\"\ndflags \"-J$PACKAGE_DIR\"\n";
+    string result = addSdlLines(sdl, lines, added);
+    assert(added == lines[1 .. $]);
+    assert(result == sdl ~ lines[1 .. $].join("\n") ~ "\n");
+    assert(addSdlLines(result, lines, added) == result && added.length == 0);
 }
 
 unittest

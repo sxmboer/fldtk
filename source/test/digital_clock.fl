@@ -1,0 +1,40 @@
+# data file for fldtk fluid (Fast Light User Interface Designer)
+version 1.0000
+dub_header 1
+Function {}
+  {
+  }
+  {
+    code {int count;
+}
+      {
+      }
+    timer {}
+      {
+        callback
+          {
+auto now = Clock.currTime();
+auto nows = format("%02d:%02d:%02d", now.hour, now.minute, now.second);
+box.label = nows;
+//format("%s", count++);
+          }
+        interval {1}
+      }
+    Window {}
+      {
+        label {Clock}
+        xywh {0 0 80 16}
+        labeltype NORMAL_LABEL
+        type Double
+        resizable
+        noborder
+        xclass {gnome}
+      }
+      {
+        Box box
+          {
+            label {Clock}
+            xywh {0 0 80 16}
+          }
+      }
+  }

@@ -36,14 +36,6 @@
  *    `btn.callback((w) { doSomething(id); });` instead of
  *    `btn.callback(fn, cast(void*) id)`.
  *
- *  - `user_data()` as a plain per-widget tag (attach something to a
- *    widget, read it back later, independent of any callback) is ported
- *    as `userData()`/`userData(Object)`: an `Object` reference instead of
- *    a `void*`, GC-managed, like `TreeItem.userData`. There is no
- *    `argument()` (the same slot read as a `long`) and no
- *    `Fl_Callback_User_Data`/`AUTO_DELETE_USER_DATA`: the GC owns the
- *    object.
- *
  *  - labelShortcut()/testShortcut() (Fl_Widget::label_shortcut()/
  *    test_shortcut(), src/fl_shortcut.cxx): the '&x'-in-label shortcut
  *    parsing/matching, ported since something finally calls it
@@ -397,7 +389,6 @@ abstract class Widget
         Boxtype box_;
         ubyte when_;
         string tooltip_;
-        Object userData_;
     }
 
     protected this(int x, int y, int w, int h, string label = null)
@@ -740,14 +731,6 @@ abstract class Widget
     void verticalLabelMargin(int px) { label_.vMargin = cast(byte) px; }
     int verticalLabelMargin() const { return label_.vMargin; }
 
-    /// The object attached to this widget, or null. Nothing in the toolkit
-    /// reads it: it is for the application, typically to tell widgets
-    /// apart in a callback several of them share (`o.userData`).
-    Object userData() { return userData_; }
-
-    /// ditto
-    void userData(Object data) { userData_ = data; }
-
     string tooltip() const { return tooltip_; }
 
     void tooltip(string text)
@@ -779,6 +762,10 @@ abstract class Widget
     /// Sets the callback invoked by doCallback(). Pass null to restore
     /// the default behavior (push the widget onto fl.fl.core.readqueue()).
     void callback(Callback cb) { callback_ = cb; }
+
+    /// Set by fl.bind.bind(): copies the widget's value into the bound
+    /// variable. Called by doCallback() before the callback.
+    package(fl) void delegate() bindingPull_;
 
     When when() const { return when_; }
     void when(When i) { when_ = cast(ubyte) i; }
@@ -931,6 +918,9 @@ abstract class Widget
     void doCallback(Widget widget, CallbackReason reason = CallbackReason.unknown)
     {
         fl.core.callbackReason(reason);
+        // A variable bound with fl.bind.bind() takes the widget's value
+        // first, so the callback already sees it there.
+        if (bindingPull_ !is null) bindingPull_();
         if (callback_ !is null)
         {
             auto wp = WidgetTracker(this);
@@ -1456,26 +1446,6 @@ private void cleanupReadqueue(Widget w)
         }
         if (entry == oldHead) break;
     }
-}
-
-unittest
-{
-    // userData(): a per-widget object slot, empty by default.
-    static class TestWidget : Widget
-    {
-        this() { super(0, 0, 10, 10); }
-        override void draw() {}
-    }
-    static class Payload { int n; this(int n) { this.n = n; } }
-
-    auto w = new TestWidget();
-    assert(w.userData() is null);
-    auto p = new Payload(7);
-    w.userData(p);
-    assert(w.userData() is p);
-    assert((cast(Payload) w.userData()).n == 7);
-    w.userData(null);
-    assert(w.userData() is null);
 }
 
 unittest

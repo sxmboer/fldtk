@@ -1,6 +1,6 @@
 // Ported from `fluid/widgets/Code_Viewer.h`/`.cxx` -- the view behind
 // the Code Editor window's Source and Project tabs
-// (`fluid/panels/code_editor_panel.fl`, via a `class {CodeEditor}` override).
+// (`fluid/panels/code_editor.fl`, via a `class {CodeEditor}` override).
 //
 // It is an `fl.piece_editor.PieceEditor` showing the generated code as
 // the pieces the code writer produced (`fluid.code_piece`): only the
@@ -24,7 +24,7 @@
 // Editable text is told apart by its style letters: the style table
 // holds every style twice, the second copy for editable text
 // (`highlightData()`, `restyle()`).
-module fluid.code_editor;
+module fluid.code_viewer;
 
 import fl;
 import fluid.code_block : BlockKind;

@@ -331,7 +331,7 @@ struct DisplayScaleDriver
     static DisplayScaleDriver defaultDriver() { return DisplayScaleDriver.init; }
 }
 
-DisplayScaleDriver fl_graphics_driver;
+__gshared DisplayScaleDriver fl_graphics_driver;
 
 version (linux)
 {
@@ -344,11 +344,11 @@ version (linux)
     /// `fl_create_offscreen()`/`beginOffscreen()`/etc. below.
     alias Offscreen = fl.xlib.Pixmap;
 
-    private Display* display_;
-    private GC gc_;
-    private Drawable drawable_;
-    private int screen_;
-    private Visual* visual_;
+    private __gshared Display* display_;
+    private __gshared GC gc_;
+    private __gshared Drawable drawable_;
+    private __gshared int screen_;
+    private __gshared Visual* visual_;
     /// Device-pixel thickness of the *explicitly*-requested `lineStyle()`
     /// pen, when it's genuinely wide (`|width| > 1`); `0` means "no
     /// explicit wide pen active, use the default hairline." Set by
@@ -356,25 +356,25 @@ version (linux)
     /// forms -- see those functions' own doc comments for the bug this
     /// fixes (otherwise they would assume a 1-logical-unit-thick default
     /// line regardless of any explicit width `lineStyle()` had set).
-    private int explicitWideLineWidthPx_ = 0;
+    private __gshared int explicitWideLineWidthPx_ = 0;
 
     /// True while the pen has a dash pattern or a round/square cap
     /// (set by `lineStyle()`). Horizontal and vertical lines then go
     /// through `XDrawLine()`, as in FLTK, instead of the filled-rectangle
     /// shortcut `fl_xyline()`/`fl_yxline()` take for plain solid lines,
     /// which can show neither dashes nor caps.
-    private bool penNeedsXDrawLine_ = false;
+    private __gshared bool penNeedsXDrawLine_ = false;
 
     /// True after a `lineStyle()` call that set anything but the default
     /// line (a style, a width, or explicit dashes).
-    private bool penCustom_ = false;
+    private __gshared bool penCustom_ = false;
 
     /// The arguments of the last `lineStyle()` call: `fl_pie()` puts the
     /// pen back with them after drawing its edge with the default line,
     /// and `penScaleChanged()` applies them again at a new scale.
-    private int penStyleArg_, penWidthArg_;
-    private const(ubyte)[] penDashesArg_;
-    private Colormap colormap_;
+    private __gshared int penStyleArg_, penWidthArg_;
+    private __gshared const(ubyte)[] penDashesArg_;
+    private __gshared Colormap colormap_;
 
     /**
      * Mask/shift state for packing an 8-8-8 RGB triple into a pixel
@@ -389,12 +389,12 @@ version (linux)
      * `fl_color()`/`fl_xpixel()` stay correct even if a caller somehow
      * draws before any window/display exists.
      */
-    private ubyte visualRedMask_ = 0xFF, visualGreenMask_ = 0xFF, visualBlueMask_ = 0xFF;
-    private int visualRedShift_ = 16, visualGreenShift_ = 8, visualBlueShift_ = 0, visualExtraShift_ = 0;
+    private __gshared ubyte visualRedMask_ = 0xFF, visualGreenMask_ = 0xFF, visualBlueMask_ = 0xFF;
+    private __gshared int visualRedShift_ = 16, visualGreenShift_ = 8, visualBlueShift_ = 0, visualExtraShift_ = 0;
 
     /// One-time-warning latch for `figureOutVisual()`'s PseudoColor/
     /// indexed-visual fallback -- see that function's own doc comment.
-    private bool warnedNonTrueColor_;
+    private __gshared bool warnedNonTrueColor_;
 
     /// The active visual's real `XPutImage()` pixel format -- queried
     /// from `XListPixmapFormats()` by `figureOutVisual()` below,
@@ -403,8 +403,8 @@ version (linux)
     /// active depth/bits-per-pixel instead of a hardcoded 32bpp
     /// `ZPixmap`. Default `32`/`24` reproduces this port's old hardcoded
     /// behavior (today's real default visual on every modern X server).
-    private int visualBitsPerPixel_ = 32;
-    private int visualDepth_ = 24;
+    private __gshared int visualBitsPerPixel_ = 32;
+    private __gshared int visualDepth_ = 24;
 
     // Xft needs its own drawing handle (XftDraw*) bound to the current
     // window, separate from the plain Xlib GC above -- recreated
@@ -414,8 +414,8 @@ version (linux)
     // whose id still exists in an XftDraw structure"), hence
     // releaseDrawable() below, called by fl.platform_x11 right before
     // XDestroyWindow().
-    private XftDraw* xftDraw_;
-    private Drawable xftDrawTarget_;
+    private __gshared XftDraw* xftDraw_;
+    private __gshared Drawable xftDrawTarget_;
 
     /**
      * Resets every bit of display/font-connection state this module
@@ -503,7 +503,7 @@ version (linux)
          * pixmaps and GCs, and still does `XCopyArea()` blits and
          * `XGetImage()` reads.
          */
-        private CairoGraphicsDriver cairoDisplay_;
+        private __gshared CairoGraphicsDriver cairoDisplay_;
 
         /// One Cairo context per drawable drawn into, created on first
         /// use and freed with the drawable (`releaseDrawable()`,
@@ -515,7 +515,7 @@ version (linux)
             cairo_t* cr;
             uint w, h;
         }
-        private CairoTarget[Drawable] cairoTargets_;
+        private __gshared CairoTarget[Drawable] cairoTargets_;
 
         /// The current driver if it draws through Cairo, else null.
         private CairoGraphicsDriver activeCairo()
@@ -524,9 +524,11 @@ version (linux)
         }
 
         /// Points `cairoDisplay_` at drawable `d`, creating or resizing
-        /// its Cairo surface as needed. The size is read from the X
-        /// server, since a window's size can change between draws.
-        private void cairoTarget(Drawable d)
+        /// its Cairo surface as needed. `w` x `h` is `d`'s size in
+        /// pixels when the caller knows it; when 0 it is read from the X
+        /// server. Reading it waits for the server to finish everything
+        /// sent before, so a repaint passes the size it knows.
+        private void cairoTarget(Drawable d, uint w = 0, uint h = 0)
         {
             if (cairoDisplay_ is null) return;
             if (d == 0)
@@ -534,8 +536,7 @@ version (linux)
                 cairoDisplay_.setCairo(null);
                 return;
             }
-            uint w, h;
-            if (!drawableSize(d, w, h))
+            if ((w == 0 || h == 0) && !drawableSize(d, w, h))
             {
                 cairoDisplay_.setCairo(null);
                 return;
@@ -594,7 +595,7 @@ version (linux)
         }
 
         /// Set by `useCairoDisplay()`, which only the Wayland backend calls.
-        private bool waylandDrawing_;
+        private __gshared bool waylandDrawing_;
 
         /// An offscreen buffer on Wayland -- FLTK's
         /// `Fl_Wayland_Image_Surface_Driver` offscreen: an RGB image
@@ -606,11 +607,11 @@ version (linux)
             cairo_t* cr;
             int w, h;
         }
-        private CairoOffscreen[Offscreen] cairoOffscreens_;
-        private Offscreen nextCairoOffscreen_ = 1;
+        private __gshared CairoOffscreen[Offscreen] cairoOffscreens_;
+        private __gshared Offscreen nextCairoOffscreen_ = 1;
         /// The Cairo targets `beginOffscreen()` replaced, for
         /// `endOffscreen()` to restore.
-        private cairo_t*[] cairoTargetStack_;
+        private __gshared cairo_t*[] cairoTargetStack_;
 
         private Offscreen newCairoOffscreen(int w, int h)
         {
@@ -959,16 +960,17 @@ version (linux)
      * current drawable before every repaint. Also (re)creates the Xft
      * drawing handle when the target actually changed -- cheap to
      * check every call, and avoids recreating it on every single
-     * Expose of the same window.
+     * Expose of the same window. `w` x `h` is `d`'s size in pixels,
+     * 0 when the caller doesn't know it (see `cairoTarget()`).
      */
-    package(fl) void setDrawable(Drawable d)
+    package(fl) void setDrawable(Drawable d, uint w = 0, uint h = 0)
     {
         version (FLDTK_HAVE_CAIRO)
         {
             if (cairoDisplay_ !is null)
             {
                 cairoFlush(drawable_);
-                cairoTarget(d);
+                cairoTarget(d, w, h);
             }
         }
         drawable_ = d;
@@ -1154,7 +1156,7 @@ version (linux)
     /// fl_end_offscreen() pairs -- FLTK's Fl_Surface_Device::
     /// push_current()/pop_current() is a real stack too (any surface
     /// can itself draw into another offscreen mid-frame).
-    private Drawable[] offscreenStack_;
+    private __gshared Drawable[] offscreenStack_;
 
     /// Ported from `fl_create_offscreen(int, int)` (`FL/fl_draw.H`) --
     /// FLTK's own current implementation is layered on top of
@@ -1483,7 +1485,7 @@ version (Windows)
     /// the Linux `offscreenStack_` above's own role exactly, just saving
     /// an `HDC` pair instead of a `Drawable`.
     private struct OffscreenFrame { HDC savedHdc; HDC ownDc; }
-    private OffscreenFrame[] offscreenStack_;
+    private __gshared OffscreenFrame[] offscreenStack_;
 
     /// Ported from `fl_begin_offscreen(Fl_Offscreen)` /
     /// `Fl_GDI_Image_Surface_Driver::set_current()`: redirects
@@ -1544,12 +1546,12 @@ private struct ScaledOffscreen
     int w, h;
     float scale;
 }
-private ScaledOffscreen[Offscreen] scaledOffscreens_;
+private __gshared ScaledOffscreen[Offscreen] scaledOffscreens_;
 
 /// The scales `beginOffscreen()` replaced: drawing into a
 /// `createOffscreen()` buffer happens at the buffer's scale, wherever it
 /// is called from, as FLTK's image surfaces do.
-private float[] offscreenScales_;
+private __gshared float[] offscreenScales_;
 
 private void offscreenScaleBegin(Offscreen ctx)
 {
@@ -1752,7 +1754,7 @@ private struct ClipEntry
     /// `SvgGraphicsDriver`'s open `<g clip-path="...">` count).
     bool driverNotified;
 }
-private ClipEntry[] clipStack_;
+private __gshared ClipEntry[] clipStack_;
 
 private ClipEntry currentClip()
 {
@@ -1781,11 +1783,11 @@ private ClipEntry currentClip()
  * to the GC, matching FLTK's own `scale_clip()`-in-`restore_clip()`
  * split exactly (see that function's doc comment).
  */
-private int offsetX_, offsetY_;
+private __gshared int offsetX_, offsetY_;
 
 /// The offset in FLTK units that `pushTranslate()` accumulates;
 /// `offsetX_`/`offsetY_` are its scaled form.
-private int offsetUnitsX_, offsetUnitsY_;
+private __gshared int offsetUnitsX_, offsetUnitsY_;
 
 /// Fixed-size save stack for `pushTranslate()`/`popTranslate()` --
 /// FLTK caps this at `FL_XLIB_GRAPHICS_TRANSLATION_STACK_SIZE`
@@ -1794,7 +1796,7 @@ private int offsetUnitsX_, offsetUnitsY_;
 /// usual "GC makes manual capacity management unnecessary" precedent
 /// (see `CONVENTIONS.md`) rather than replicating the fixed-array-plus-
 /// overflow-check design.
-private int[] translateStackX_, translateStackY_;
+private __gshared int[] translateStackX_, translateStackY_;
 
 /// Adds (dx, dy) to the current coordinate offset (`offsetX_`/
 /// `offsetY_`), saving the previous value for the matching
@@ -1949,6 +1951,7 @@ void popClip()
     {
         auto popped = clipStack_[$ - 1];
         clipStack_ = clipStack_[0 .. $ - 1];
+        clipStack_.assumeSafeAppend(); // the next push reuses the memory
         if (popped.driverNotified && currentDriver !is null) currentDriver.popClip();
     }
     restoreClip();
@@ -2004,7 +2007,7 @@ bool notClipped(int x, int y, int w, int h)
 /// save/restore idiom it exists for (`auto old = fl_color(); ...;
 /// fl_color(old);`, used throughout FLTK's example/test programs)
 /// don't depend on having a real driver underneath.
-private Color currentColor_ = black;
+private __gshared Color currentColor_ = black;
 
 /**
  * Decodes c into its RGB components. Every Color in this port is
@@ -2274,8 +2277,8 @@ private struct Matrix
     double a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
 }
 
-private Matrix currentMatrix_ = Matrix.init;
-private Matrix[] matrixStack_;
+private __gshared Matrix currentMatrix_ = Matrix.init;
+private __gshared Matrix[] matrixStack_;
 
 private void matrixConcat(double a, double b, double c, double d, double x, double y)
 {
@@ -2291,8 +2294,8 @@ private void matrixConcat(double a, double b, double c, double d, double x, doub
 
 /// The arguments of the last `lineStyle()` call on any platform and
 /// driver, so `useLineStyle()` can put the line style back.
-private int lineStyleArg_, lineWidthArg_;
-private immutable(ubyte)[] lineDashesArg_;
+private __gshared int lineStyleArg_, lineWidthArg_;
+private __gshared immutable(ubyte)[] lineDashesArg_;
 
 // ---------------------------------------------------------------------
 // Drawing state that restores itself: each function below changes one
@@ -2488,6 +2491,7 @@ void popMatrix()
     if (matrixStack_.length == 0) return;
     currentMatrix_ = matrixStack_[$ - 1];
     matrixStack_ = matrixStack_[0 .. $ - 1];
+    matrixStack_.assumeSafeAppend(); // the next push reuses the memory
 }
 
 /// Sets the transform matrix to identity, discarding any accumulated
@@ -2563,17 +2567,17 @@ void fl_rotate(double d)
 /// in which case fl_vertex()/fl_end_*() are no-ops -- matches FLTK's
 /// own `n` staying 0).
 private enum VertexKind { none, loop, polygon, points, line, complexPolygon }
-private VertexKind vertexKind_ = VertexKind.none;
+private __gshared VertexKind vertexKind_ = VertexKind.none;
 
 /// Index into vertexPoints_ where the current sub-loop of a
 /// fl_begin_complex_polygon() path started -- FLTK's `gap_`, reset
 /// by beginComplexPolygon() and advanced by fl_gap().
-private size_t gapIndex_;
+private __gshared size_t gapIndex_;
 
 /// Point count of each sub-loop `fl_gap()` has closed so far -- FLTK's
 /// `counts[]`/`numcount` (`Fl_GDI_Graphics_Driver::gap()`), passed to
 /// `GraphicsDriver.endComplexPolygonParts()`.
-private int[] gapCounts_;
+private __gshared int[] gapCounts_;
 
 /// A short-int point in the accumulating vertex path. Deliberately not
 /// fl.xlib's XPoint -- the path buffer itself is pure, platform-
@@ -2582,7 +2586,7 @@ private int[] gapCounts_;
 /// Xlib call inside the version(linux) endPolygon()/endLoop()
 /// bodies below.
 private struct VPoint { short x, y; }
-private VPoint[] vertexPoints_;
+private __gshared VPoint[] vertexPoints_;
 
 /// Appends (x, y) to vertexPoints_, multiplied by `currentScale()`
 /// first then truncated to short,
@@ -2653,6 +2657,7 @@ void beginPolygon()
 {
     vertexKind_ = VertexKind.polygon;
     vertexPoints_.length = 0;
+    vertexPoints_.assumeSafeAppend();
 }
 
 /// Starts a closed, unfilled path (vertices added via vertex(), ended
@@ -2661,6 +2666,7 @@ void beginLoop()
 {
     vertexKind_ = VertexKind.loop;
     vertexPoints_.length = 0;
+    vertexPoints_.assumeSafeAppend();
 }
 
 /// Starts an unconnected list of points (vertices added via vertex(),
@@ -2670,6 +2676,7 @@ void beginPoints()
 {
     vertexKind_ = VertexKind.points;
     vertexPoints_.length = 0;
+    vertexPoints_.assumeSafeAppend();
 }
 
 /// Starts an open polyline (vertices added via vertex(), ended by
@@ -2679,6 +2686,7 @@ void beginLine()
 {
     vertexKind_ = VertexKind.line;
     vertexPoints_.length = 0;
+    vertexPoints_.assumeSafeAppend();
 }
 
 /// Starts a filled path that may be concave, have holes, or consist of
@@ -2694,8 +2702,10 @@ void beginComplexPolygon()
 {
     vertexKind_ = VertexKind.complexPolygon;
     vertexPoints_.length = 0;
+    vertexPoints_.assumeSafeAppend();
     gapIndex_ = 0;
     gapCounts_.length = 0;
+    gapCounts_.assumeSafeAppend();
 }
 
 /// Separates loops of a fl_begin_complex_polygon() path -- ported from
@@ -2725,7 +2735,10 @@ void fl_gap()
 
     while (vertexPoints_.length > gapIndex_ + 2
         && vertexPoints_[$ - 1] == vertexPoints_[gapIndex_])
+    {
         vertexPoints_.length = vertexPoints_.length - 1;
+        vertexPoints_.assumeSafeAppend();
+    }
 
     if (vertexPoints_.length > gapIndex_ + 2)
     {
@@ -2737,6 +2750,7 @@ void fl_gap()
     else
     {
         vertexPoints_.length = gapIndex_;
+        vertexPoints_.assumeSafeAppend();
     }
 }
 
@@ -3421,16 +3435,16 @@ double lightness(Color c)
 // `src/fl_contrast.cxx`'s matching module-static state.
 // ---------------------------------------------------------------------
 
-private ContrastMode contrastMode_ = ContrastMode.contrastCielab;
+private __gshared ContrastMode contrastMode_ = ContrastMode.contrastCielab;
 
 /// One stored level per mode, index-matched to `ContrastMode`'s own
 /// values -- matching FLTK's `fl_contrast_level_[10]` (only the
 /// first 4 slots are ever addressed; FLTK's extra headroom for
 /// "4-9 = not yet defined" isn't needed here since `ContrastMode` has
 /// no unused trailing members to index past `contrastCustom`).
-private int[4] contrastLevel_ = [0, 50, 39, 0];
+private __gshared int[4] contrastLevel_ = [0, 50, 39, 0];
 
-private ContrastFunction contrastFunction_;
+private __gshared ContrastFunction contrastFunction_;
 
 /**
  * Sets the contrast algorithm `contrast()` uses. An invalid `mode`
@@ -4458,7 +4472,7 @@ Color lighter(Color c)
 /// display, where an underline would be visually misleading since no
 /// keyboard accelerator applies there). Platform-independent (pure
 /// bookkeeping), unlike the drawing itself.
-int fl_draw_shortcut;
+__gshared int fl_draw_shortcut;
 
 /**
  * Strips FLTK's '&'-shortcut marker convention from `line` (`&x` means
@@ -4480,7 +4494,7 @@ int fl_draw_shortcut;
  * underline glyph gets drawn by the version(linux) `fl_draw()` body
  * below, which calls this first.
  */
-private string stripShortcutMarker(string line, out ptrdiff_t underlineAt)
+private const(char)[] stripShortcutMarker(const(char)[] line, out ptrdiff_t underlineAt)
 {
     underlineAt = -1;
     if (fl_draw_shortcut == 0) return line;
@@ -4510,11 +4524,53 @@ private string stripShortcutMarker(string line, out ptrdiff_t underlineAt)
         result ~= line[i];
         i++;
     }
-    return result.idup;
+    return result;
+}
+
+/// One line of a laid-out text: the text to draw (a slice of the original,
+/// or a copy when an '&'-shortcut marker was removed), the index of the
+/// character to underline (-1 for none) and the line's width in pixels.
+private struct TextLine
+{
+    const(char)[] text;
+    ptrdiff_t underlineAt = -1;
+    int width;
+}
+
+/// The lines of a laid-out text. The first 16 are kept inside the struct,
+/// so laying out a label on the caller's stack allocates nothing; any
+/// further lines go on the GC heap.
+private struct TextLines
+{
+    private TextLine[16] fixed_;
+    private TextLine[] more_;
+    private size_t length_;
+
+    size_t length() const { return length_; }
+
+    ref TextLine opIndex(size_t i) return
+    {
+        return i < fixed_.length ? fixed_[i] : more_[i - fixed_.length];
+    }
+
+    void clear()
+    {
+        length_ = 0;
+        more_ = null;
+    }
+
+    void add(TextLine line)
+    {
+        if (length_ < fixed_.length)
+            fixed_[length_] = line;
+        else
+            more_ ~= line;
+        length_++;
+    }
 }
 
 /**
- * Splits `text` into its lines the way FLTK's line-counting loop in
+ * Lays out `text` in lines the way FLTK's line-counting loop in
  * `fl_draw()`/`fl_measure()` (`src/fl_draw.cxx`) does: a '\n' ends its
  * line, and a '\n' that is the very last character does *not* start
  * another, empty, line -- `expand_text_()` consumes the '\n' and the loop
@@ -4524,36 +4580,67 @@ private string stripShortcutMarker(string line, out ptrdiff_t underlineAt)
  * ending in '\n' (every `readln()`/`fgets()` result) be laid out as two,
  * and its vertical centering came out half a line too high.
  *
- * Every returned entry is a slice of `text`.
+ * Each line then has its '&'-shortcut marker stripped
+ * (`stripShortcutMarker()`) and, when `wrapWidth > 0`, is word-wrapped to
+ * that width (`wrapLine()`). `result` receives the lines, each with its
+ * width measured once, so `fl_draw()` and `fl_measure()` never measure a
+ * line twice.
  */
-private const(char)[][] splitTextLines(const(char)[] text)
+private void layoutText(const(char)[] text, int wrapWidth, ref TextLines result)
 {
-    const(char)[][] result;
+    result.clear();
+
+    void addLine(const(char)[] rawLine)
+    {
+        ptrdiff_t ul;
+        const(char)[] stripped = stripShortcutMarker(rawLine, ul);
+        wrapLine(stripped, wrapWidth, (const(char)[] sub, int width)
+        {
+            size_t offset = sub.ptr - stripped.ptr;
+            result.add(TextLine(sub,
+                (ul >= 0 && ul >= offset && ul < offset + sub.length) ? ul - offset : -1, width));
+        });
+    }
+
     size_t start = 0;
     foreach (i, c; text)
     {
         if (c == '\n')
         {
-            result ~= text[start .. i];
+            addLine(text[start .. i]);
             start = i + 1;
         }
     }
     if (start < text.length || result.length == 0)
-        result ~= text[start .. $];
-    return result;
+        addLine(text[start .. $]);
 }
 
 unittest
 {
-    assert(splitTextLines("") == [""]);
-    assert(splitTextLines("a") == ["a"]);
-    assert(splitTextLines("a\n") == ["a"]);       // trailing '\n': no phantom line
-    assert(splitTextLines("a\nb") == ["a", "b"]);
-    assert(splitTextLines("a\nb\n") == ["a", "b"]);
-    assert(splitTextLines("a\n\n") == ["a", ""]); // a real empty line stays
-    assert(splitTextLines("\n") == [""]);
-    assert(splitTextLines("\n\n") == ["", ""]);
-    assert(splitTextLines("\nb") == ["", "b"]);
+    fl_font(helvetica, 14);
+    string[] linesOf(const(char)[] text)
+    {
+        TextLines tl;
+        layoutText(text, 0, tl);
+        string[] r;
+        foreach (i; 0 .. tl.length) r ~= tl[i].text.idup;
+        return r;
+    }
+    assert(linesOf("") == [""]);
+    assert(linesOf("a") == ["a"]);
+    assert(linesOf("a\n") == ["a"]);       // trailing '\n': no phantom line
+    assert(linesOf("a\nb") == ["a", "b"]);
+    assert(linesOf("a\nb\n") == ["a", "b"]);
+    assert(linesOf("a\n\n") == ["a", ""]); // a real empty line stays
+    assert(linesOf("\n") == [""]);
+    assert(linesOf("\n\n") == ["", ""]);
+    assert(linesOf("\nb") == ["", "b"]);
+
+    // More lines than fit inside the struct.
+    TextLines many;
+    layoutText("0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17", 0, many);
+    assert(many.length == 18);
+    assert(many[15].text == "15" && many[17].text == "17");
 }
 
 /**
@@ -4566,22 +4653,31 @@ unittest
  * `expand_text_()` (`src/fl_draw.cxx`) uses, just without that
  * function's interleaved tab/`@`-symbol/control-character handling
  * (see this module's top comment for why those stay unported).
- * `maxWidth <= 0` disables wrapping and returns `[line]` unchanged.
+ * `maxWidth <= 0` disables wrapping: `line` is passed on whole.
  *
- * Every returned entry is a true slice of `line` (never a copy), so a
+ * Each sub-line goes to `sink` with its width in pixels, rounded, reusing
+ * the measurement made while finding the break. Every sub-line is a true
+ * slice of `line` (never a copy), so a
  * caller can recover a sub-line's offset into the original string via
- * simple pointer arithmetic (`sub.ptr - line.ptr`) -- fl_draw() below
+ * simple pointer arithmetic (`sub.ptr - line.ptr`) -- layoutText() above
  * relies on exactly that to remap a pre-computed shortcut-underline
  * position from the unwrapped line into whichever wrapped sub-line it
  * landed in.
  */
-private const(char)[][] wrapLine(const(char)[] line, int maxWidth)
+private void wrapLine(const(char)[] line, int maxWidth,
+    scope void delegate(const(char)[] sub, int width) sink)
 {
-    if (maxWidth <= 0 || line.length == 0) return [line];
+    static int measure(const(char)[] str) { return cast(int)(width(str) + 0.5); }
 
-    const(char)[][] result;
+    if (maxWidth <= 0 || line.length == 0)
+    {
+        sink(line, measure(line));
+        return;
+    }
+
     size_t lineStart = 0;
     size_t prevWordEnd = 0;
+    int prevWidth = -1; // width of line[lineStart .. prevWordEnd], -1 when not measured
     bool haveWord = false;
 
     size_t i = 0;
@@ -4593,17 +4689,20 @@ private const(char)[][] wrapLine(const(char)[] line, int maxWidth)
         size_t wordEnd = i;
         if (wordStart == wordEnd) break; // trailing spaces only -- no more words
 
-        int width = cast(int)(width(line[lineStart .. wordEnd]) + 0.5);
+        int width = measure(line[lineStart .. wordEnd]);
         if (haveWord && width > maxWidth)
         {
-            result ~= line[lineStart .. prevWordEnd];
+            const(char)[] sub = line[lineStart .. prevWordEnd];
+            sink(sub, prevWidth >= 0 ? prevWidth : measure(sub));
             lineStart = wordStart;
+            width = -1; // measured from the old line start
         }
         prevWordEnd = wordEnd;
+        prevWidth = width;
         haveWord = true;
     }
-    result ~= line[lineStart .. $];
-    return result;
+    const(char)[] last = line[lineStart .. $];
+    sink(last, prevWordEnd == line.length && prevWidth >= 0 ? prevWidth : measure(last));
 }
 
 /// Result of detectSymbols(): `text` is str with any leading/trailing
@@ -4705,13 +4804,13 @@ private const(char)[] unescapeAtSymbols(const(char)[] text)
 /// index's registered name means the same thing regardless of which
 /// text backend eventually opens it), so unlike the rest of this
 /// section this isn't `version`-gated.
-private string[Font] fontNameOverride_;
+private __gshared string[Font] fontNameOverride_;
 
 /// Ported from `static int fl_free_font` (matching FLTK's own
 /// name almost exactly) -- the next unused custom-font index
 /// `setFonts()` hands out, and the return value of a `setFonts()`
 /// call that's already run once (see that function's own guard).
-private Font nextFreeFont_ = freeFont;
+private __gshared Font nextFreeFont_ = freeFont;
 
 /// Style-prefix character FLTK's internal font-name format
 /// uses: `' '`=plain, `'B'`=bold, `'I'`=italic, `'P'`=bold+italic.
@@ -4723,6 +4822,17 @@ private char fontStyleChar(bool isBold, bool isItalic)
     if (isBold) return 'B';
     if (isItalic) return 'I';
     return ' ';
+}
+
+/// The internal names of the 12 standard fonts: each family in
+/// `families` in plain, bold, italic and bold italic. Called at compile
+/// time, so `getFont()` returns them without building a string.
+private string[12] standardFontNames(string[3] families)
+{
+    string[12] names;
+    foreach (idx; 0 .. 12)
+        names[idx] = fontStyleChar((idx & 1) != 0, (idx & 2) != 0) ~ families[idx / 4];
+    return names;
 }
 
 /**
@@ -4757,9 +4867,8 @@ string getFont(Font fnum)
         if (fnum == screen) return " Terminal";
         if (fnum == screenBold) return "BTerminal";
         if (fnum == zapfDingbats) return " Wingdings";
-        static immutable string[3] families = ["Microsoft Sans Serif", "Courier New", "Times New Roman"];
-        int idx = ((fnum % 12) + 12) % 12; // defensively handle negative/out-of-range faces
-        return fontStyleChar((idx & 1) != 0, (idx & 2) != 0) ~ families[idx / 4];
+        static immutable string[12] names = standardFontNames(["Microsoft Sans Serif", "Courier New", "Times New Roman"]);
+        return names[((fnum % 12) + 12) % 12]; // defensively handle negative/out-of-range faces
     }
     else
     {
@@ -4767,9 +4876,8 @@ string getFont(Font fnum)
         if (fnum == screen) return " screen";
         if (fnum == screenBold) return "Bscreen";
         if (fnum == zapfDingbats) return " zapf dingbats";
-        static immutable string[3] families = ["sans", "mono", "serif"];
-        int idx = ((fnum % 12) + 12) % 12; // defensively handle negative/out-of-range faces
-        return fontStyleChar((idx & 1) != 0, (idx & 2) != 0) ~ families[idx / 4];
+        static immutable string[12] names = standardFontNames(["sans", "mono", "serif"]);
+        return names[((fnum % 12) + 12) % 12]; // defensively handle negative/out-of-range faces
     }
 }
 
@@ -4812,7 +4920,7 @@ void setFont(Font fnum, Font from)
 version (linux)
 {
     private struct FontKey { Font face; Fontsize size; }
-    private XftFont*[FontKey] fontCache_;
+    private __gshared XftFont*[FontKey] fontCache_;
 
     /// The angled sibling of `FontKey`/`fontCache_`, keyed on
     /// `(face, size, angle)` -- matches FLTK's real
@@ -4824,11 +4932,11 @@ version (linux)
     /// -- there's no reason to make every unrotated lookup pay for a
     /// wider key.
     private struct AngledFontKey { Font face; Fontsize size; int angle; }
-    private XftFont*[AngledFontKey] angledFontCache_;
+    private __gshared XftFont*[AngledFontKey] angledFontCache_;
 
-    private Font currentFontFace_ = -1;
-    private Fontsize currentFontSize_ = 0;
-    private XftFont* currentXftFont_;
+    private __gshared Font currentFontFace_ = -1;
+    private __gshared Fontsize currentFontSize_ = 0;
+    private __gshared XftFont* currentXftFont_;
     /// The `currentScale()` value in effect when `currentXftFont_` was
     /// last resolved -- `fl_font()`'s own
     /// `face == currentFontFace_ && size == currentFontSize_`
@@ -4839,7 +4947,7 @@ version (linux)
     /// `fontCache_` is keyed on the actual (already-scaled) size passed
     /// to it, so it doesn't have this problem -- only this short-circuit
     /// does, since it runs before that lookup.
-    private float currentFontScale_ = 1.0f;
+    private __gshared float currentFontScale_ = 1.0f;
 
     /// Builds the Fontconfig name string for one of the 16 classic
     /// built-in fonts (see fl.enumerations.Font). Faces 0..11 (the
@@ -5208,7 +5316,7 @@ version (linux)
     /// the old device pixel size (see `currentFontScale_`'s own
     /// comment).
     // Whether fl_font() has opened the display (see there).
-    private bool fontOpenedDisplay_;
+    private __gshared bool fontOpenedDisplay_;
 
     void fl_font(Font face, Fontsize size)
     {
@@ -5397,66 +5505,31 @@ version (linux)
         int symwidth1 = detected.trailSymbol.length ? (w < h ? w : h) : 0;
         int symtotal = symwidth0 + symwidth1;
 
-        // Split on '\n', strip '&'-shortcut markers per raw line (so
-        // the underline glyph -- not the literal '&' -- is what
-        // determines width/position), then, when alignWrap is set,
-        // word-wrap each stripped line to fit the text area (w, minus
-        // any horizontal image space and symbol space) via wrapLine().
-        // Every wrapLine() result is a true slice of its stripped line,
-        // so the underline offset (computed against the *unwrapped*
-        // stripped line) is remapped into whichever sub-line it landed
-        // in by simple pointer arithmetic -- see wrapLine()'s own doc
-        // comment.
-        const(char)[][] lines;
-        ptrdiff_t[] underlineAt;
-
-        void addLine(const(char)[] rawLine, int wrapBudget)
-        {
-            ptrdiff_t ul;
-            string stripped = stripShortcutMarker(rawLine.idup, ul);
-            if (alignment & alignWrap)
-            {
-                foreach (sub; wrapLine(stripped, wrapBudget))
-                {
-                    size_t offset = sub.ptr - stripped.ptr;
-                    lines ~= sub;
-                    underlineAt ~= (ul >= 0 && ul >= offset && ul < offset + sub.length)
-                        ? ul - offset : -1;
-                }
-            }
-            else
-            {
-                lines ~= stripped;
-                underlineAt ~= ul;
-            }
-        }
-
+        // Split on '\n', strip '&'-shortcut markers per line (so the
+        // underline glyph -- not the literal '&' -- is what determines
+        // width/position), then, when alignWrap is set, word-wrap each
+        // line to fit the text area (w, minus any horizontal image space
+        // and symbol space) -- see layoutText(). Each line's width is
+        // measured once there and reused below.
+        TextLines lines;
         void buildLines(int wrapBudget)
         {
-            lines = null;
-            underlineAt = null;
-            // No early return for empty textOnly: FLTK's own line-
-            // counting loop (`for (p = str, lines = 0; p;) { ...;
-            // lines++; if (!*e || ...) break; ...}`, src/fl_draw.cxx)
-            // always executes its body at least once whenever `str`
-            // itself is non-null -- which, given this function's own
-            // `str.length == 0 && img is null` guard above, is always
-            // true by the time buildLines() runs. `textOnly` can only
-            // be empty here because a leading/trailing '@'-symbol
-            // consumed the entire string (see detectSymbols()), and
-            // FLTK still counts that as one (empty) "line" -- this
-            // is what makes the symwidth-correction step below fire
-            // even for a pure-symbol label with no other text, so
-            // symwidth0/1 shrink from the initial `min(w,h)` guess down
-            // to one real line-height, matching FLTK's rendered
-            // symbol size. Without this, a
-            // pure-symbol label's `nLines` would stay at 0, so the correction would never
-            // run and the symbol would draw at the *full* box size
-            // instead of FLTK's single-line-height default.
-            // (splitTextLines() also drops the phantom empty line after a
-            // trailing '\n' -- see its own doc comment.)
-            foreach (rawLine; splitTextLines(textOnly))
-                addLine(rawLine, wrapBudget);
+            // layoutText() always yields at least one line, even for an
+            // empty textOnly: FLTK's own line-counting loop
+            // (`for (p = str, lines = 0; p;) { ...; lines++; if (!*e ||
+            // ...) break; ...}`, src/fl_draw.cxx) always executes its
+            // body at least once whenever `str` itself is non-null --
+            // which, given this function's own `str.length == 0 && img
+            // is null` guard above, is always true by the time
+            // buildLines() runs. `textOnly` can only be empty here
+            // because a leading/trailing '@'-symbol consumed the entire
+            // string (see detectSymbols()), and FLTK still counts that
+            // as one (empty) "line" -- this is what makes the
+            // symwidth-correction step below fire even for a pure-symbol
+            // label with no other text, so symwidth0/1 shrink from the
+            // initial `min(w,h)` guess down to one real line-height,
+            // matching FLTK's rendered symbol size.
+            layoutText(textOnly, (alignment & alignWrap) ? wrapBudget : 0, lines);
         }
 
         buildLines(w - imgtotal - symtotal);
@@ -5465,8 +5538,8 @@ version (linux)
         // at all when `str` is a non-null pointer; a genuinely absent
         // label (`str == NULL`) always gives `lines = 0`, *independent*
         // of whether an image is present. `buildLines()` above can't
-        // replicate that itself (it unconditionally calls `addLine()`
-        // at least once, deliberately, so a pure-`@`-symbol label with
+        // replicate that itself (layoutText() always yields at least
+        // one line, deliberately, so a pure-`@`-symbol label with
         // no other text -- `str` non-null but `textOnly` empty after
         // symbol extraction -- still gets counted as 1 line, matching
         // FLTK and needed for the symwidth-correction step below).
@@ -5505,11 +5578,8 @@ version (linux)
         }
 
         int strw = 0;
-        foreach (line; lines)
-        {
-            int lw = cast(int)(width(line) + 0.5);
-            if (lw > strw) strw = lw;
-        }
+        foreach (i; 0 .. lines.length)
+            if (lines[i].width > strw) strw = lines[i].width;
         int symoffset = strw; // FLTK's own "widest text line" stand-in
 
         int strh = nLines * lineHeight;
@@ -5583,11 +5653,12 @@ version (linux)
         // mode exercises this: the image would otherwise sit visibly detached from its label by a
         // full extra line height, instead of directly beneath it as in
         // real FLTK.
-        foreach (i, line; lines)
+        foreach (i; 0 .. lines.length)
         {
             if (i > 0) ypos += lineHeight;
 
-            int lw = cast(int)(width(line) + 0.5);
+            const(char)[] line = lines[i].text;
+            int lw = lines[i].width;
             int xpos;
             if (alignment & alignLeft)
                 xpos = x + symwidth0 + imgw0;
@@ -5602,9 +5673,9 @@ version (linux)
             // fl_draw(), src/fl_draw.cxx) of drawing a literal "_"
             // glyph at the same baseline right before the marked
             // character, rather than a separate line primitive.
-            if (underlineAt[i] >= 0)
+            if (lines[i].underlineAt >= 0)
             {
-                int underlineX = xpos + cast(int)(width(line[0 .. underlineAt[i]]) + 0.5);
+                int underlineX = xpos + cast(int)(width(line[0 .. lines[i].underlineAt]) + 0.5);
                 callthis("_", 1, underlineX, ypos - desc);
             }
         }
@@ -5915,36 +5986,10 @@ else
         int symwidth1 = detected.trailSymbol.length ? (w < h ? w : h) : 0;
         int symtotal = symwidth0 + symwidth1;
 
-        const(char)[][] lines;
-        ptrdiff_t[] underlineAt;
-
-        void addLine(const(char)[] rawLine, int wrapBudget)
-        {
-            ptrdiff_t ul;
-            string stripped = stripShortcutMarker(rawLine.idup, ul);
-            if (alignment & alignWrap)
-            {
-                foreach (sub; wrapLine(stripped, wrapBudget))
-                {
-                    size_t offset = sub.ptr - stripped.ptr;
-                    lines ~= sub;
-                    underlineAt ~= (ul >= 0 && ul >= offset && ul < offset + sub.length)
-                        ? ul - offset : -1;
-                }
-            }
-            else
-            {
-                lines ~= stripped;
-                underlineAt ~= ul;
-            }
-        }
-
+        TextLines lines;
         void buildLines(int wrapBudget)
         {
-            lines = null;
-            underlineAt = null;
-            foreach (rawLine; splitTextLines(textOnly))
-                addLine(rawLine, wrapBudget);
+            layoutText(textOnly, (alignment & alignWrap) ? wrapBudget : 0, lines);
         }
 
         buildLines(w - imgtotal - symtotal);
@@ -5964,11 +6009,8 @@ else
         }
 
         int strw = 0;
-        foreach (line; lines)
-        {
-            int lw = cast(int)(width(line) + 0.5);
-            if (lw > strw) strw = lw;
-        }
+        foreach (i; 0 .. lines.length)
+            if (lines[i].width > strw) strw = lines[i].width;
         int symoffset = strw; // FLTK's own "widest text line" stand-in
 
         int strh = nLines * lineHeight;
@@ -6023,11 +6065,12 @@ else
             img.draw(xpos, yimg);
         }
 
-        foreach (i, line; lines)
+        foreach (i; 0 .. lines.length)
         {
             if (i > 0) ypos += lineHeight;
 
-            int lw = cast(int)(width(line) + 0.5);
+            const(char)[] line = lines[i].text;
+            int lw = lines[i].width;
             int xpos;
             if (alignment & alignLeft)
                 xpos = x + symwidth0 + imgw0;
@@ -6038,9 +6081,9 @@ else
 
             callthis(line, cast(int) line.length, xpos, ypos - desc);
 
-            if (underlineAt[i] >= 0)
+            if (lines[i].underlineAt >= 0)
             {
-                int underlineX = xpos + cast(int)(width(line[0 .. underlineAt[i]]) + 0.5);
+                int underlineX = xpos + cast(int)(width(line[0 .. lines[i].underlineAt]) + 0.5);
                 callthis("_", 1, underlineX, ypos - desc);
             }
         }
@@ -6187,8 +6230,8 @@ else
         /// `cyPerInch`/`sizes[128]` statics (`Fl_GDI_Graphics_Driver_
         /// font.cxx`), as a growable array rather than a fixed 128-entry
         /// one (nothing this port does needs that specific cap).
-        private int[] fontSizesCollected_;
-        private int fontSizeCyPerInch_ = 1;
+        private __gshared int[] fontSizesCollected_;
+        private __gshared int fontSizeCyPerInch_ = 1;
 
         /// Ported from the file-scope `EnumSizeCbW()` callback -- stops
         /// enumeration immediately (returning `0`) the moment a scalable
@@ -6221,8 +6264,8 @@ else
 
         /// The face and size of the last `fl_font()` call, read back by
         /// the `fl_font()`/`fl_size()` getters.
-        private Font currentFontFace_ = 0;
-        private Fontsize currentFontSize_ = 14;
+        private __gshared Font currentFontFace_ = 0;
+        private __gshared Fontsize currentFontSize_ = 14;
 
         /// The GDI driver that selects fonts and measures text: the
         /// current driver when it is one, else the display's. A driver
@@ -6499,32 +6542,21 @@ void fl_measure(const(char)[] str, ref int w, out int h, bool drawSymbols = true
 
     int wrapWidth = w - symtotal;
     int maxw = 0;
-    int lines = 0;
 
-    void measureLine(const(char)[] rawLine)
-    {
-        // Strip the '&'-shortcut marker before measuring, matching
-        // fl_draw()'s own buildLines()/addLine() -- FLTK's
-        // fl_measure() feeds every line through the same expand_text_()
-        // fl_draw() uses, which strips a lone '&' (never actually
-        // printed -- it just marks the next character for underlining)
-        // before computing its width. Skipping that step would make a "&File"-style label measure
-        // one character too wide -- small per label, but compounding
-        // across every "&"-shortcut item in a menu bar/dropdown into an
-        // overflow (menubar.cxx's top-level row
-        // running off the window's right edge).
-        ptrdiff_t ul;
-        string stripped = stripShortcutMarker(rawLine.idup, ul);
-        foreach (sub; wrapLine(stripped, wrapWidth))
-        {
-            int lw = cast(int)(width(sub) + 0.5);
-            if (lw > maxw) maxw = lw;
-            lines++;
-        }
-    }
-
-    foreach (rawLine; splitTextLines(textOnly))
-        measureLine(rawLine);
+    // layoutText() strips the '&'-shortcut marker before measuring,
+    // as fl_draw() does -- FLTK's fl_measure() feeds every line through
+    // the same expand_text_() fl_draw() uses, which strips a lone '&'
+    // (never actually printed -- it just marks the next character for
+    // underlining) before computing its width. Skipping that step would
+    // make a "&File"-style label measure one character too wide -- small
+    // per label, but compounding across every "&"-shortcut item in a
+    // menu bar/dropdown into an overflow (menubar.cxx's top-level row
+    // running off the window's right edge).
+    TextLines laidOut;
+    layoutText(textOnly, wrapWidth, laidOut);
+    int lines = cast(int) laidOut.length;
+    foreach (i; 0 .. laidOut.length)
+        if (laidOut[i].width > maxw) maxw = laidOut[i].width;
 
     if ((symwidth0 || symwidth1) && lines)
     {
@@ -7235,7 +7267,7 @@ void drawBoxFocus(Boxtype bt, int x, int y, int w, int h, Color fg, Color bg)
 /// keeps drawing at full brightness by default -- only `Widget.
 /// drawBox()` (mirroring `Fl_Widget::draw_box()`) sets it low around
 /// its own call.
-private bool drawItActive_ = true;
+private __gshared bool drawItActive_ = true;
 
 /// Setter half of `drawItActive_` -- `package(fl)` since only
 /// `Widget.drawBox()` should ever need to flip this (see that
@@ -8866,7 +8898,7 @@ private void oxyArrow(Rect bb, ArrowType t, Orientation o, Color col)
 /// overridden by `FLDTK_PLASTIC_AVERAGE` or a direct call to
 /// `plasticColorAverage()` below. `-1.0f` is the "not yet resolved"
 /// sentinel, matching FLTK's own `-1.00f` init.
-private float plasticAverage_ = -1.0f;
+private __gshared float plasticAverage_ = -1.0f;
 private enum plasticAverageMin = 10;
 private enum plasticAverageDefault = 75;
 private enum plasticAverageMax = 100;
@@ -9522,21 +9554,32 @@ unittest
     // "hello"/"world" are 5 bytes (30px) each, "foo" is 3 (18px).
     fl_font(helvetica, 14);
 
+    string[] wrapped(const(char)[] line, int maxWidth)
+    {
+        string[] r;
+        wrapLine(line, maxWidth, (const(char)[] sub, int width)
+        {
+            assert(width == cast(int)(fl.draw.width(sub) + 0.5));
+            r ~= sub.idup;
+        });
+        return r;
+    }
+
     // maxWidth <= 0 disables wrapping entirely.
-    assert(wrapLine("hello world foo", 0) == ["hello world foo"]);
+    assert(wrapped("hello world foo", 0) == ["hello world foo"]);
 
     // 30px alone fits under 40, but any two words together (66px/54px)
     // don't -- one word per resulting line.
-    assert(wrapLine("hello world foo", 40) == ["hello", "world", "foo"]);
+    assert(wrapped("hello world foo", 40) == ["hello", "world", "foo"]);
 
     // Never split mid-word: a single word wider than maxWidth is still
     // emitted whole on its own line.
-    assert(wrapLine("aaaaaaaaaa", 10) == ["aaaaaaaaaa"]);
+    assert(wrapped("aaaaaaaaaa", 10) == ["aaaaaaaaaa"]);
 
     // Wide enough for everything on one line.
-    assert(wrapLine("hello world foo", 200) == ["hello world foo"]);
+    assert(wrapped("hello world foo", 200) == ["hello world foo"]);
 
-    assert(wrapLine("", 40) == [""]);
+    assert(wrapped("", 40) == [""]);
 }
 
 unittest
@@ -10776,7 +10819,7 @@ version (linux)
     // selection-rectangle support. Ported from `src/fl_overlay.cxx`.
     // ---------------------------------------------------------------
 
-    private int ovX_, ovY_, ovW_, ovH_;
+    private __gshared int ovX_, ovY_, ovW_, ovH_;
 
     /// One saved device-pixel strip of whatever sat under one edge of
     /// the current overlay rectangle (see `overlaySaveStrip()`) -- same
@@ -10786,7 +10829,7 @@ version (linux)
         fl.xlib.Pixmap pixmap;
         int x, y, w, h; // device pixels, in drawable_'s own coordinates
     }
-    private OverlayStrip[4] ovStrips_;
+    private __gshared OverlayStrip[4] ovStrips_;
 
     /// Ported from `Fl_Graphics_Driver::overlay_rect()`
     /// (`Fl_Graphics_Driver.cxx`) -- a plain rectangle outline via the
@@ -11284,7 +11327,7 @@ else
     // `eraseBox()` helper reach this directly.
     // ---------------------------------------------------------------
 
-    private int ovX_, ovY_, ovW_, ovH_;
+    private __gshared int ovX_, ovY_, ovW_, ovH_;
 
     /// One saved device-pixel strip of whatever sat under one edge of the
     /// current overlay rectangle (see `overlaySaveStrip()`).
@@ -11293,7 +11336,7 @@ else
         HBITMAP bmp;
         int x, y, w, h; // device pixels, in the target DC's own coordinates
     }
-    private OverlayStrip[4] ovStrips_;
+    private __gshared OverlayStrip[4] ovStrips_;
 
     private void overlayDrawRectPrimitive(int x, int y, int w, int h)
     {

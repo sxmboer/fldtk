@@ -3,8 +3,8 @@
  * widget_panel_callbacks.cxx`): the 16 built-in FLTK font faces,
  * defined once and shared by every font-picking `Choice` in Fluid's own
  * panels, rather than duplicated as literal `MenuItem {}` children at
- * every call site (`widget_panel.fl`'s `styleLabelFont`/`styleTextFont`,
- * `settings_panel.fl`'s own font choices).
+ * every call site (`properties.fl`'s `styleLabelFont`/`styleTextFont`,
+ * `settings.fl`'s own font choices).
  *
  * Unlike FLTK's plain `extern Fl_Menu_Item fontmenu[];` +
  * `o->menu(fontmenu)` (a raw C array any translation unit in the same
@@ -70,7 +70,7 @@ MenuItem[] fontMenuItems()
         // (`validateMenuArray()`'s own doc comment) -- without it,
         // `Menu_.menu(fontMenuItems())`
         // throws immediately at startup, in every caller, including
-        // `widget_panel.d`'s own construction, so the whole editor
+        // `properties.d`'s own construction, so the whole editor
         // would fail to even launch. A test that only checks the
         // generated *text* shape or that codegen dispatched correctly,
         // without actually running `.menu()` against the real result,

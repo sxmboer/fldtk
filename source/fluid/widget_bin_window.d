@@ -3,7 +3,7 @@
 // quit the way FLTK's `widgetbin_panel` does (beyond-FLTK).
 //
 // A hand-written companion to a Fluid-generated panel, not itself
-// Fluid-generated -- `function_panel.fl`'s own `widgetBinPanel` window
+// Fluid-generated -- `widget_bin.fl`'s own `widgetBinPanel` window
 // node uses `class {WidgetBinWindow}` to opt into this.
 //
 // Double-buffered: the bin draws 60 buttons with icons, and drawn

@@ -729,7 +729,7 @@ class FlGroup : Widget
      */
     // Not `const`: unlike C++, D's const is transitive, so a const method
     // could only return a const-qualified (uncallable-as-is) Widget
-    // here. Same rationale as fl.widget's userData()/callback() getters.
+    // here. Same reason as fl.widget's callback() getter.
     Widget resizable() { return resizable_; }
 
     /// See the getter's documentation for the resizing rules. Pass null

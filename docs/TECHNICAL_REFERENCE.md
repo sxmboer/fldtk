@@ -28,7 +28,7 @@ Contents:
 7. [Text](#7-text)
 8. [Menus](#8-menus)
 9. [Browsers](#9-browsers)
-10. [Misc](#10-misc)
+10. [Other](#10-other)
 11. [Beyond widgets](#11-beyond-widgets)
 
 ## 1. Introduction
@@ -153,7 +153,6 @@ label and `label("Name")` sets it.
 | `void labelImageSpacing(int gap)`<br>`int labelImageSpacing()` |  |
 | `void horizontalLabelMargin(int px)`<br>`int horizontalLabelMargin()` |  |
 | `void verticalLabelMargin(int px)`<br>`int verticalLabelMargin()` |  |
-| `Object userData()`<br>`void userData(Object data)` | The object attached to this widget, or null. |
 | `string tooltip()`<br>`void tooltip(string text)` |  |
 | `void copyTooltip(const(char)[] text)` | Unlike tooltip(), stores an owned copy of the text. |
 | `Callback callback()`<br>`void callback(Callback cb)` | Sets the callback invoked by doCallback(). |
@@ -472,11 +471,16 @@ widgets, in order.
   `makeWindow()` holding a window returns the window, and the program
   shows it with `makeWindow().show();`. Blank otherwise, and in a
   method, is `void`.
-- **Visibility**: `static` makes a top-level function `private` to the
-  generated file; `global` and `local` leave it public. In a Class, the
-  choice is `private`, `public` or `protected`.
-- **declare "C"**: writes the function as `extern (C)`, for a function
-  that C code calls. It has no effect on a method.
+- **Attributes**: D attributes written before the return type, such as
+  `override`, `@safe` or `extern (C)`. The boxes above the field add and
+  remove the method attributes: `override` for a method that replaces
+  one of its base class (a widget's `draw()` or `handle()`), `static`
+  for one that belongs to the class rather than to an object, `final`
+  for one no subclass can override, `abstract` for one every subclass
+  must write. They are inactive outside a class.
+- **Visibility**: `private` keeps a top-level function to the generated
+  file, and a method to its class; `public` lets every module call it.
+  `protected`, for methods only, lets subclasses call it too.
 
 Several widgets can share one callback: write it as a named Function and
 call it from each widget's callback with the widget, `buttonCB(o);`.
@@ -485,8 +489,9 @@ call it from each widget's callback with the widget, `buttonCB(o);`.
 
 A D class. **Class Name** is its name, **Base Class** what it is based
 on (often a widget type, such as `Window` or `Group`; blank for none),
-and **Attribute** words written before `class`, such as `final` or
-`abstract`.
+and **Attribute** words written before `class`. The `final` box adds the
+word for a class no other class can be based on, `abstract` for a class
+that only serves as a base.
 
 Its children make up the class, in order: a Code node is a field, a
 Function a method, a Conditional fields or methods under a condition,
@@ -529,11 +534,6 @@ import("pictures/logo.png");` for anything else. The file is named by
 its path from the folder of the `.fl` file and must be inside that
 folder; Fluid tells the compiler to look there.
 
-**Edit Externally...** opens the code in your own text editor, the one
-named in Edit > Settings..., General, External Editor, once Use for Code
-Nodes is checked there. Each time you save in that editor, the node
-takes the new text.
-
 ### ![](../source/fluid/pixmaps_svg/flCodeBlock.svg) Conditional
 
 Code and widgets that are only there when a condition holds. The
@@ -541,7 +541,8 @@ Code and widgets that are only there when a condition holds. The
 ... }` after it. An `else` is a Conditional node of its own, placed
 directly after the `if` (or `static if`, `version`, `debug`) node it
 belongs to. Fluid doesn't check the condition or where it stands; the
-compiler reports one that doesn't fit.
+compiler reports one that doesn't fit. The **Predefined** menu fills in
+each form, to complete with the real condition.
 
 | Condition | Example | Works | Decided |
 |---|---|---|---|
@@ -694,6 +695,7 @@ new Window(int w, int h, string label = null)
 | `DoubleWindow asDoubleWindow()` | Returns this object as a `DoubleWindow`, or `null`. |
 | `size_t osId()` | The platform's identifier for this window: the X11 window id on Linux, the `HWND` on Windows, `0` if it isn't shown. |
 | `void allowExpandOutsideParent()` | Lets a subwindow extend beyond its parent's area. |
+| `float pixelsPerUnit()` | The number of pixels per FLTK unit of length for this window. |
 
 ### ![](../source/fluid/pixmaps_svg/flGroup.svg) Group
 
@@ -1109,9 +1111,9 @@ new Slider(ubyte t, int x, int y, int w, int h, string label)
 | `ticksLeft` | `0x01` |  |
 | `ticksRight` | `0x02` |  |
 
-### ![](../source/fluid/pixmaps_svg/flScrollBar.svg) Scroll Bar
+### ![](../source/fluid/pixmaps_svg/flScrollBar.svg) Scrollbar
 
-![Scroll Bar](widgets/scroll_bar.png)
+![Scrollbar](widgets/scroll_bar.png)
 
 A slider with arrows at its ends, whose knob shows how much of
 something is in view. A `Slider`, with these members as well.
@@ -1344,9 +1346,9 @@ change. `MultilineOutput` shows several lines.
 new Output(int x, int y, int w, int h, string label = null)
 ```
 
-### ![](../source/fluid/pixmaps_svg/flTextEdit.svg) Text Edit
+### ![](../source/fluid/pixmaps_svg/flTextEdit.svg) Text Editor
 
-![Text Edit](widgets/text_edit.png)
+![Text Editor](widgets/text_edit.png)
 
 An editor for text of any length, with scrollbars, the keyboard and
 mouse editing a programmer expects, and undo. The text is in a
@@ -2353,7 +2355,7 @@ new TextDisplay(int x, int y, int w, int h, string label = null)
 | `int scrollRow()` |  |
 | `int scrollCol()` |  |
 
-## 10. Misc
+## 10. Other
 
 ### ![](../source/fluid/pixmaps_svg/flBox.svg) Box
 
@@ -2367,12 +2369,17 @@ new Box(int x, int y, int w, int h, string label = null)
 new Box(Boxtype b, int x, int y, int w, int h, string label)
 ```
 
-### ![](../source/fluid/pixmaps_svg/flClock.svg) Clock
+### ![](../source/fluid/pixmaps_svg/flClock.svg) Clock and Clock Output
 
 ![Clock](widgets/clock.png)
 
-A clock that shows the time and keeps going. `FlClock` is a
-`ClockOutput`, which shows a time it is given, with these members.
+A Clock shows the time and keeps going. A Clock Output shows a time it
+is given and stands still: a setup line such as `o.value(10, 8, 30);`
+sets it to 10:08:30. `FlClock` is a `ClockOutput`, with these members.
+Fluid's Subtype makes either one Square or Round. A round Clock is a
+`RoundClock`, which has no box; a round Clock Output keeps its box, so
+set it to NO_BOX for the round face alone. The face is `color()`; the
+hands, the hour marks and a round dial's rim are `selectionColor()`.
 
 ```D
 new FlClock(int x, int y, int w, int h, string label = null)
@@ -2412,6 +2419,29 @@ new Progress(int x, int y, int w, int h, string label = null)
 | `void maximum(float v)`<br>`float maximum()` |  |
 | `void minimum(float v)`<br>`float minimum()` |  |
 | `void value(float v)`<br>`float value()` |  |
+
+### ![](../source/fluid/pixmaps_svg/flTimer.svg) Timer
+
+Code that runs again and again, every so many seconds. **Interval** is
+the time between two calls in seconds, such as 1 or 0.5; more than 0
+starts the timer when the function or window around it is made, and 0
+leaves it stopped. **Callback** is the code that runs at every tick,
+with the timer as `o`, so `o.stop();` ends it. With a **Name**, the
+program can call `name.start()` and `name.stop()`, or set
+`name.interval`. A Timer goes in a function or among a window's
+widgets, and has no place in the design window.
+
+```D
+new Timer(double interval = 0)
+```
+
+| Member | What it does |
+|---|---|
+| `double interval()`<br>`void interval(double seconds)` | The time between two ticks, in seconds. |
+| `void start()` | Starts the timer: the first tick comes one interval from now. |
+| `void stop()` | Stops the timer; its interval stays, for `start()`. |
+| `bool running()` | Whether the timer runs. |
+| `TimerCallback callback()`<br>`void callback(TimerCallback cb)` | The code called at every tick. |
 
 ## 11. Beyond widgets
 
@@ -2982,7 +3012,6 @@ user of the computer.
 | `void swapBuffers()` | Swaps the back and front buffers -- or, while the software- simulated overlay is active, copies the back buffer onto the front buffer instead (`glXSwapBuffers()` would discard the back buffer's contents, which still need to survive so the next overlay-only redraw can recopy them without re-running `draw()`; see `Fl_X11_Gl_Window_Driver::swap_buffers()`'s own `if (overlay())` branch). |
 | `void swapInterval(int frames)`<br>`int swapInterval()` |  |
 | `void ortho()` | Sets the projection so (0,0) is the lower-left corner and each pixel is one unit wide/tall. |
-| `float pixelsPerUnit()` | The number of pixels per FLTK unit of length for this window -- `fl.gl_window_driver.pixelsPerUnit()`: the screen scale, times the screen's buffer scale on Wayland. |
 | `int pixelW()` |  |
 | `int pixelH()` |  |
-| `RGBImage capture(int x, int y, int w, int h)` | Captures a rectangle of this window's GL content as an `RGBImage`. |
+| `RGBImage capture(int x, int y, int w, int h)` | Captures a rectangle of this window's GL content as an `RGBImage`, or null if the window isn't shown. |

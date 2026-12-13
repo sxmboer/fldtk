@@ -2,7 +2,7 @@
  * Fluid's logo, the fldtk logo (`artwork/fldtk-logo.svg`): a lab flask
  * of blue liquid labelled "fldtk" with bubbles rising out of it, as SVG.
  * It is the window icon (`fluid_icon.fl`) and the About box's animation
- * (`about_panel.fl`); drawn by `fl.svg_image.SvgImage`, it stays sharp at
+ * (`about.fl`); drawn by `fl.svg_image.SvgImage`, it stays sharp at
  * any size, and the bubbles move smoothly.
  */
 module fluid.flask_logo;

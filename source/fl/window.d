@@ -2469,6 +2469,25 @@ class Window : FlGroup
     /// `Fl_Window::allow_expand_outside_parent()`; as in FLTK, only the
     /// Wayland driver acts on it, so it does nothing on X11 and Windows.
     void allowExpandOutsideParent() {}
+
+    /**
+     * The number of pixels per FLTK unit of length for this window. It
+     * follows the window when the GUI is rescaled (Ctrl +/-) or the window
+     * moves between screens of different resolution. Use it, for example,
+     * to convert `eventX()`/`eventY()` into the pixels of an OpenGL
+     * drawing, or to see when an offscreen drawn into the window needs
+     * `rescaleOffscreen()`. Ported from `Fl_Window::pixels_per_unit()`.
+     */
+    float pixelsPerUnit() const
+    {
+        version (FLDTK_HAVE_WAYLAND)
+        {
+            import fl.platform : backend, Backend;
+            import platformWayland = fl.platform_wayland;
+            if (backend() == Backend.wayland) return platformWayland.windowPixelsPerUnit(this);
+        }
+        return screenScale(screenNum());
+    }
 }
 
 // showAndWait(): only a plain push button inside the window, with no

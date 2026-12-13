@@ -669,6 +669,14 @@ package(fl) int glBufferScale(FlWindow win)
     return w !is null ? wldScale(w) : 1;
 }
 
+/// The pixels per FLTK unit `win` is drawn at: its screen's scale times
+/// its device scale (see `deviceScale()`); a window that isn't shown
+/// takes the largest screen scale.
+package(fl) float windowPixelsPerUnit(const FlWindow win)
+{
+    return screenScale(win.screenNum()) * deviceScale(find(cast(FlWindow) win));
+}
+
 /// Waits until toplevel window `top` is on a screen, so its scale is
 /// known -- what FLTK's GL driver does before sizing a GL subwindow.
 package(fl) void waitForScreen(FlWindow top)

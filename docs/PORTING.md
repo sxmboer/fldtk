@@ -286,6 +286,47 @@ object's memory to `.init` after its destructor, which would wipe a flag
 kept in the widget. `WidgetTracker` is a stack-only `struct` that can't
 be copied.
 
+### `fl.timer` (no FLTK header: a timer object)
+
+**Status:** Complete — `fl.timer`
+
+`Timer` calls its callback every `interval` seconds, with the timer as its
+argument. The interval decides whether it runs: more than 0 starts it,
+including in the constructor, and 0 stops it; `stop()` and `start()` stop
+and restart it with its interval kept. Built on `fl.core.addTimeout()`,
+with `repeatTimeout()` booking each next tick before the callback runs,
+so ticks don't drift and a callback can stop its own timer. A running
+timer is held by the timeout queue until stopped. It is not a widget. In
+Fluid it is the Timer node (`timer name {interval {1} callback {...}}`,
+`docs/FLUID_DIALECT.md`); `build/stopwatch` uses one.
+
+Gaps: interval only; firing at a time of day (an alarm) is not offered.
+
+### `fl.bind` (no FLTK header: widgets bound to variables)
+
+**Status:** Complete — `fl.bind`
+
+`widget.bind(&variable)` keeps a widget and a plain variable of the
+program in step, with no change to the code that owns the variable. A check added with `fl.core.addCheck()` compares
+every bound variable with the value it saw last, once per pass of the
+event loop, and a changed variable is shown by the widget.
+`Widget.doCallback()` lets the binding write the widget's value to the
+variable just before the callback runs, so the widget's `when()`
+decides when the variable changes. One widget has
+one variable; several widgets can share one. Bindable: any widget whose
+`value()` is a number, a `bool` or a `string`, and `Tabs` by the index
+of the visible tab, each to the variable types listed in the module's
+top comment; other pairs don't compile. A destroyed widget leaves the
+list through `fl.core`'s widget-pointer registry. `build/bind_variables`
+shows each kind. In Fluid, the D tab's "Bind to" field writes `bind
+{expr}` to the `.fl` file and `w.bind(&expr);` to the generated code
+(`docs/FLUID_DIALECT.md`).
+
+Gaps:
+
+- A bound widget stays in the list, kept alive by it, until it is
+  destroyed or unbound.
+
 ### `FL/Fl_Plugin.H`
 
 **Status:** Not applicable — n/a
@@ -1360,11 +1401,10 @@ labels, box, label and focus drawing (every label type, including shadow,
 engraved and embossed, and image plus text), `window()`/`topWindow()`,
 and `doCallback()`, guarded by a `WidgetTracker`.
 
-- `userData()`/`userData(Object)` is a per-widget `Object` tag. There is
-  no `argument()` or `Fl_Callback_User_Data`: a callback delegate carries
-  its own context. Fluid's `user_data {expr}` writes `w.userData =
-  expr;` for widgets (menu items have no such slot); the canvas doesn't
-  evaluate it, and `user_data_type` is read and dropped.
+- Not ported: `user_data()`, `argument()` and `Fl_Callback_User_Data`.
+  A callback delegate carries its own context (`docs/CONVENTIONS.md`,
+  callbacks). Fluid reads `user_data {expr}` into the widget's setup
+  code as a comment, and skips `user_data_type`.
 - `parent()` is a `Widget`, so a widget can give a private child a real
   parent without being a `Group` (`ValueInput`'s `Input`); code that needs
   a `Group` casts.
@@ -1991,7 +2031,7 @@ a beep. A piece's place in the buffer is worked out from the lengths of
 the pieces before it. The program replaces, inserts, removes or splits
 pieces, or shows a new list, and only the part of the buffer that
 differs changes. `document()` is the text without the annotations. Used
-by Fluid's Code Editor (`fluid.code_editor.CodeEditor`).
+by Fluid's Code Editor (`fluid.code_viewer.CodeEditor`).
 
 ### `FL/Fl_Terminal.H`
 
@@ -2826,7 +2866,7 @@ sets it, and `Labeltype.multiLabel`'s functions are registered at start.
 **Status:** Not applicable — n/a
 
 The XForms Timer widget (see `CONVENTIONS.md`'s "Out of scope" section).
-Timers are `fl.core.addTimeout()`/`repeatTimeout()`.
+Timers are `fl.timer.Timer` and `fl.core.addTimeout()`/`repeatTimeout()`.
 
 ### `FL/Fl_Free.H`
 
@@ -3034,7 +3074,9 @@ bitmaps or embedded PNGs (decoded from memory by `PngImage`).
 
 PBM, PGM and PPM (P1–P6) and XV's P7 thumbnails, with separate error
 codes for file access and bad format. `RGBImage.maxSize()` is checked
-before allocating.
+before allocating. `PNMImage(name, data)` reads the file's contents from
+memory, as the other codecs' constructors do (Fluid's generated code
+passes it `import("file")`).
 
 ### `FL/Fl_SVG_Image.H`
 
@@ -3062,7 +3104,7 @@ nanosvg, with D classes and arrays for its memory handling.
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_XBM_Image.H))
 
 X bitmaps, a `Bitmap` subclass; the file is read as text and split into
-lines.
+lines. `XBMImage(name, data)` reads the file's contents from memory.
 
 ### `FL/Fl_XPM_Image.H`
 
@@ -3071,7 +3113,7 @@ lines.
 
 X pixmaps, a `Pixmap` subclass; each quoted data row is decoded with
 FLTK's escape rules. A `\` line continuation inside a row is not
-supported.
+supported. `XPMImage(name, data)` reads the file's contents from memory.
 
 ## Platform drivers (`src/drivers/*`)
 
@@ -3210,7 +3252,7 @@ File > Run (F5, and the Run button of the widget panel) saves, writes
 the code, builds with `dub build` and starts the program, and File > Set
 Up dub Project writes or completes the dub.sdl of the design's dub
 project (`gui_main.d`'s `runProject()`/`setUpDubProject()`,
-`fluid.dub_project`, `fluid.run_program`, `panels/run_window.fl`;
+`fluid.dub_project`, `fluid.run_program`, `panels/run_output.fl`;
 `BUILDING.md`, "Running a design from Fluid"). The Run window shows
 dub's output, compiler errors included, and the program's output as
 plain text, ending with whether the program ended normally, with an
@@ -3250,7 +3292,7 @@ panels, and the canvases.
 - `confirmDiscardChanges()` asks before discarding a modified project;
   panel positions are kept in `Preferences`.
 - Every change to the project, from a menu command, a design window,
-  the properties panel, the Code Editor, an external editor or the
+  the properties panel, the Code Editor or the
   Settings dialog, ends in `projectChanged(Change, Origin)`: it marks
   the project modified and brings the project tree, the design windows,
   the properties panel and the Code Editor up to date, all but the window
@@ -3378,9 +3420,10 @@ Properties:
   choice picks the class or node kind instead.
 - `WidgetNode.access` (the `.fl` flags `private`/`protected`): a
   protection attribute on a class field, `private` on a module-level
-  variable. `FunctionNode` has `access` plus `declareC` (`C`): a method
-  gets a protection attribute, a plain function `private`, and
-  `declare "C"` gives `extern (C)`.
+  variable. `FunctionNode.access`: a method gets a protection attribute,
+  a plain function `private`. `FunctionNode.attributes` (`attributes`)
+  holds the attributes written before the return type; an older file's
+  `C` flag (C linkage) is read into it as `extern (C)`.
 - Embedding a file is a Code node with a string import (see above). A
   file the program wants compressed is compressed beforehand and unpacked
   with Phobos: `std.zlib.uncompress(import("logo.png.z"))` for zlib data,
@@ -3413,16 +3456,29 @@ On the canvas:
   whole canvas window on every scroll. Rebuilding the canvas for undo or
   redo keeps each `Scroll`'s position (`ProjectCanvas.rebuildFrom()`,
   matched by node `uid`); reopening a file starts at 0.
-- Images: XPM and GIF are embedded as pixmaps and XBM as bitmaps; other
-  formats as their compressed bytes with `compress`, or as decoded RGB
-  pixels without. `bind_image`/`bind_deimage` (`Widget.bindImage()`/
-  `bindDeimage()`) and `scale_image`/`scale_deimage` (`Image.scale()`)
-  apply in generated code and on the canvas alike.
+- Images: the generated code reads the image file with `import()` and
+  decodes it with the codec's `(name, data)` constructor
+  (`Writer.collectImageImports()`). A file in the design's folder or
+  below is named by its path from there; since `import()` refuses `..`
+  and absolute paths, a file elsewhere is named by its file name and its
+  folder is added to the folders given to the compiler. These go into
+  the dub header and, for a dub project, into its `dub.sdl` each time
+  Fluid writes the code (`fluid.dub_project.importSdlLines()`), as
+  `dflags "-J..."` (dub doesn't scan those folders, unlike
+  `stringImportPaths`) and `extraDependencyFiles` (a changed file
+  rebuilds the program). A file whose name an earlier folder also has is
+  embedded. `embed_image`/`embed_deimage` copy the file's bytes into the
+  code instead; `compress_image 0`/`compress_deimage 0` copy the decoded
+  pixels (XPM and GIF as pixmaps, XBM as bitmaps, other formats as RGB).
+  `bind_image`/`bind_deimage` (`Widget.bindImage()`/`bindDeimage()`) and
+  `scale_image`/`scale_deimage` (`Image.scale()`) apply in generated code
+  and on the canvas alike.
 - The "..." button by the Image and Inactive fields opens the Image
   Options dialog (`makeImagePanel()`/`propagateLoadImagePanel()`/
-  `runImagePanel()` in `panels/widget_panel.fl`): width and height with a
-  Reset button, "convert to raw pixel data" (the inverse of `compress`)
-  and bind, for both images, written to the selected nodes. It shows the
+  `runImagePanel()` in `panels/properties.fl`): width and height with a
+  Reset button, Storage (use import to link the file, embed the file, embed raw
+  pixels: `WidgetNode.imageStorage()`) and bind, for both images,
+  written to the selected nodes. It shows the
   image file's own size (`SharedImage.get()`).
   Changing the scale there updates the widget on the canvas at once.
 
@@ -3447,21 +3503,21 @@ On the canvas:
   `o.doCallback()` in `setup` runs the real callback (`test/tree.fl`'s
   "Selection Mode" choice relies on it).
 
-### `source/fluid/panels/` (11 `.fl` files)
+### `source/fluid/panels/` (9 `.fl` files)
 
 **Status:** Complete
 
 Fluid's own windows are `.fl` files in the D dialect, generated by
 `fluid -c` into `panels/generated/` (`buildpanels.d`, run by `dub build :fluid`), and driven by
-`gui_main.d`.
+`gui_main.d`. Each file is named after the window it builds; the
+generated module has the file's name (`properties`, `widget_bin`, ...).
 
-**Widget panel** (`widget_panel.fl`, with `widget_panel_grid_tab.fl` and
-`widget_panel_grid_child_tab.fl`, which define the Grid and Grid Child
-pages as the Classes `GridTab`/`GridChildTab`, Groups whose constructor
-builds the page and are imported by file name). `gui_main.d`
-uses `make_widget_panel()`, `load()`, `current()`,
+**Properties panel** (`properties.fl`; its Grid and Grid Child pages are
+the Classes `GridTab`/`GridChildTab` at the end of the same file, Groups
+whose constructor builds the page). `gui_main.d`
+uses `makePropertiesPanel()`, `load()`, `current()`,
 `refreshCodeFromNode()`, `wireEditHooks()`, the `onBeforeEdit`/
-`onEdited`/`onOpenExternalEditor` hooks and `overlayCb`/`okCb`/
+`onEdited` hooks and `overlayCb`/`okCb`/
 `liveModeCb`/`runCb`/`thePanel`/`widgetTabs`.
 
 - Every field applies its edit at once, to every selected node. `load()`
@@ -3493,11 +3549,11 @@ uses `make_widget_panel()`, `load()`, `current()`,
 - `fluid_icon.fl`: the app icon, the SVG flask of `fluid.flask_logo` at
   every size a desktop asks for.
 - `fldtkLicense.fl`: the bundled project template.
-- `about_panel.fl`: the flask logo with rising bubbles.
-- `run_window.fl`: File > Run's output, with Stop and Close.
-- `template_panel.fl`: New from Template and Save As Template (see
+- `about.fl`: the flask logo with rising bubbles.
+- `run_output.fl`: File > Run's output, with Stop and Close.
+- `templates.fl`: New from Template and Save As Template (see
   `fluid/app/`).
-- `code_editor_panel.fl`: Source and Project tabs, Find, and two-way
+- `code_editor.fl`: Source and Project tabs, Find, and two-way
   position sync: selecting a node highlights its block in both views
   and scrolls to it, and putting the cursor in a node's code selects
   that node (`ceOnReveal`). The Follow light button switches both
@@ -3538,7 +3594,7 @@ uses `make_widget_panel()`, `load()`, `current()`,
     classes' base class, and Function signatures and return types; the
     Class page's Name field renames the same way)
     (`fluid.code_editing`): these are the editable pieces of the view,
-    `fluid.code_editor.CodeEditor`, an `fl.piece_editor.PieceEditor`.
+    `fluid.code_viewer.CodeEditor`, an `fl.piece_editor.PieceEditor`.
     Everything else is fixed: a change outside one editable piece is
     taken back, with a beep. Arrow keys skip the fixed code and the
     message lines from block to block. Entering a
@@ -3582,7 +3638,7 @@ uses `make_widget_panel()`, `load()`, `current()`,
     message line, and the newline before it, can't be edited or
     deleted. The Project tab is read-only and shows the `.fl` text
     File > Save writes (`gui_main.projectFileText()`).
-- `settings_panel.fl`: FLTK's six tabs at its 360×585 size, with tab
+- `settings.fl`: FLTK's six tabs at its 360×585 size, with tab
   icons drawn from SVG (`panels/pixmaps/`).
   - General and Locale work. General's fldtk Folder
     (`fluid.dub_project.fldtkFolderPrefKey`) is the fldtk folder Run,
@@ -3623,7 +3679,7 @@ uses `make_widget_panel()`, `load()`, `current()`,
   time. fldtk ships no translation module (see "Not ported" above).
 - **`mergeback.h`/`.cxx`**: not ported. Code is edited in the Code
   View instead, where it goes straight into the project (see
-  `code_editor_panel.fl` above), so there are no tag lines in generated
+  `code_editor.fl` above), so there are no tag lines in generated
   code, no File > MergeBack Code and no merge options on the command
   line.
 
@@ -3647,7 +3703,7 @@ uses `make_widget_panel()`, `load()`, `current()`,
     `fl.core.args()`.
   - Not ported: `-pr` (output paths are always relative to the project
     file), `-d`, `--autodoc`.
-- **`templates.h`/`.cxx`**: New from Template (`template_panel.fl`,
+- **`templates.h`/`.cxx`**: New from Template (`templates.fl`,
   `newFromTemplate()`) and Save As Template (`saveAsTemplate()`: cleans up
   the name, finds the templates directory, writes the project, and saves
   a PNG preview through `fl.core.captureWindow()`/`writePng()`). Each
@@ -3771,7 +3827,7 @@ uses `make_widget_panel()`, `load()`, `current()`,
   (`ShellCommand`/`ShellCommandList`) holds the named commands
   (conditions, shortcuts, where they are stored, what to save first),
   edited on the Settings Shell tab (`fluid.shell_settings`) and shown
-  running in `panels/shell_run_window.fl`. `gui_main.d` builds the Shell
+  running in `panels/shell_output.fl`. `gui_main.d` builds the Shell
   menu and keeps user commands in the preferences and project commands in
   the `.fl` file.
 - **Starting and New:** a new project is empty (no nodes), titled
@@ -3787,26 +3843,9 @@ uses `make_widget_panel()`, `load()`, `current()`,
   rest), working on code points. `History` shortens recent-file paths to
   48 characters for the menu (`History.relpath[]`). Two edge cases FLTK
   gets wrong are handled (see `FLTK_ISSUES_n.md`).
-- **`ExternalCodeEditor_UNIX.h`/`.cxx`**: `external_code_editor.d`
-  (`ExternalCodeEditor`) starts an external editor for a code node
-  (`std.process.spawnProcess()`), watches the file for changes and reaps
-  the process when it exits. The property panel's Code section has an
-  "Edit Externally..." button, and the Settings General tab has "External
-  Editor:" and "Use for Code Nodes". `gui_main.d` keeps one editor per
-  code node and a 2-second timer that takes in changes from all of them.
-  The same code is used on Windows (`ExternalCodeEditor_WIN32` is not
-  ported); the temp files go under `std.file.tempDir()`. It works with
-  Notepad on Windows and with `vi`, `nano`, `mc -e`, KWrite and Kate on
-  Linux: a save comes back into the node at once, and a command that
-  can't be started gives an alert. A terminal editor runs in the
-  terminal Fluid was started from; when Fluid was started without one,
-  the command has to open a terminal itself (`konsole -e nano`).
-  Quitting the editor without saving leaves the node as it was. Watching
-  ends when the editor process does, so an editor that passes the file
-  to a copy of itself that is already running, and exits at once, is
-  not watched at all: what is saved there never reaches the node. Such
-  editors need their wait option (`kate --block`, `code --wait`). The command is split at
-  spaces, so an editor path containing spaces doesn't work.
+- **`ExternalCodeEditor_UNIX.h`/`.cxx`, `ExternalCodeEditor_WIN32.h`/`.cxx`**:
+  not ported. Code is edited in the Code Editor and in the properties
+  panel.
 - **`autodoc.h`/`.cxx`**: not ported (see "Not ported" above).
 
 ### `fluid/widgets/`
@@ -3827,7 +3866,7 @@ Fluid's own widgets, built on `fl.*`.
   hidden widget outside a Tabs or Wizard. Selecting on a canvas scrolls
   the browser to the selected row (`syncSelection()`). The browser shows
   every top-level node of the project.
-- **Widget bin** (`panels/function_panel.fl`, the "Widget Bin" window):
+- **Widget bin** (`panels/widget_bin.fl`, the "Widget Bin" window):
   all 8 groups and 57 buttons. Each group's buttons sit on a 24-pixel grid
   in an inner group they fill completely, as `compact()` buttons, so each
   group draws as one bar; empty grid places are blank buttons. Each
@@ -3908,7 +3947,7 @@ Fluid's own widgets, built on `fl.*`.
   on each change) and `enableAutoIndent()` (Enter keeps the indentation).
   Used by the panel's D code fields (callback, setup code, code text,
   function name and return type) and Code Editor's Source pane.
-  `fluid.code_editor.CodeEditor` draws its text on a gray, the node
+  `fluid.code_viewer.CodeEditor` draws its text on a gray, the node
   highlight on white and the editable parts of the highlight on a pale
   yellow, so the highlight stays readable over the colors and the
   editable text is marked. The three colors are a User setting

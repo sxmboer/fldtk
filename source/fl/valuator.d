@@ -235,9 +235,15 @@ abstract class Valuator : Widget
      */
     string format()
     {
-        if (a_ == 0 || b_ == 0) return "%g".format(value_);
+        import std.format : sformat;
 
-        string temp = "%.12f".format(a_ / b_);
+        // Formatted into stack buffers; only the result is allocated.
+        // "%f" of a double near double.max has 309 integer digits.
+        char[400] buf = void;
+        if (a_ == 0 || b_ == 0) return sformat(buf[], "%g", value_).idup;
+
+        char[400] tempBuf = void;
+        const(char)[] temp = sformat(tempBuf[], "%.12f", a_ / b_);
         auto i = cast(ptrdiff_t) temp.length - 1;
         while (i > 0 && temp[i] == '0') i--;
 
@@ -248,7 +254,7 @@ abstract class Valuator : Widget
             c++;
         }
 
-        return "%.*f".format(c, value_);
+        return sformat(buf[], "%.*f", c, value_).idup;
     }
 }
 
@@ -315,6 +321,13 @@ unittest
     v.step(0.01);
     v.value(3.14159);
     assert(v.format() == "3.14");
+
+    // The largest values and steps fit the stack buffers.
+    v.step(1e300, 1);
+    v.value(-double.max);
+    assert(v.format().length == 310); // '-' and 309 digits
+    v.step(0);
+    assert(v.format() == "-1.79769e+308");
 }
 
 unittest

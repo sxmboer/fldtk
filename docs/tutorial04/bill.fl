@@ -44,7 +44,6 @@ Function {}
             callback {calculate();}
             xywh {127 78 64 22}
             value {2}
-            when 5
           }
         ValueInput bill
           {
@@ -52,7 +51,7 @@ Function {}
             callback {calculate();}
             xywh {127 100 64 22}
             step {0.01}
-            when 5
+            when 1
             setup {bill.maximum(double.infinity);}
           }
         ValueSlider tip
@@ -65,7 +64,6 @@ Function {}
             maximum {25}
             step {0.1}
             align 4
-            when 5
             type Horizontal
             selected
           }

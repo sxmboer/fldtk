@@ -5,7 +5,7 @@ comment {The interactive editor's shell-command output window.
 Ported from FLTK's fluid/panels/settings_panel.fl's own
 `make_shell_window()` (a separate top-level window defined in that
 same FLTK file, not its own file in FLTK either -- split out here
-since this port's own `settings_panel.fl` is a deliberately narrower
+since this port's own `settings.fl` is a deliberately narrower
 subset of FLTK's, see that file's own top comment, and this
 window's real dependency is `fluid.shell_process` -- the runner --
 not the Settings dialog itself).

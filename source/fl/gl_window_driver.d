@@ -1015,20 +1015,14 @@ void switchBack()
 }
 
 /**
- * Ported from `Fl_Gl_Window_Driver::capture_gl_rectangle()` (the
- * platform-independent version -- no driver override exists for X11).
- * Takes primitive geometry plus a `flushAndRead` callback (rather than
- * a `GlWindow` reference directly) to avoid a circular import between
- * this module and `fl.gl_window` -- `fl.gl_window.GlWindow.capture()`
- * is the real public entry point. FLTK calls `glw->flush()` ("forces a
- * GL redraw, necessary for the glpuzzle demo") and reads afterwards,
- * by which time the frame has been swapped out of the back buffer and
- * the first capture comes back black or stale; `flushAndRead` redraws
- * the window and calls the read back before the swap instead (see
- * `fl.gl_window.flushGlWindow()`).
+ * The reading half of `Fl_Gl_Window_Driver::capture_gl_rectangle()`:
+ * reads a rectangle of the current GL context's frame, which
+ * `fl.gl_window.GlWindow.capture()` (the public entry point) has just
+ * drawn, as an `RGBImage`. `x`, `y`, `w`, `h` are in FLTK units,
+ * `pixelH` is the window's height in pixels. Takes plain values rather
+ * than the `GlWindow` to avoid a circular import with `fl.gl_window`.
  */
-RGBImage captureGlRectangle(void delegate(void delegate()) flushAndRead, float pixelsPerUnit,
-    int pixelH, int x, int y, int w, int h)
+RGBImage captureGlRectangle(float pixelsPerUnit, int pixelH, int x, int y, int w, int h)
 {
     if (pixelsPerUnit != 1)
     {
@@ -1041,17 +1035,13 @@ RGBImage captureGlRectangle(void delegate(void delegate()) flushAndRead, float p
     int byteWidth = w * 3;
     byteWidth = (byteWidth + 3) & ~3;
     auto baseAddress = new ubyte[byteWidth * h];
-    void readPixels()
-    {
-        glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
-        glPixelStorei(GL_PACK_ALIGNMENT, 4);
-        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-        glPixelStorei(GL_PACK_SKIP_ROWS, 0);
-        glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
-        glReadPixels(x, pixelH - (y + h), w, h, GL_RGB, GL_UNSIGNED_BYTE, baseAddress.ptr);
-        glPopClientAttrib();
-    }
-    flushAndRead(&readPixels);
+    glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+    glReadPixels(x, pixelH - (y + h), w, h, GL_RGB, GL_UNSIGNED_BYTE, baseAddress.ptr);
+    glPopClientAttrib();
 
     // GL gives a bottom-to-top image; flip it top-to-bottom to match
     // Fl_RGB_Image's own row order.

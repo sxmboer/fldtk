@@ -177,6 +177,13 @@ private const(char)[] utf8Clean(const(char)[] s)
 /// Ported from `Fl_Cairo_Font_Descriptor`: one Pango font at one size,
 /// with its metrics in Pango units and a cache of single-character
 /// widths for the Basic Multilingual Plane.
+/// What `CairoGraphicsDriver.font()` caches a `FontDescriptor` under.
+private struct FontKey
+{
+    string pangoName;
+    Fontsize size;
+}
+
 private final class FontDescriptor
 {
     PangoFontDescription* fontref;
@@ -207,7 +214,7 @@ class CairoGraphicsDriver : GraphicsDriver
     private cairo_t* dummyCairo_;
     private PangoContext* pangoContext_;
     private PangoLayout* pangoLayout_;
-    private FontDescriptor[string] fontCache_;
+    private FontDescriptor[FontKey] fontCache_;
     private FontDescriptor font_;
     private int lineStyle_ = lineSolid;
     private Color color_;
@@ -215,7 +222,7 @@ class CairoGraphicsDriver : GraphicsDriver
     private int offsetX_, offsetY_;
     private bool clipActive_;
     private int clipX_, clipY_, clipW_, clipH_;
-    private string fontKey_;
+    private FontKey fontKey_;
     private bool hairline_ = true; // solid, undashed, default width
     private cairo_matrix_t pageMatrix_ = cairo_matrix_t(1, 0, 0, 1, 0, 0);
 
@@ -850,8 +857,7 @@ class CairoGraphicsDriver : GraphicsDriver
             pangoContext_ = pango_font_map_create_context(pango_cairo_font_map_get_default());
             pangoLayout_ = pango_layout_new(pangoContext_);
         }
-        import std.conv : to;
-        string key = pangoName ~ "\0" ~ size.to!string;
+        auto key = FontKey(pangoName, size);
         if (font_ !is null && key == fontKey_) return;
         fontKey_ = key;
         if (auto p = key in fontCache_)
@@ -997,7 +1003,7 @@ class CairoGraphicsDriver : GraphicsDriver
 
     // -- images ---------------------------------------------------------
 
-    private static cairo_user_data_key_t dataKey;
+    private static __gshared cairo_user_data_key_t dataKey;
 
     /// Converts an 8-bit-per-channel buffer to a premultiplied ARGB32
     /// image surface -- ported from `cache(Fl_RGB_Image*)`. `d`/`l`

@@ -385,7 +385,7 @@ dependency "fldtk" path="/home/you/.dub/packages/fldtk/1.1.0/fldtk"
 subConfiguration "fldtk" "program"
 preGenerateCommands "\"$FLDTK_PACKAGE_DIR/fluid\" -c \"$PACKAGE_DIR/hello.fl\"" platform="linux"
 preGenerateCommands "\"$FLDTK_PACKAGE_DIR\\fluid.exe\" -c \"$PACKAGE_DIR\\hello.fl\"" platform="windows"
-stringImportPaths "."
+dflags "-J$PACKAGE_DIR"
 ```
 
 The first four lines name the project and describe it; change them as
@@ -415,9 +415,12 @@ you like (`authors` is your user name). The others, one by one:
   `$PACKAGE_DIR` for your project folder. The `\"` are quotes inside
   the quoted command, so folder names with spaces work. `platform=`
   picks the line for the system you build on.
-- `stringImportPaths "."`: the folder of `hello.fl`, where the program
-  can read files into its code when it is compiled, with D's
-  `import("file")` (a picture, a help text).
+- `dflags "-J$PACKAGE_DIR"`: tells the compiler that the program may
+  read files from the folder of `hello.fl` into its code when it is
+  compiled, with D's `import("file")` (a picture, a help text). When you
+  give a widget a picture from another folder, Fluid adds that folder in
+  a line of its own, and a line naming the picture, so changing it
+  rebuilds the program.
 
 ## Setting up from the File menu
 

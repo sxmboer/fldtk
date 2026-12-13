@@ -99,16 +99,39 @@ imagePanelImageH.doCallback();}
                 labelsize 11
                 align 24
               }
-            CheckButton imagePanelConvert
+            Choice imagePanelStorage
               {
-                label {convert to raw pixel data}
-                callback {auto v = imagePanelConvert.value() == 0;
+                callback {auto st = cast(ImageStorage) imagePanelStorage.value();
 foreach (wn; selectedWidgetNodes())
-  wn.compressImage = v;}
+  wn.imageStorage(false, st);}
                 xywh {75 100 170 20}
-                down_box DOWN_BOX
+                down_box BORDER_BOX
                 labelsize 11
-                tooltip {if unchecked, keep the image in its original format and store the data as is; if checked, convert the image and store it as uncompressed RGB or grayscale pixel data}
+                textsize 11
+                tooltip {How the generated code gets the image.
+use import to link the file: the compiler reads the file when the program is built, so the program always has the file as it is now.
+embed the file: the file itself is copied into the generated code, as a list of numbers, one per byte. The code then needs no image files, and it is about four times the size of the file. The program decodes the image when it runs, as with an imported file.
+embed raw pixels: Fluid decodes the image now and copies its pixels into the generated code: rows of text for XPM, bits for XBM, four numbers per pixel for the other formats. For PNG, JPEG and SVG that makes the code many times larger than the file. An SVG becomes pixels at its own size, so it blurs when scaled. Meant for small XPM and XBM icons.}
+              }
+              {
+                MenuItem {}
+                  {
+                    label {use import to link the file}
+                    xywh {10 10 100 20}
+                    labelsize 11
+                  }
+                MenuItem {}
+                  {
+                    label {embed the file}
+                    xywh {10 10 100 20}
+                    labelsize 11
+                  }
+                MenuItem {}
+                  {
+                    label {embed raw pixels}
+                    xywh {10 10 100 20}
+                    labelsize 11
+                  }
               }
             CheckButton imagePanelBind
               {
@@ -202,16 +225,39 @@ imagePanelDeimageH.doCallback();}
                 labelsize 11
                 align 24
               }
-            CheckButton imagePanelDeconvert
+            Choice imagePanelDestorage
               {
-                label {convert to raw pixel data}
-                callback {auto v = imagePanelDeconvert.value() == 0;
+                callback {auto st = cast(ImageStorage) imagePanelDestorage.value();
 foreach (wn; selectedWidgetNodes())
-  wn.compressDeimage = v;}
+  wn.imageStorage(true, st);}
                 xywh {75 240 170 20}
-                down_box DOWN_BOX
+                down_box BORDER_BOX
                 labelsize 11
-                tooltip {if unchecked, keep the image in its original format and store the data as is; if checked, convert the image and store it as uncompressed RGB or grayscale pixel data}
+                textsize 11
+                tooltip {How the generated code gets the image.
+use import to link the file: the compiler reads the file when the program is built, so the program always has the file as it is now.
+embed the file: the file itself is copied into the generated code, as a list of numbers, one per byte. The code then needs no image files, and it is about four times the size of the file. The program decodes the image when it runs, as with an imported file.
+embed raw pixels: Fluid decodes the image now and copies its pixels into the generated code: rows of text for XPM, bits for XBM, four numbers per pixel for the other formats. For PNG, JPEG and SVG that makes the code many times larger than the file. An SVG becomes pixels at its own size, so it blurs when scaled. Meant for small XPM and XBM icons.}
+              }
+              {
+                MenuItem {}
+                  {
+                    label {use import to link the file}
+                    xywh {10 10 100 20}
+                    labelsize 11
+                  }
+                MenuItem {}
+                  {
+                    label {embed the file}
+                    xywh {10 10 100 20}
+                    labelsize 11
+                  }
+                MenuItem {}
+                  {
+                    label {embed raw pixels}
+                    xywh {10 10 100 20}
+                    labelsize 11
+                  }
               }
             CheckButton imagePanelDebind
               {
@@ -268,7 +314,7 @@ else
   \}
 imagePanelImageW.value(to!string(wn.scaleImageW));
 imagePanelImageH.value(to!string(wn.scaleImageH));
-imagePanelConvert.value(!wn.compressImage);
+imagePanelStorage.value(cast(int) wn.imageStorage(false));
 imagePanelBind.value(wn.bindImage);
 
 if (wn.deimageFilename.length)
@@ -291,7 +337,7 @@ else
   \}
 imagePanelDeimageW.value(to!string(wn.scaleDeimageW));
 imagePanelDeimageH.value(to!string(wn.scaleDeimageH));
-imagePanelDeconvert.value(!wn.compressDeimage);
+imagePanelDestorage.value(cast(int) wn.imageStorage(true));
 imagePanelDebind.value(wn.bindDeimage);}
       {
       }
@@ -320,31 +366,31 @@ fl.core.grab(previousGrab);}
       {
       }
   }
-comment {The Widget Properties panel. `make_widget_panel()` builds its window,
+comment {The Widget Properties panel. `makePropertiesPanel()` builds its window,
 `thePanel`, whose `tabsWizard` has a page for each kind of node:
 `widgetTabs` (the GUI, Style and D tabs) for widgets, and `funcTabs`,
-`classTabs`, `codeTabs`, `conditionalTabs` and `commentTabs`. `load()`
+`classTabs`, `codeTabs`, `conditionalTabs`, `commentTabs` and
+`timerTabs`. `load()`
 shows the page for the selection, and each page's `propagateLoadX()`
 fills it from its node.
 
 The two Grid pages, `widgetTabGrid` and `widgetTabGridChild` (classes
-`GridTab` and `GridChildTab`, from `widget_panel_grid_tab.fl` and
-`widget_panel_grid_child_tab.fl`), wait in the hidden page
+`GridTab` and `GridChildTab`, from `properties.fl` and
+`properties.fl`), wait in the hidden page
 `widgetTabsRepo`; `propagateLoadWidget()` moves them into `widgetTabs`
 when the selection is a Grid or a Grid's child.
 
 The "..." button next to the Image field opens the image options
 dialog (`makeImagePanel()`, `runImagePanel()`), which sets the image's
-scaled size and whether it is compressed and bound into the program.
+scaled size, how the generated code gets it (imported, embedded, or as
+pixels) and whether it is bound to the widget.
 
-`gui_main.d` uses `make_widget_panel()`, `load()`, `current()`,
+`gui_main.d` uses `makePropertiesPanel()`, `load()`, `current()`,
 `refreshCodeFromNode()`, `wireEditHooks()`, `thePanel`, `widgetTabs`,
 `widgetTabsRepo` and the delegates at the end of this file.}
   {
   }
 code {import fluid;
-import widget_panel_grid_tab : GridTab;
-import widget_panel_grid_child_tab : GridChildTab;
 import std.algorithm : countUntil;}
   {
     comment {Imports}
@@ -418,6 +464,25 @@ its parent's; `sx`, `sy`, `sw`, `sh`, the widget before it's; and `cx`,
 `cy`, `cw`, `ch`, the box around its children. They are read from the
 live widgets on the canvas.}
   }
+code {private bool callsCallback(Widget w)
+\{
+  import std.meta : AliasSeq;
+  import fluid.grid_proxy : GridProxy;
+  import fluid.scroll_proxy : ScrollProxy;
+  foreach (T; AliasSeq!(Box, ClockOutput, FlClock, RoundClock, FlGroup, Pack, Flex,
+      Grid, GridProxy, Scroll, ScrollProxy, Wizard, Output, MultilineOutput,
+      ValueOutput, Progress, Chart, TextDisplay, Terminal))
+    if (typeid(w) is typeid(T))
+      return false;
+  return true;
+\}}
+  {
+    comment {Whether `w`'s kind of widget ever calls its callback. Displays and
+plain containers don't, as no user action changes them, so the callback
+page is greyed out for them. The kinds are matched exactly: a subclass
+such as Tabs or TextEditor does call its callback. GridProxy and
+ScrollProxy are the canvas's stand-ins for a Grid and a Scroll.}
+  }
 code {private bool hasNoCompactFrame(Widget w)
 \{
   return cast(CheckButton) w !is null || cast(RoundButton) w !is null;
@@ -433,6 +498,7 @@ private Node currentClassNode_;
 private Node currentConditionalNode_;
 private Node currentCommentNode_;
 private Node currentFuncNode_;
+private Node currentTimerNode_;
 private Node currentWidgetNode_;
 
 // The selection given to `load()`, and its last node, which the fields show.
@@ -507,8 +573,55 @@ code {private bool widgetInClass(Node n)
     return false;
 \}}
   {
-    comment {Whether `n` sits inside a class. Decides which access choice the Name
-group shows.}
+    comment {Whether `n` sits inside a class, where `protected` has a meaning.}
+  }
+code {private void setAccessChoice(Choice c, Node n, Access a)
+\{
+    bool inClass = widgetInClass(n);
+    c.mode(2, inClass ? c.mode(2) & ~menuInactive : c.mode(2) | menuInactive);
+    // Outside a class, protected means the same as public.
+    c.value(!inClass && a == Access.protected_ ? cast(int) Access.public_ : cast(int) a);
+\}}
+  {
+    comment {Shows access `a` of node `n` in a private/public/protected choice;
+protected is inactive outside a class.}
+  }
+code {private string withWord(string text, string word, bool on)
+\{
+    import std.array : join, split;
+    string[] words;
+    foreach (w; text.split)
+        if (w != word) words ~= w;
+    if (on) words ~= word;
+    return words.join(" ");
+\}
+
+private void updateWordChecks(CheckButton[] boxes, string text, bool active)
+\{
+    import std.algorithm.searching : canFind;
+    import std.array : split;
+    auto words = text.split;
+    foreach (b; boxes)
+    \{
+        b.value(words.canFind(b.label()) ? 1 : 0);
+        if (active) b.activate(); else b.deactivate();
+    \}
+\}
+
+private void updateFuncAttributeChecks(FunctionNode nd)
+\{
+    updateWordChecks([funcOverrideCheck, funcStaticCheck, funcFinalCheck, funcAbstractCheck],
+        nd.attributes, widgetInClass(nd));
+\}
+
+private void updateClassAttributeChecks(ClassNode nd)
+\{
+    updateWordChecks([classFinalCheck, classAbstractCheck], nd.prefix, true);
+\}}
+  {
+    comment {The attribute check boxes of the Function and Class pages: each adds or
+removes its own word in the attributes text, and shows whether the text has
+it. The method attributes are inactive outside a class.}
   }
 code {private void refreshLiveMenuOf(Node n)
 \{
@@ -712,7 +825,7 @@ code {private void loadValuesFields(WidgetNode wn)
     // An unset value shows what the widget actually has.
     auto liveW = shownWidget(wn);
 
-    if (cast(Slider) liveW !is null) valuesSize.activate();
+    if (hasSliderSize(wn)) valuesSize.activate();
     else valuesSize.deactivate();
     double sliderSizeVal = 0;
     if (auto slider = cast(Slider) liveW) sliderSizeVal = slider.sliderSize();
@@ -731,29 +844,21 @@ code {private void loadValuesFields(WidgetNode wn)
         minimumVal = sp.minimum(); maximumVal = sp.maximum();
         stepVal = sp.step(); valueVal = sp.value();
     \}
+    else if (auto pr = cast(Progress) liveW)
+    \{
+        minimumVal = pr.minimum(); maximumVal = pr.maximum();
+        valueVal = pr.value();
+    \}
     else if (auto btn = cast(Button) liveW)
         valueVal = btn.value();
 
-    bool isValuatorOrSpinner = cast(Valuator) liveW !is null || cast(Spinner) liveW !is null;
-    if (isValuatorOrSpinner)
-    \{
-        valuesMinimum.activate();
-        valuesMaximum.activate();
-        valuesStep.activate();
-    \}
-    else
-    \{
-        valuesMinimum.deactivate();
-        valuesMaximum.deactivate();
-        valuesStep.deactivate();
-    \}
+    void gate(Widget f, bool on) \{ if (on) f.activate(); else f.deactivate(); \}
+    gate(valuesMinimum, hasRange(wn));
+    gate(valuesMaximum, hasRange(wn));
+    gate(valuesStep, hasStep(wn));
     // Value is also a button's on/off state, and a menu item's checked
     // state; a submenu has none.
-    bool menuItemButton = cast(MenuItemNode) wn !is null && cast(SubmenuNode) wn is null;
-    if (isValuatorOrSpinner || cast(Button) liveW !is null || menuItemButton)
-        valuesValue.activate();
-    else
-        valuesValue.deactivate();
+    gate(valuesValue, hasValueField(wn));
     if (wn.hasMinimum)
         try minimumVal = to!double(wn.minimumRaw); catch (ConvException) \{\}
     valuesMinimum.value(minimumVal);
@@ -769,9 +874,33 @@ code {private void loadValuesFields(WidgetNode wn)
 \}}
   {
     comment {Fills the Values fields from `wn` and greys out those that mean
-nothing for it, going by the live widget's class: Minimum, Maximum and
-Step for valuators and spinners; Value for those and for buttons and
-menu items (a button's value is its on/off state); Size for sliders.}
+nothing for it, going by the live widget's class: Minimum and Maximum
+for valuators, spinners and progress bars, Step for valuators and
+spinners; Value for those and for buttons and menu items (a button's
+value is its on/off state); Size for sliders.}
+  }
+code {private void loadColorTooltips(WidgetNode wn)
+\{
+    auto w = shownWidget(wn);
+    if (cast(Progress) w !is null)
+    \{
+        wColor.tooltip("The color of the empty part of the bar.");
+        wSelectcolor.tooltip("The color of the filled part of the bar.");
+    \}
+    else if (cast(ClockOutput) w !is null)
+    \{
+        wColor.tooltip("The color of the clock face.");
+        wSelectcolor.tooltip("The color of the hands, the hour marks and the rim of a round clock.");
+    \}
+    else
+    \{
+        wColor.tooltip("The background color of the widget.");
+        wSelectcolor.tooltip("The selection color of the widget.");
+    \}
+\}}
+  {
+    comment {Sets the Color and Select Color tooltips to say what the two colors
+are for `wn`'s kind of widget.}
   }
 code {private void applyLabelColor(Color c)
 \{
@@ -803,7 +932,7 @@ private void applySelectColor(Color c)
 private void applyTextColor(Color c)
 \{
     foreach (wn; selectedWidgetNodes())
-        wn.textcolorRaw = cast(int) c;
+        if (hasTextFont(wn)) wn.textcolorRaw = cast(int) c;
     wTextcolor.color(c);
     wTextcolor.labelcolor(contrast(black, c));
     wTextcolor.redraw();
@@ -1028,20 +1157,10 @@ if (nd is null) return;
 tabsWizard.value(funcTabs);
 funcNameArgs.buffer().text(nd.instanceName);
 funcReturnType.buffer().text(nd.returnType);
+funcAttributesInput.value(nd.attributes);
 funcComment.buffer().text(nd.comment);
-funcStaticChoice.value(cast(int) nd.access);
-funcAccessChoice.value(cast(int) nd.access);
-if (widgetInClass(nd))
-  \{
-    funcAccessChoice.show();
-    funcStaticChoice.hide();
-  \}
-else
-  \{
-    funcStaticChoice.show();
-    funcAccessChoice.hide();
-  \}
-funcDeclareCCheck.value(nd.declareC);
+setAccessChoice(funcAccessChoice, nd, nd.access);
+updateFuncAttributeChecks(nd);
 thePanel.label("Function Properties");}
       {
       }
@@ -1131,6 +1250,7 @@ if (winNode is null && flexNode is null && gridNode is null)
   \{
     wpGuiValues.show();
     loadValuesFields(wn);
+    loadColorTooltips(wn);
   \}
 else
   \{
@@ -1172,14 +1292,7 @@ else
 
 // Shortcut: shown only for the widgets that have one (buttons, inputs,
 // value inputs and text displays), going by the live widget's class.
-auto shortcutLiveW = liveTree_.widgetOf.get(wn, null);
-auto mi0 = cast(MenuItemNode) wn;
-bool hasShortcutField = (mi0 !is null && cast(SubmenuNode) mi0 is null)
-    || cast(Button) shortcutLiveW !is null
-    || cast(Input_) shortcutLiveW !is null
-    || cast(ValueInput) shortcutLiveW !is null
-    || cast(TextDisplay) shortcutLiveW !is null;
-if (hasShortcutField)
+if (hasShortcut(wn))
   \{
     wpGuiShortcutGroup.show();
     wpGuiShortcut.shortcutValue(cast(uint) shortcutRawToInt(wn.shortcutRaw));
@@ -1332,8 +1445,8 @@ else
     styleChangeTo.show();
   \}
 
-// ---- C++ tab ----
-cppSubclassInput.value(wn.classOverride);
+// ---- D tab ----
+subclassInput.value(wn.classOverride);
 // Subtype choice: the kind's own table, the item the node's `type` names
 // (or the kind's default) selected. Kinds without a table show a single
 // inactive "Normal".
@@ -1343,47 +1456,34 @@ if (auto table = subtypesFor(wn.typeName))
     foreach (item; table.items)
       subtypeItems_ ~= MenuItem(item.label);
     subtypeItems_ ~= MenuItem(null);
-    cppSubtypeChoice.menu(subtypeItems_);
-    cppSubtypeChoice.value(cast(int) subtypeIndex(wn, table));
-    cppSubtypeChoice.activate();
+    subtypeChoice.menu(subtypeItems_);
+    subtypeChoice.value(cast(int) subtypeIndex(wn, table));
+    subtypeChoice.activate();
   \}
 else
   \{
     subtypeItems_ = [MenuItem("Normal"), MenuItem(null)];
-    cppSubtypeChoice.menu(subtypeItems_);
-    cppSubtypeChoice.value(0);
-    cppSubtypeChoice.deactivate();
+    subtypeChoice.menu(subtypeItems_);
+    subtypeChoice.value(0);
+    subtypeChoice.deactivate();
   \}
-cppSubtypeChoice.redraw();
+subtypeChoice.redraw();
 // The Name field is hidden during a multi-selection, as a name belongs
 // to one widget. The panel's title names the widget, or the number of
 // widgets selected.
 if (numWidgetsSelected == 1)
   \{
-    cppNameInput.value(wn.instanceName);
-    cppNameInput.show();
+    nameInput.value(wn.instanceName);
+    nameInput.show();
     thePanel.label(wn.typeName.length ? wn.typeName ~ " Properties" : "Widget Properties");
   \}
 else
   \{
-    cppNameInput.hide();
+    nameInput.hide();
     thePanel.label(format("Widget Properties (%d widgets)", numWidgetsSelected));
   \}
 
-// Inside a class the widget is a field with a protection attribute;
-// outside one it is a module-level variable, private or not.
-cppAccessChoice.value(cast(int) wn.access);
-cppScopeChoice.value(wn.access == Access.private_ ? 0 : 1);
-if (widgetInClass(wn))
-  \{
-    cppAccessChoice.show();
-    cppScopeChoice.hide();
-  \}
-else
-  \{
-    cppAccessChoice.hide();
-    cppScopeChoice.show();
-  \}
+setAccessChoice(accessChoice, wn, wn.access);
 
 wComment.buffer().text(wn.comment);
 codeChoice0.labelfont(wn.comment.length ? helveticaBoldItalic : helvetica);
@@ -1414,28 +1514,28 @@ codeChoice4.redraw();
 
 wCallback.buffer().text(wn.callback);
 codeChoice5.labelfont(wn.callback.length ? helveticaBoldItalic : helvetica);
-codeChoice5.redraw();
-userDataInput.value(wn.userData);
-
-// "When": inactive and blank for a menu item, which has no when().
-// Otherwise reads the live widget's own when() first (which reflects
-// each widget class's default), falling back to the saved whenRaw when
-// no live widget exists yet.
-if (isMenuItem)
-  \{
-    userDataWhen.deactivate();
-    wWhenBox.label("");
-  \}
+// The callback page is greyed out for a widget that never calls its
+// callback. Code already stored there stays editable.
+if (isMenuItem || liveForGating is null || callsCallback(liveForGating) || wn.callback.length)
+  codeChoice5.activate();
 else
   \{
-    userDataWhen.activate();
-    int whenN = 0;
-    auto liveW = liveTree_.widgetOf.get(wn, null);
-    if (liveW !is null) whenN = cast(int) liveW.when();
-    else if (wn.whenRaw >= 0) whenN = wn.whenRaw;
-    setWhenMenu(whenN);
-    wWhenBox.label(whenSymbolName(whenN));
+    codeChoice5.deactivate();
+    if (codeWiz.value() is codeWiz.child(3))
+      \{
+        codeChoice3.setonly();
+        codeWiz.value(1);
+      \}
   \}
+codeChoice5.redraw();
+// Only a widget with a value can be bound; a menu item is no widget.
+bool bindable = isBindable(wn);
+// One already set stays editable, so it can be cleared.
+bindInput.value(isMenuItem ? "" : wn.bindVar);
+if (bindable || (!isMenuItem && wn.bindVar.length)) bindInput.activate();
+else bindInput.deactivate();
+
+loadWhen(wn, isMenuItem);
 
 // ---- Which controls can be used ----
 // A control that means nothing for the selected node is greyed out (or
@@ -1466,25 +1566,26 @@ else
   gate(attrVisible, !isWindow);
   gate(attrActive, !isWindow);
 
-  gate(cppSubclassInput, !isMenuItem);
+  gate(subclassInput, !isMenuItem);
 
   gate(wColor, !isMenuItem);
   gate(wColorMenu, !isMenuItem);
-  gate(wSelectcolor, !isMenuItem);
-  gate(wSelectcolorMenu, !isMenuItem);
+  // A Box draws only its box and label: no selection color.
+  auto shownForGating = shownWidget(wn);
+  bool usesSelection = !isMenuItem
+      && (shownForGating is null || typeid(shownForGating) !is typeid(Box));
+  gate(wSelectcolor, usesSelection);
+  gate(wSelectcolorMenu, usesSelection);
 
-  // Down Box: buttons, menu items, input choices and menu widgets.
-  gate(styleDownbox, isMenuItem || cast(Button) liveForGating !is null
-      || cast(InputChoice) liveForGating !is null
-      || cast(Menu_) liveForGating !is null);
+  // Down Box: buttons, menu items, input choices, menu widgets and file
+  // inputs.
+  gate(styleDownbox, hasDownBox(wn));
 
   // A Markdown editor has a text size, but no text font or color of its own.
-  bool hasText = widgetHasTextStuff(liveForGating);
-  bool hasFont = hasText && cast(MarkdownEditor) liveForGating is null;
-  gate(styleTextFont, hasFont);
-  gate(styleTextSize, hasText);
-  gate(wTextcolor, hasFont);
-  gate(wTextcolorMenu, hasFont);
+  gate(styleTextFont, hasTextFont(wn));
+  gate(styleTextSize, hasTextSize(wn));
+  gate(wTextcolor, hasTextFont(wn));
+  gate(wTextcolorMenu, hasTextFont(wn));
 
   gate(marginHorizontal, trueWidget);
   gate(marginVertical, trueWidget);
@@ -1492,6 +1593,79 @@ else
 \}}
       {
       }
+  }
+code {private bool isMenuItemButton(WidgetNode wn)
+\{
+  return cast(MenuItemNode) wn !is null && cast(SubmenuNode) wn is null;
+\}
+
+private bool hasRange(WidgetNode wn)
+\{
+  auto w = shownWidget(wn);
+  return cast(Valuator) w !is null || cast(Spinner) w !is null || cast(Progress) w !is null;
+\}
+
+private bool hasStep(WidgetNode wn)
+\{
+  auto w = shownWidget(wn);
+  return cast(Valuator) w !is null || cast(Spinner) w !is null;
+\}
+
+private bool isOnOff(WidgetNode wn)
+\{
+  return isMenuItemButton(wn) || cast(Button) shownWidget(wn) !is null;
+\}
+
+private bool hasValueField(WidgetNode wn)
+\{
+  return hasRange(wn) || isOnOff(wn);
+\}
+
+private bool hasSliderSize(WidgetNode wn)
+\{
+  return cast(Slider) shownWidget(wn) !is null;
+\}
+
+private bool hasDownBox(WidgetNode wn)
+\{
+  auto w = shownWidget(wn);
+  return cast(MenuItemNode) wn !is null || cast(Button) w !is null
+      || cast(InputChoice) w !is null || cast(Menu_) w !is null
+      || cast(FileInput) w !is null;
+\}
+
+private bool hasTextSize(WidgetNode wn)
+\{
+  return cast(MenuItemNode) wn is null && widgetHasTextStuff(shownWidget(wn));
+\}
+
+private bool hasTextFont(WidgetNode wn)
+\{
+  return hasTextSize(wn) && cast(MarkdownEditor) shownWidget(wn) is null;
+\}
+
+private bool hasShortcut(WidgetNode wn)
+\{
+  auto w = shownWidget(wn);
+  return isMenuItemButton(wn) || cast(Button) w !is null || cast(Input_) w !is null
+      || cast(ValueInput) w !is null || cast(TextDisplay) w !is null;
+\}
+
+private bool isBindable(WidgetNode wn)
+\{
+  // A Clock sets its own time every second: a variable bound to it would
+  // never take the time, and a time put into it would be replaced at the
+  // next second.
+  auto w = shownWidget(wn);
+  return cast(MenuItemNode) wn is null && cast(FlClock) w is null && widgetCanBind(w);
+\}}
+  {
+    comment {Which properties widget node `wn` has, by its kind: each field of the
+panel is active only when the selected widget has its property, and a
+change made with several widgets selected goes only to those of them
+that have it. `isOnOff` is a button or menu item, whose value is 0 or
+1; the text font and color are not for a Markdown editor, which has a
+text size only.}
   }
 code {private bool widgetHasTextStuff(Widget w)
 \{
@@ -1516,76 +1690,238 @@ label's: inputs, text displays, value inputs, outputs and sliders,
 spinners, counters, browsers, HTML and Markdown views, Markdown editors
 (a text size only), terminals, input choices and menu widgets.}
   }
-code {private MenuItem[10] whenMenuItems_;}
-  {
-    comment {The items of the When menu: five on/off items for the bits (Changed,
-Not Changed, Release, Enter Key, Closed) and four presets that set the
-whole value (Never, Release Always, Enter Key Always, Enter Key
-Changed). The menu keeps a reference to this array, so checking an item
-here shows in the menu; `onUserDataWhenChanged()` tells the items apart
-by their place in it.}
-  }
-code {private void setWhenMenu(int n)
+code {private struct WhenInfo
 \{
-  if (n & whenChanged) whenMenuItems_[0].set(); else whenMenuItems_[0].clear();
-  if (n & whenNotChanged) whenMenuItems_[1].set(); else whenMenuItems_[1].clear();
-  if (n & whenRelease) whenMenuItems_[2].set(); else whenMenuItems_[2].clear();
-  if (n & whenEnterKey) whenMenuItems_[3].set(); else whenMenuItems_[3].clear();
-  if (n & whenClosed) whenMenuItems_[4].set(); else whenMenuItems_[4].clear();
+  int bits;
+  string[5] tips;
+  int[] values;
+  string[] names;
 \}}
   {
-    comment {Checks the When menu's five on/off items to match the bits of `n`.}
+    comment {What the When toggles and the combinations menu offer for one kind of
+widget: `bits` are the toggles that do something for it, `tips` their
+tooltips (Changed, Not Changed, Release, Enter Key, Closed), and
+`values` with `names` the combinations of the first four that make
+sense, in words.}
   }
-code {private string whenSymbolName(int n)
+code {private WhenInfo whenInfo_;}
+  {
+    comment {The `WhenInfo` of the selected widget.}
+  }
+code {private static immutable int[5] whenBits_ = [
+  cast(int) whenChanged, cast(int) whenNotChanged, cast(int) whenRelease,
+  cast(int) whenEnterKey, cast(int) whenClosed];}
+  {
+    comment {The bit of each When toggle, in the order of the toggles.}
+  }
+code {private static immutable string[5] whenNames_ = [
+  "Changed", "Not Changed", "Release", "Enter Key", "Closed"];}
+  {
+    comment {The names of the When toggles, which start their tooltips.}
+  }
+code {private CheckButton[5] whenChecks()
 \{
-  static immutable string[16] table = [
-    "whenNever", "whenChanged", "whenNotChanged",
-    "whenChanged | whenNotChanged", "whenRelease",
-    "whenChanged | whenRelease", "whenReleaseAlways",
-    "whenChanged | whenReleaseAlways", "whenEnterKey",
-    "whenChanged | whenEnterKey", "whenEnterKeyAlways",
-    "whenEnterKeyChanged", "whenRelease | whenEnterKey",
-    "whenRelease | whenChanged | whenEnterKey",
-    "whenRelease | whenEnterKeyAlways",
-    "whenRelease | whenEnterKeyChanged",
-  ];
-  if (n == whenClosed) return "whenClosed";
-  string sym = table[n & 15];
-  if (n & whenClosed) sym ~= " | whenClosed";
-  return sym;
+  return [whenChangedCheck, whenNotChangedCheck, whenReleaseCheck,
+          whenEnterKeyCheck, whenClosedCheck];
 \}}
   {
-    comment {The `when()` value `n` written as the constants a program uses, such as
-`whenRelease | whenClosed`, for the label next to the When menu.}
+    comment {The five When toggles, in the order of `whenBits_`.}
   }
-code {private void onUserDataWhenChanged()
+code {private WhenInfo whenInfoFor(WidgetNode wn, Widget d)
 \{
-  int n = 0;
-  auto picked = userDataWhen.mvalue();
-  if (picked !is null && (picked.flags & menuToggle) == 0)
+  enum C = cast(int) whenChanged, N = cast(int) whenNotChanged,
+       R = cast(int) whenRelease, E = cast(int) whenEnterKey;
+  WhenInfo i;
+  if (d is null) \{\}
+  else if (cast(Button) d)
   \{
-    if (picked is &whenMenuItems_[5]) n = whenNever;
-    else if (picked is &whenMenuItems_[6]) n = whenReleaseAlways;
-    else if (picked is &whenMenuItems_[7]) n = whenEnterKeyAlways;
-    else if (picked is &whenMenuItems_[8]) n = whenEnterKeyChanged;
-    setWhenMenu(n);
+    i.bits = C | N | R;
+    i.tips[0] = "Calls the callback as soon as the value changes: on the press for a check, light, toggle or radio button, on the press and again on the release for a plain button.";
+    i.tips[1] = "With Release: calls it also when a click leaves the value as it was, such as a click on a radio button that is already on.";
+    i.tips[2] = "Calls the callback when the button is clicked: pressed and let go over it.";
+    i.values = [R, C, R | N, 0];
+    i.names = ["When clicked", "As soon as it changes", "Clicked, even if unchanged", "Never"];
   \}
-  else
+  else if (cast(ValueInput) d || (cast(Input_) d && cast(Output) d is null))
   \{
-    if (whenMenuItems_[0].value()) n |= whenChanged;
-    if (whenMenuItems_[1].value()) n |= whenNotChanged;
-    if (whenMenuItems_[2].value()) n |= whenRelease;
-    if (whenMenuItems_[3].value()) n |= whenEnterKey;
-    if (whenMenuItems_[4].value()) n |= whenClosed;
+    i.bits = C | N | R | E;
+    i.tips[0] = "Calls the callback at every keystroke that changes the text.";
+    i.tips[1] = "With Release or Enter Key: calls it even if the text did not change.";
+    i.tips[2] = "Calls the callback when the field loses focus, if the text changed.";
+    i.tips[3] = "Calls the callback when Enter is pressed, if the text changed. A multiline input then no longer takes Enter as a new line.";
+    i.values = [R, C, E, E | N, E | R, 0];
+    i.names = ["On leaving, if changed", "At every keystroke", "On Enter, if changed", "On Enter, always", "On Enter or leaving", "Never"];
   \}
-  wWhenBox.label(whenSymbolName(n));
-  foreach (wn; selectedWidgetNodes())
-    wn.whenRaw = n;
+  else if (cast(ValueOutput) d) \{\}
+  else if (cast(Valuator) d || cast(Positioner) d)
+  \{
+    i.bits = C | N | R;
+    i.tips[0] = "Calls the callback while the value moves, at every step of a drag.";
+    i.tips[1] = "With Release: calls it on letting go even if the value ended where it started.";
+    i.tips[2] = "Calls the callback once, when the mouse button is let go, if the value changed.";
+    i.values = [C, R, R | N, C | R, 0];
+    i.names = ["While it moves", "On release, if changed", "On release, always", "Moving and on release", "Never"];
+  \}
+  else if (cast(TextEditor) d)
+  \{
+    i.bits = C | N | R;
+    i.tips[0] = "Calls the callback at every change to the text.";
+    i.tips[1] = "With Release: calls it on losing focus even if the text did not change.";
+    i.tips[2] = "Calls the callback when the editor loses focus, if the text changed.";
+    i.values = [R, C, R | N, 0];
+    i.names = ["On leaving, if changed", "At every change", "On leaving, always", "Never"];
+  \}
+  else if (cast(Browser_) d)
+  \{
+    i.bits = C | N | R | E;
+    i.tips[0] = "Calls the callback whenever the selection changes, also while dragging over the lines or moving with the arrow keys.";
+    i.tips[1] = "With Release: calls it on letting go even if the selection did not change.";
+    i.tips[2] = "Calls the callback when the mouse button is let go, if the selection changed.";
+    i.tips[3] = "Calls the callback on a double-click or when Enter is pressed.";
+    i.values = [R | N, R, C, E, 0];
+    i.names = ["When a line is clicked", "Click changes selection", "Any selection change", "Double-click or Enter", "Never"];
+  \}
+  else if (cast(Tree) d)
+  \{
+    i.bits = C;
+    i.tips[0] = "Calls the callback whenever an item is selected, deselected, opened or closed.";
+    i.values = [C, 0];
+    i.names = ["Selection changes", "Never"];
+  \}
+  else if (cast(Table) d)
+  \{
+    i.bits = C | N | R;
+    i.tips[0] = "Calls the callback when a row or column is resized.";
+    i.tips[1] = "Calls the callback even when a click or key leaves the current cell as it was.";
+    i.tips[2] = "Calls the callback when the mouse button is let go over the cell it was pressed on.";
+    i.values = [R, R | C, 0];
+    i.names = ["Cell clicked", "Cell clicked or resized", "Never"];
+  \}
+  else if (cast(Menu_) d)
+  \{
+    i.bits = N | R;
+    i.tips[1] = "With Release: calls it for every pick, also of the item picked last time.";
+    i.tips[2] = "Calls the callback when an item is picked, if it is not the one picked last time.";
+    i.values = [R | N, R, 0];
+    i.names = ["Every item picked", "Different item picked", "Never"];
+  \}
+  else if (cast(InputChoice) d)
+  \{
+    i.bits = C | N | R;
+    i.tips[0] = "Calls the callback at every keystroke and when a different item is picked.";
+    i.tips[1] = "Calls the callback also when the item shown is picked again.";
+    i.tips[2] = "Calls the callback when a different item is picked or the text field loses focus.";
+    i.values = [R, C, 0];
+    i.names = ["Picked or field left", "Every keystroke or pick", "Never"];
+  \}
+  else if (cast(Tabs) d)
+  \{
+    i.bits = N;
+    i.tips[1] = "Calls the callback also when the tab that is already shown is clicked. A click on another tab always calls it.";
+    i.values = [R, R | N];
+    i.names = ["Another tab picked", "Any tab clicked"];
+  \}
+  if (cast(FlGroup) d && cast(Tabs) d is null)
+    if (auto pn = cast(WidgetNode) wn.parent)
+      if (cast(Tabs) defaultWidgetFor(pn))
+      \{
+        i.bits |= cast(int) whenClosed;
+        i.tips[4] = "Gives this group's tab a close button. A click on it calls this group's callback, which decides whether to close the tab.";
+      \}
+  return i;
 \}}
   {
-    comment {The When menu: a preset sets the whole value, an on/off item makes the
-value from the items that are checked. Sets it in every selected
-widget.}
+    comment {The `WhenInfo` for widget node `wn`, whose class has `d` as its
+default widget. Closed applies to a group in a Tabs, which is one
+tab.}
+  }
+code {private int whenOf(WidgetNode wn)
+\{
+  if (wn.whenRaw >= 0) return wn.whenRaw;
+  auto d = defaultWidgetFor(wn);
+  return d is null ? 0 : cast(int) d.when();
+\}}
+  {
+    comment {The `when()` value of `wn`: its own, or its class's default.}
+  }
+code {private void setWhenOf(WidgetNode wn, int n)
+\{
+  auto d = defaultWidgetFor(wn);
+  wn.whenRaw = (d !is null && n == cast(int) d.when()) ? -1 : n;
+  if (auto w = liveTree_.widgetOf.get(wn, null))
+    w.when(cast(When) n);
+\}}
+  {
+    comment {Sets the `when()` value of `wn` and of its widget on the canvas; the
+class's default value is stored as unset.}
+  }
+code {private void showWhen(int n)
+\{
+  foreach (k, c; whenChecks())
+  \{
+    c.value((n & whenBits_[k]) != 0);
+    c.tooltip(whenNames_[k] ~ ": " ~ (whenInfo_.tips[k].length
+      ? whenInfo_.tips[k] : "Does nothing for this kind of widget."));
+    if (whenInfo_.bits & whenBits_[k]) c.activate(); else c.deactivate();
+  \}
+  whenPresetChoice.value(cast(const(MenuItem)*) null);
+  foreach (k, v; whenInfo_.values)
+    if (v == (n & 15)) whenPresetChoice.value(cast(int) k);
+  if (whenInfo_.values.length) whenPresetChoice.activate();
+  else whenPresetChoice.deactivate();
+  whenPresetChoice.redraw();
+\}}
+  {
+    comment {Shows the `when()` value `n` in the toggles and the combinations menu,
+which shows nothing when `n` is none of its combinations.}
+  }
+code {private void loadWhen(WidgetNode wn, bool isMenuItem)
+\{
+  whenPresetChoice.clear();
+  if (isMenuItem)
+  \{
+    whenInfo_ = WhenInfo.init;
+    showWhen(0);
+    return;
+  \}
+  auto d = defaultWidgetFor(wn);
+  whenInfo_ = whenInfoFor(wn, d);
+  int def = d is null ? -1 : (cast(int) d.when() & 15);
+  foreach (k, v; whenInfo_.values)
+    whenPresetChoice.add(whenInfo_.names[k] ~ (v == def ? " (default)" : ""), 0, null);
+  showWhen(whenOf(wn));
+\}}
+  {
+    comment {Fills the When controls for widget node `wn`: a menu item has no
+`when()` of its own, so they are all inactive for one.}
+  }
+code {private void onWhenCheck(int k)
+\{
+  bool on = whenChecks()[k].value() != 0;
+  auto nodes = selectedWidgetNodes();
+  foreach (wn; nodes)
+  \{
+    int n = whenOf(wn);
+    setWhenOf(wn, on ? n | whenBits_[k] : n & ~whenBits_[k]);
+  \}
+  if (nodes.length) showWhen(whenOf(nodes[0]));
+\}}
+  {
+    comment {A When toggle: turns its bit on or off in every selected widget,
+keeping their other bits.}
+  }
+code {private void onWhenPreset()
+\{
+  int k = whenPresetChoice.value();
+  if (k < 0 || k >= whenInfo_.values.length) return;
+  auto nodes = selectedWidgetNodes();
+  foreach (wn; nodes)
+    setWhenOf(wn, (whenOf(wn) & ~15) | whenInfo_.values[k]);
+  if (nodes.length) showWhen(whenOf(nodes[0]));
+\}}
+  {
+    comment {The combinations menu: sets the first four bits of every selected
+widget, keeping Closed.}
   }
 Function {propagateLoadComment(Node n)}
   {
@@ -1615,6 +1951,7 @@ auto nd = cast(ClassNode) n;
 if (nd is null) return;
 tabsWizard.value(classTabs);
 classAttributeInput.value(nd.prefix);
+updateClassAttributeChecks(nd);
 classNameInput.value(nd.instanceName);
 classBaseInput.value(nd.baseClass);
 classComment.buffer().text(nd.comment);
@@ -1655,6 +1992,24 @@ thePanel.label("Code Properties");
       {
       }
   }
+Function {propagateLoadTimer(Node n)}
+  {
+    return_type void
+    open
+  }
+  {
+    code {currentTimerNode_ = n;
+auto nd = cast(TimerNode) n;
+if (nd is null) return;
+tabsWizard.value(timerTabs);
+timerNameInput.value(nd.instanceName);
+timerIntervalInput.value(nd.interval);
+timerCallback.buffer().text(nd.callback);
+timerComment.buffer().text(nd.comment);
+thePanel.label("Timer Properties");}
+      {
+      }
+  }
 Function current()
   {
     return_type Node
@@ -1677,7 +2032,7 @@ a block in the Code Editor.}
   }
   {
     code {if (cast(WidgetNode) primaryNode_ is null) return;
-Widget tab = wpCppTab;
+Widget tab = wpDTab;
 Button page;
 switch (kind)
 \{
@@ -1707,8 +2062,7 @@ Function refreshCodeFromNode()
     comment {Reloads just the code editors' text from current()'s node (a Code
 node's text, a widget's name, setup, finalize and callback code, the
 node's comment or a Comment node's text, a Conditional node's header, a Function's signature and return type, a Class's name and base), leaving the
-rest of the panel as it is. Called by gui_main.d after its poll timer pulls in a change an external editor
-made to the selected node, and while code is typed in the Code Editor.}
+rest of the panel as it is. Called by gui_main.d while code is typed in the Code Editor.}
     return_type void
     open
   }
@@ -1737,6 +2091,12 @@ if (auto cls = cast(ClassNode) primaryNode_)
   if (classNameInput.value() != cls.instanceName) classNameInput.value(cls.instanceName);
   if (classBaseInput.value() != cls.baseClass) classBaseInput.value(cls.baseClass);
 \}
+if (auto tn = cast(TimerNode) primaryNode_)
+\{
+  put(timerCallback, tn.callback);
+  put(timerComment, tn.comment);
+  if (timerNameInput.value() != tn.instanceName) timerNameInput.value(tn.instanceName);
+\}
 if (auto cond = cast(ConditionalNode) primaryNode_)
 \{
   put(conditionalComment, cond.comment);
@@ -1747,7 +2107,8 @@ if (auto wn = cast(WidgetNode) primaryNode_)
   put(wComment, wn.comment);
   codeChoice0.labelfont(wn.comment.length ? helveticaBoldItalic : helvetica);
   codeChoice0.redraw();
-  if (cppNameInput.value() != wn.instanceName) cppNameInput.value(wn.instanceName);
+  if (nameInput.value() != wn.instanceName) nameInput.value(wn.instanceName);
+  if (bindInput.value() != wn.bindVar) bindInput.value(wn.bindVar);
   put(vCodeInput2, wn.setupCode);
   put(vCodeInput3, wn.finalizeCode);
   put(wCallback, wn.callback);
@@ -1768,7 +2129,7 @@ Function {wireEditHooks(Widget root)}
 field's own callback, then the edited nodes applied to their live
 widgets on the canvas, then `onEdited()`. The fields' own callbacks
 change only the nodes, so this one place keeps the canvas in step with
-every field. `gui_main.d` calls it after `make_widget_panel()`, for
+every field. `gui_main.d` calls it after `makePropertiesPanel()`, for
 `tabsWizard` and for `widgetTabsRepo` (so not for the bottom bar's
 buttons).}
     return_type void
@@ -1900,12 +2261,17 @@ if (auto con = cast(CodeNode) n)
     propagateLoadCode(n);
     return;
   \}
+if (auto tn = cast(TimerNode) n)
+  \{
+    propagateLoadTimer(n);
+    return;
+  \}
 // Nothing selected, or a node kind with no page of its own (a bare
 // root Group): the page loaded last stays.}
       {
       }
   }
-Function make_widget_panel()
+Function makePropertiesPanel()
   {
     comment {Create a panel that can be used with all known widgets}
     open
@@ -2490,6 +2856,7 @@ foreach (wn; selectedWidgetNodes())
                             callback {auto v = to!string(valuesSize.value());
 foreach (wn; selectedWidgetNodes())
 \{
+  if (!hasSliderSize(wn)) continue;
   wn.sliderSizeRaw = v;
   wn.hasSliderSize = true;
 \}}
@@ -2506,6 +2873,7 @@ foreach (wn; selectedWidgetNodes())
                             callback {auto v = to!string(valuesMinimum.value());
 foreach (wn; selectedWidgetNodes())
 \{
+  if (!hasRange(wn)) continue;
   wn.minimumRaw = v;
   wn.hasMinimum = true;
 \}}
@@ -2522,6 +2890,7 @@ foreach (wn; selectedWidgetNodes())
                             callback {auto v = to!string(valuesMaximum.value());
 foreach (wn; selectedWidgetNodes())
 \{
+  if (!hasRange(wn)) continue;
   wn.maximumRaw = v;
   wn.hasMaximum = true;
 \}}
@@ -2539,6 +2908,7 @@ foreach (wn; selectedWidgetNodes())
                             callback {auto v = to!string(valuesStep.value());
 foreach (wn; selectedWidgetNodes())
 \{
+  if (!hasStep(wn)) continue;
   wn.stepRaw = v;
   wn.hasStep = true;
 \}}
@@ -2555,7 +2925,9 @@ foreach (wn; selectedWidgetNodes())
                             callback {auto v = to!string(valuesValue.value());
 foreach (wn; selectedWidgetNodes())
 \{
-  wn.valueRaw = v;
+  if (!hasValueField(wn)) continue;
+  // A button or menu item is on or off: 1 or 0.
+  wn.valueRaw = isOnOff(wn) ? (valuesValue.value() != 0 ? "1" : "0") : v;
   wn.hasValue = true;
 \}}
                             xywh {335 185 55 20}
@@ -2591,7 +2963,7 @@ foreach (wn; selectedWidgetNodes())
                             labelsize 11
                             textsize 11
                             align 5
-                            tooltip {Left margin in group.}
+                            tooltip {The space between the group's left edge and its children.}
                           }
                         Input marginsTop
                           {
@@ -2602,7 +2974,7 @@ foreach (wn; selectedWidgetNodes())
                             labelsize 11
                             textsize 11
                             align 5
-                            tooltip {Top margin in group.}
+                            tooltip {The space between the group's top edge and its children.}
                           }
                         Input marginsRight
                           {
@@ -2613,7 +2985,7 @@ foreach (wn; selectedWidgetNodes())
                             labelsize 11
                             textsize 11
                             align 5
-                            tooltip {Right margin in group.}
+                            tooltip {The space between the group's right edge and its children.}
                           }
                         Input marginsBottom
                           {
@@ -2624,7 +2996,7 @@ foreach (wn; selectedWidgetNodes())
                             labelsize 11
                             textsize 11
                             align 5
-                            tooltip {Bottom margin in group.}
+                            tooltip {The space between the group's bottom edge and its children.}
                           }
                         Input marginsGap
                           {
@@ -2635,7 +3007,7 @@ foreach (wn; selectedWidgetNodes())
                             labelsize 11
                             textsize 11
                             align 5
-                            tooltip {Gap between children.}
+                            tooltip {The space between two children next to each other.}
                           }
                         Box {}
                           {
@@ -2740,6 +3112,7 @@ foreach (wn; selectedWidgetNodes())
 auto rawSc = sc ? format("0x%x", sc) : "";
 foreach (wn; selectedWidgetNodes())
 \{
+  if (!hasShortcut(wn)) continue;
   wn.shortcutRaw = rawSc;
   wn.hasShortcut = sc != 0;
 \}}
@@ -2756,7 +3129,7 @@ Use 'Backspace' key to clear.}
                       }
                     Group wpGuiXclass
                       {
-                        label {X Class:}
+                        label {App ID:}
                         xywh {95 235 300 20}
                         labelfont 1
                         labelsize 11
@@ -2765,7 +3138,6 @@ Use 'Backspace' key to clear.}
                       {
                         Input xclassInput
                           {
-                            label {:}
                             callback {auto v = xclassInput.value();
 foreach (winNode; selectedWindowNodes())
   winNode.xclass = v;}
@@ -2774,7 +3146,7 @@ foreach (winNode; selectedWindowNodes())
                             labelfont 1
                             labelsize 11
                             textsize 11
-                            tooltip {The X resource class.}
+                            tooltip {The name the desktop knows the program by: it groups the program's windows under it and finds the program's icon by it (the app ID on Wayland, WM_CLASS on X11). Blank leaves the default.}
                             resizable
                           }
                         LightButton xclassBorder
@@ -3069,6 +3441,7 @@ if (idx < 0) return;
 auto bt = boxtypeNames[idx];
 foreach (wn; selectedWidgetNodes())
 \{
+  if (!hasDownBox(wn)) continue;
   wn.downBoxtype = bt;
   wn.hasDownBoxtype = true;
 \}}
@@ -3119,7 +3492,7 @@ applySelectColor(colorMenuValues[idx]);}
                           {
                             callback {int n = styleTextFont.value();
 foreach (wn; selectedWidgetNodes())
-  wn.textfont = n;}
+  if (hasTextFont(wn)) wn.textfont = n;}
                             xywh {99 115 148 20}
                             box DOWN_BOX
                             down_box BORDER_BOX
@@ -3137,7 +3510,7 @@ foreach (wn; selectedWidgetNodes())
                             callback {int s = cast(int) styleTextSize.value();
 if (s <= 0) s = 14;
 foreach (wn; selectedWidgetNodes())
-  wn.textsize = s;}
+  if (hasTextSize(wn)) wn.textsize = s;}
                             xywh {247 115 49 20}
                             when 5
                             labelsize 11
@@ -3270,7 +3643,7 @@ if (changeTypeCb !is null) changeTypeCb(changeToKinds_[i]);}
                       {
                       }
                   }
-                Group wpCppTab
+                Group wpDTab
                   {
                     label {D}
                     xywh {10 30 400 330}
@@ -3280,7 +3653,7 @@ if (changeTypeCb !is null) changeTypeCb(changeToKinds_[i]);}
                   {
                     Group {}
                       {
-                        xywh {10 35 400 55}
+                        xywh {10 35 400 80}
                         labelsize 11
                       }
                       {
@@ -3294,9 +3667,9 @@ if (changeTypeCb !is null) changeTypeCb(changeToKinds_[i]);}
                             resizable
                           }
                           {
-                            Input cppSubclassInput
+                            Input subclassInput
                               {
-                                callback {auto v = cppSubclassInput.value();
+                                callback {auto v = subclassInput.value();
 foreach (wn; selectedWidgetNodes())
 \{
   wn.classOverride = v;
@@ -3311,7 +3684,7 @@ foreach (wn; selectedWidgetNodes())
                                 tooltip {The widget subclass.}
                                 resizable
                               }
-                            Choice cppSubtypeChoice
+                            Choice subtypeChoice
                               {
                                 callback {auto primary = cast(WidgetNode) currentWidgetNode_;
 if (primary is null) return;
@@ -3319,21 +3692,27 @@ auto table = subtypesFor(primary.typeName);
 if (table is null || o.value() < 0 || o.value() >= cast(int) table.items.length) return;
 auto chosen = table.items[o.value()];
 // Applies to every selected widget of the same kind.
+WidgetNode[] otherClass;
 foreach (wn; selectedWidgetNodes())
   \{
     if (subtypesFor(wn.typeName) !is table) continue;
     setSubtype(wn, table, o.value());
-    // Only a `type()` value changes the live canvas widget; a menu item's
-    // kind changes the menu it sits in, and a window's or menu bar's class
+    // A `type()` value changes the live canvas widget; a subtype that
+    // picks the class (a round Clock) needs the widget made again; a
+    // menu item's kind changes the menu it sits in, and a window's class
     // shows only in the generated code.
     if (table.storage == SubtypeStorage.typeWord)
       \{
         if (auto liveW = liveTree_.widgetOf.get(wn, null))
           changeLiveSubtype(wn, liveW, chosen.value);
       \}
+    else if (table.storage == SubtypeStorage.subclass)
+      otherClass ~= wn;
     else if (table.storage == SubtypeStorage.menuItemKind)
       refreshLiveMenuOf(wn);
-  \}}
+  \}
+if (otherClass.length && rebuildCb !is null)
+  rebuildCb(otherClass);}
                                 xywh {267 40 138 20}
                                 box THIN_UP_BOX
                                 down_box BORDER_BOX
@@ -3353,19 +3732,19 @@ foreach (wn; selectedWidgetNodes())
                             align 4
                           }
                           {
-                            Input cppNameInput
+                            Input nameInput
                               {
                                 callback {if (currentWidgetNode_ is null) return;
 auto wn = cast(WidgetNode) currentWidgetNode_;
 if (wn is null) return;
 // A new name is renamed in all the project's code; a name that isn't a
 // valid identifier is taken back. Empty makes the widget unnamed.
-string name = cppNameInput.value();
+string name = nameInput.value();
 string old = wn.instanceName;
 if (name == old) return;
 if (name.length && !isWidgetName(name))
 \{
-  cppNameInput.value(old);
+  nameInput.value(old);
   fl.core.beep();
   return;
 \}
@@ -3383,7 +3762,7 @@ if (old.length && name.length)
                                 tooltip {The name of the widget: the variable that holds it. A new name is also changed everywhere the project's code uses the old one.}
                                 resizable
                               }
-                            Choice cppAccessChoice
+                            Choice accessChoice
                               {
                                 callback {foreach (wn; selectedWidgetNodes())
   \{
@@ -3395,7 +3774,7 @@ if (old.length && name.length)
                                 down_box BORDER_BOX
                                 labelsize 11
                                 textsize 11
-                                tooltip {Change member access attribute.}
+                                tooltip {Who can use the widget's variable: private keeps it to this file (or, in a class, to the class), public lets every module use it, protected lets subclasses use it and only applies inside a class.}
                               }
                               {
                                 MenuItem {}
@@ -3417,38 +3796,35 @@ if (old.length && name.length)
                                     labelsize 11
                                   }
                               }
-                            Choice cppScopeChoice
+                          }
+                        Group {}
+                          {
+                            label {Bind to:}
+                            xywh {95 90 310 20}
+                            labelfont 1
+                            labelsize 11
+                            align 4
+                          }
+                          {
+                            Input bindInput
                               {
-                                callback {foreach (wn; selectedWidgetNodes())
-  \{
-    wn.access = o.value() > 0 ? Access.public_ : Access.private_;
-  \}}
-                                xywh {330 65 75 20}
-                                down_box BORDER_BOX
+                                callback {auto v = bindInput.value();
+foreach (wn; selectedWidgetNodes())
+  if (isBindable(wn) || v.length == 0) wn.bindVar = v;}
+                                xywh {95 90 310 20}
+                                when 5
+                                labelfont 1
                                 labelsize 11
                                 textsize 11
-                                tooltip {Change widget accessibility: local keeps the variable private to the generated file.}
-                                hide
-                              }
-                              {
-                                MenuItem {}
-                                  {
-                                    label {local}
-                                    xywh {10 10 100 20}
-                                    labelsize 11
-                                  }
-                                MenuItem {}
-                                  {
-                                    label {global}
-                                    xywh {10 10 100 20}
-                                    labelsize 11
-                                  }
+                                textfont 4
+                                tooltip {A variable of the program that the widget shows and changes, such as volume or settings.volume. The widget and the variable stay in step without callback code: when the program changes the variable, the widget shows it, and when the user changes the widget, the variable takes its value just before the callback, as the When setting says. Declare the variable, or import the file that has it, in a Code block at the top. Greyed out for widgets that have no value, such as a Box or a Group.}
+                                resizable
                               }
                           }
                       }
                     Group {}
                       {
-                        xywh {20 95 380 20}
+                        xywh {20 120 380 20}
                         labelsize 11
                       }
                       {
@@ -3456,7 +3832,7 @@ if (old.length && name.length)
                           {
                             label {comment}
                             callback {codeWiz.value(0);}
-                            xywh {20 95 95 20}
+                            xywh {20 120 95 20}
                             selection_color 45
                             labelsize 11
                             value {1}
@@ -3464,11 +3840,22 @@ if (old.length && name.length)
                             type Radio
                             tooltip {Write a comment that will appear in the source code and in the widget tree overview.}
                           }
+                        Button codeChoice5
+                          {
+                            label {callback}
+                            callback {codeWiz.value(3);}
+                            xywh {115 120 95 20}
+                            selection_color 45
+                            labelsize 11
+                            compact {1}
+                            type Radio
+                            tooltip {The code that runs when the widget is used. Use the variable name 'o' to access the widget itself; to call a shared function, write name(o); Greyed out for widgets that never call their callback, such as a Box, a Group, an Output or a Clock.}
+                          }
                         Button codeChoice3
                           {
                             label {setup}
                             callback {codeWiz.value(1);}
-                            xywh {115 95 95 20}
+                            xywh {210 120 95 20}
                             selection_color 45
                             labelsize 11
                             compact {1}
@@ -3479,28 +3866,17 @@ if (old.length && name.length)
                           {
                             label {finalize}
                             callback {codeWiz.value(2);}
-                            xywh {210 95 95 20}
+                            xywh {305 120 95 20}
                             selection_color 45
                             labelsize 11
                             compact {1}
                             type Radio
                             tooltip {D code inserted after this container and all its children have been instantiated, before its end(). Use 'o' to refer to the container. The split between setup and finalize only matters for a group or window with children; for any other widget the two would run one right after the other, so this page is only available for groups and windows.}
                           }
-                        Button codeChoice5
-                          {
-                            label {callback}
-                            callback {codeWiz.value(3);}
-                            xywh {305 95 95 20}
-                            selection_color 45
-                            labelsize 11
-                            compact {1}
-                            type Radio
-                            tooltip {The code that runs when the widget is used. Use the variable name 'o' to access the widget itself; to call a shared function, write name(o);}
-                          }
                       }
                     Wizard codeWiz
                       {
-                        xywh {15 120 390 235}
+                        xywh {15 145 390 210}
                         box FLAT_BOX
                         labelsize 11
                         resizable
@@ -3509,7 +3885,7 @@ if (old.length && name.length)
                         Group {}
                           {
                             comment {Comment}
-                            xywh {15 120 390 235}
+                            xywh {15 145 390 210}
                             labelsize 11
                           }
                           {
@@ -3520,7 +3896,7 @@ foreach (n; selectedNodes_)
   n.comment = c;
 codeChoice0.labelfont(c.length ? helveticaBoldItalic : helvetica);
 codeChoice0.redraw();}
-                                xywh {15 120 390 235}
+                                xywh {15 145 390 210}
                                 box DOWN_BOX
                                 labelfont 1
                                 labelsize 11
@@ -3536,7 +3912,7 @@ codeChoice0.redraw();}
                         Group {}
                           {
                             comment {Setup}
-                            xywh {15 120 390 235}
+                            xywh {15 145 390 210}
                             labelsize 11
                             hide
                           }
@@ -3552,7 +3928,7 @@ foreach (wn; selectedWidgetNodes())
 codeChoice3.labelfont(v.length ? helveticaBoldItalic : helvetica);
 codeChoice3.redraw();}
                                 when 5
-                                xywh {15 120 390 235}
+                                xywh {15 145 390 210}
                                 box DOWN_BOX
                                 labelfont 1
                                 labelsize 11
@@ -3567,7 +3943,7 @@ enableAutoIndent(o);}
                         Group {}
                           {
                             comment {Finalize}
-                            xywh {15 120 390 235}
+                            xywh {15 145 390 210}
                             labelsize 11
                             hide
                           }
@@ -3583,7 +3959,7 @@ foreach (wn; selectedWidgetNodes())
 codeChoice4.labelfont(v.length ? helveticaBoldItalic : helvetica);
 codeChoice4.redraw();}
                                 when 5
-                                xywh {15 120 390 235}
+                                xywh {15 145 390 210}
                                 box DOWN_BOX
                                 labelfont 1
                                 labelsize 11
@@ -3598,14 +3974,14 @@ enableAutoIndent(o);}
                         Group {}
                           {
                             comment {Callback}
-                            xywh {15 120 390 235}
+                            xywh {15 145 390 210}
                             labelsize 11
                             hide
                           }
                           {
                             Group {}
                               {
-                                xywh {15 120 390 180}
+                                xywh {15 145 390 179}
                                 box FLAT_BOX
                                 resizable
                               }
@@ -3618,7 +3994,7 @@ foreach (n; selectedNodes_)
 codeChoice5.labelfont(c.length ? helveticaBoldItalic : helvetica);
 codeChoice5.redraw();}
                                     when 5
-                                    xywh {15 120 390 180}
+                                    xywh {15 145 390 179}
                                     box DOWN_BOX
                                     labelfont 1
                                     labelsize 11
@@ -3633,68 +4009,70 @@ enableAutoIndent(o);}
                               }
                             Group {}
                               {
-                                xywh {15 300 390 55}
+                                xywh {15 324 390 31}
                                 labelsize 11
                               }
                               {
                                 Group {}
                                   {
-                                    label {User Data:}
-                                    xywh {95 307 310 20}
+                                    label {When:}
+                                    xywh {95 331 310 20}
                                     labelfont 1
                                     labelsize 11
                                     align 4
-                                    resizable
                                   }
                                   {
-                                    Input userDataInput
+                                    Choice whenPresetChoice
                                       {
-                                        callback {auto v = userDataInput.value();
-foreach (n; selectedNodes_)
-  n.userData = v;}
-                                        xywh {95 307 158 20}
-                                        when 5
-                                        labelfont 1
+                                        callback {onWhenPreset();}
+                                        xywh {95 331 205 20}
+                                        down_box BORDER_BOX
                                         labelsize 11
                                         textsize 11
-                                        textfont 4
-                                        tooltip {A D expression for the widget's userData, an Object; a callback reads it as o.userData.}
+                                        tooltip {When the callback is called, in words: the combinations of the toggles next to it that make sense for this kind of widget. Shows nothing when the toggles are set to another combination.}
+                                      }
+                                      {
+                                      }
+                                    CheckButton whenChangedCheck
+                                      {
+                                        callback {onWhenCheck(0);}
+                                        xywh {305 331 20 20}
+                                        down_box DOWN_BOX
+                                        labelsize 11
+                                      }
+                                    CheckButton whenNotChangedCheck
+                                      {
+                                        callback {onWhenCheck(1);}
+                                        xywh {325 331 20 20}
+                                        down_box DOWN_BOX
+                                        labelsize 11
+                                      }
+                                    CheckButton whenReleaseCheck
+                                      {
+                                        callback {onWhenCheck(2);}
+                                        xywh {345 331 20 20}
+                                        down_box DOWN_BOX
+                                        labelsize 11
+                                      }
+                                    CheckButton whenEnterKeyCheck
+                                      {
+                                        callback {onWhenCheck(3);}
+                                        xywh {365 331 20 20}
+                                        down_box DOWN_BOX
+                                        labelsize 11
+                                      }
+                                    CheckButton whenClosedCheck
+                                      {
+                                        callback {onWhenCheck(4);}
+                                        xywh {385 331 20 20}
+                                        down_box DOWN_BOX
+                                        labelsize 11
+                                      }
+                                    Box {}
+                                      {
+                                        xywh {405 331 0 20}
                                         resizable
                                       }
-                                    MenuButton userDataWhen
-                                      {
-                                        label {When}
-                                        callback {onUserDataWhenChanged();}
-                                        xywh {260 307 145 20}
-                                        labelfont 1
-                                        labelsize 11
-                                        setup {// The items are named as the constants a program uses.
-whenMenuItems_[0] = MenuItem("whenChanged", 0, null, menuToggle);
-whenMenuItems_[1] = MenuItem("whenNotChanged", 0, null, menuToggle);
-whenMenuItems_[2] = MenuItem("whenRelease", 0, null, menuToggle);
-whenMenuItems_[3] = MenuItem("whenEnterKey", 0, null, menuToggle);
-whenMenuItems_[4] = MenuItem("whenClosed", 0, null, menuToggle | menuDivider);
-whenMenuItems_[5] = MenuItem("whenNever");
-whenMenuItems_[6] = MenuItem("whenReleaseAlways");
-whenMenuItems_[7] = MenuItem("whenEnterKeyAlways");
-whenMenuItems_[8] = MenuItem("whenEnterKeyChanged");
-o.menu(whenMenuItems_[]);}
-                                        tooltip {When to call the callback function.}
-                                      }
-                                      {
-                                      }
-                                  }
-                                Box wWhenBox
-                                  {
-                                    label {FL_WHEN_NEVER}
-                                    xywh {260 329 145 26}
-                                    box FLAT_BOX
-                                    selection_color 1
-                                    labelsize 11
-                                  }
-                                comment {The "Type:" user-data-type Fl_Input_Choice is not placed --
-Node has no user-data-type field at all to back it yet.}
-                                  {
                                   }
                               }
                           }
@@ -3841,20 +4219,65 @@ if (nd.inSource_ != o.value())
                     resizable
                   }
                   {
+                    TextEditor classComment
+                      {
+                        label {Comment:}
+                        callback {if (currentClassNode_ is null) return;
+string c = o.buffer().text();
+if (currentClassNode_.comment != c)
+  \{
+    currentClassNode_.comment = c;
+  \}}
+                        xywh {95 50 305 70}
+                        when 5
+                        box DOWN_BOX
+                        labelfont 1
+                        labelsize 11
+                        textsize 11
+                        textfont 6
+                        textcolor 59
+                        align 4
+                        resizable
+                      }
                     Input classAttributeInput
                       {
                         label {Attribute:}
                         callback {if (currentClassNode_ is null) return;
 auto nd = cast(ClassNode) currentClassNode_;
 if (nd is null) return;
-nd.prefix = o.value();}
-                        xywh {95 50 305 20}
+nd.prefix = o.value();
+updateClassAttributeChecks(nd);}
+                        xywh {95 125 175 20}
                         when 5
                         labelfont 1
                         labelsize 11
                         textsize 11
                         textfont 4
-                        tooltip {Attributes written before `class` in the generated code, for example `final` or `abstract`.}
+                        tooltip {Other D attributes written before `class`, such as private or deprecated. The final and abstract boxes add and remove those two words here.}
+                      }
+                    CheckButton classFinalCheck
+                      {
+                        label {final}
+                        callback {auto nd = cast(ClassNode) currentClassNode_;
+if (nd is null) return;
+nd.prefix = withWord(nd.prefix, o.label(), o.value() != 0);
+classAttributeInput.value(nd.prefix);}
+                        xywh {275 125 60 20}
+                        down_box DOWN_BOX
+                        labelsize 11
+                        tooltip {No class can be based on this one.}
+                      }
+                    CheckButton classAbstractCheck
+                      {
+                        label {abstract}
+                        callback {auto nd = cast(ClassNode) currentClassNode_;
+if (nd is null) return;
+nd.prefix = withWord(nd.prefix, o.label(), o.value() != 0);
+classAttributeInput.value(nd.prefix);}
+                        xywh {335 125 65 20}
+                        down_box DOWN_BOX
+                        labelsize 11
+                        tooltip {The class is only a base for other classes: it can't be made itself, only its subclasses can.}
                       }
                     Input classNameInput
                       {
@@ -3877,7 +4300,7 @@ if (nd.instanceName != filtered)
     if (isWidgetName(old) && isWidgetName(filtered))
       renameClassInProject(projectRoots(), old, filtered);
   \}}
-                        xywh {95 75 305 20}
+                        xywh {95 150 305 20}
                         labelfont 1
                         labelsize 11
                         textsize 11
@@ -3894,7 +4317,7 @@ if (nd.baseClass != o.value())
   \{
     nd.baseClass = o.value();
   \}}
-                        xywh {95 100 305 20}
+                        xywh {95 175 305 20}
                         when 5
                         labelfont 1
                         labelsize 11
@@ -3902,26 +4325,6 @@ if (nd.baseClass != o.value())
                         textfont 4
                         tooltip {name of the base class
 e.g. `Widget`}
-                      }
-                    TextEditor classComment
-                      {
-                        label {Comment:}
-                        callback {if (currentClassNode_ is null) return;
-string c = o.buffer().text();
-if (currentClassNode_.comment != c)
-  \{
-    currentClassNode_.comment = c;
-  \}}
-                        xywh {95 125 305 110}
-                        when 5
-                        box DOWN_BOX
-                        labelfont 1
-                        labelsize 11
-                        textsize 11
-                        textfont 6
-                        textcolor 59
-                        align 4
-                        resizable
                       }
                   }
               }
@@ -3942,24 +4345,6 @@ if (currentClassNode_.comment != c)
                     resizable
                   }
                   {
-                    Input conditionalHeader
-                      {
-                        label {Condition:}
-                        callback {if (currentConditionalNode_ is null) return;
-auto nd = cast(ConditionalNode) currentConditionalNode_;
-if (nd is null) return;
-if (nd.instanceName != o.value())
-  \{
-    nd.instanceName = o.value();
-  \}}
-                        xywh {95 50 305 20}
-                        when 5
-                        labelfont 1
-                        labelsize 11
-                        textsize 11
-                        textfont 4
-                        tooltip {The condition: `if (x == 1)`, `else`, `static if (...)`, `debug`, `version (Windows)`. The children are only there when it holds.}
-                      }
                     TextEditor conditionalComment
                       {
                         label {Comment:}
@@ -3969,7 +4354,7 @@ if (currentConditionalNode_.comment != c)
   \{
     currentConditionalNode_.comment = c;
   \}}
-                        xywh {95 75 305 142}
+                        xywh {95 50 305 70}
                         when 5
                         box DOWN_BOX
                         labelfont 1
@@ -3980,6 +4365,67 @@ if (currentConditionalNode_.comment != c)
                         align 4
                         tooltip {A comment written before the block in the generated code}
                         resizable
+                      }
+                    Input conditionalHeader
+                      {
+                        label {Condition:}
+                        callback {if (currentConditionalNode_ is null) return;
+auto nd = cast(ConditionalNode) currentConditionalNode_;
+if (nd is null) return;
+if (nd.instanceName != o.value())
+  \{
+    nd.instanceName = o.value();
+  \}}
+                        xywh {95 125 305 20}
+                        when 5
+                        labelfont 1
+                        labelsize 11
+                        textsize 11
+                        textfont 4
+                        tooltip {The condition: `if (x == 1)`, `else`, `static if (...)`, `debug`, `version (Windows)`. The children are only there when it holds.}
+                      }
+                    MenuButton conditionalPredefined
+                      {
+                        label {Predefined}
+                        callback {if (o.text().length == 0) return;
+conditionalHeader.value(o.text());
+conditionalHeader.doCallback();}
+                        xywh {95 150 90 20}
+                        labelsize 11
+                        textsize 11
+                        tooltip {Fills in the condition with one of D's forms: if and static if test a value, version a platform or a -version switch, debug a -debug build; else follows one of them.}
+                      }
+                      {
+                        MenuItem {}
+                          {
+                            label {if (condition)}
+                            xywh {0 0 100 20}
+                            labelsize 11
+                          }
+                        MenuItem {}
+                          {
+                            label {else}
+                            xywh {0 0 100 20}
+                            labelsize 11
+                          }
+                        MenuItem {}
+                          {
+                            label {static if (condition)}
+                            xywh {0 0 100 20}
+                            labelsize 11
+                          }
+                        MenuItem {}
+                          {
+                            label {version (Windows)}
+                            xywh {0 0 100 20}
+                            labelsize 11
+                          }
+                        MenuItem {}
+                          {
+                            label {debug}
+                            xywh {0 0 100 20}
+                            labelsize 11
+                          }
                       }
                   }
               }
@@ -4000,14 +4446,25 @@ if (currentConditionalNode_.comment != c)
                     resizable
                   }
                   {
-                    Button codeEditExternallyBtn
+                    TextEditor codeComment
                       {
-                        label {Edit Externally...}
-                        callback {if (currentCodeNode_ !is null && onOpenExternalEditor !is null)
-  onOpenExternalEditor(currentCodeNode_);}
-                        xywh {275 40 130 20}
+                        label {Comment:}
+                        callback {if (currentCodeNode_ is null) return;
+string c = o.buffer().text();
+if (currentCodeNode_.comment != c)
+  \{
+    currentCodeNode_.comment = c;
+  \}}
+                        xywh {95 40 310 70}
+                        when 5
+                        box DOWN_BOX
+                        labelfont 1
                         labelsize 11
-                        tooltip {Edit this code block's text in an external editor -- see Settings -> General -> "Use for Code Nodes"/"External Editor Command".}
+                        textsize 11
+                        textfont 6
+                        textcolor 59
+                        align 4
+                        tooltip {A comment written before the code in the generated code}
                       }
                     TextEditor codeText
                       {
@@ -4018,7 +4475,7 @@ if (currentCodeNode_.instanceName != c)
     currentCodeNode_.instanceName = c;
   \}
 }
-                        xywh {15 65 390 205}
+                        xywh {15 115 390 240}
                         box DOWN_BOX
                         labelsize 11
                         textsize 11
@@ -4030,16 +4487,33 @@ o.linenumberWidth(60);
 o.linenumberSize(11);}
                         resizable
                       }
-                    TextEditor codeComment
+                  }
+              }
+            Tabs timerTabs
+              {
+                xywh {10 10 400 350}
+                selection_color 12
+                labelsize 11
+                labelcolor 255
+                hide
+              }
+              {
+                Group timerTabsMain
+                  {
+                    label {Timer}
+                    xywh {10 30 400 330}
+                    labelsize 11
+                    resizable
+                  }
+                  {
+                    TextEditor timerComment
                       {
                         label {Comment:}
-                        callback {if (currentCodeNode_ is null) return;
+                        callback {if (currentTimerNode_ is null) return;
 string c = o.buffer().text();
-if (currentCodeNode_.comment != c)
-  \{
-    currentCodeNode_.comment = c;
-  \}}
-                        xywh {95 280 310 75}
+if (currentTimerNode_.comment != c)
+  currentTimerNode_.comment = c;}
+                        xywh {95 50 310 70}
                         when 5
                         box DOWN_BOX
                         labelfont 1
@@ -4048,7 +4522,93 @@ if (currentCodeNode_.comment != c)
                         textfont 6
                         textcolor 59
                         align 4
-                        tooltip {A comment written before the code in the generated code}
+                        tooltip {A comment written before the timer in the generated code}
+                      }
+                    Input timerNameInput
+                      {
+                        label {Name:}
+                        callback {if (currentTimerNode_ is null) return;
+// A new name is renamed in all the project's code; a name that isn't a
+// valid identifier is taken back. Empty makes the timer unnamed.
+string name = o.value();
+string old = currentTimerNode_.instanceName;
+if (name == old) return;
+if (name.length && !isWidgetName(name))
+\{
+  o.value(old);
+  fl.core.beep();
+  return;
+\}
+currentTimerNode_.instanceName = name;
+if (old.length && name.length)
+\{
+  renameInProject(projectRoots(), old, name);
+  refreshCodeFromNode();
+\}}
+                        xywh {95 125 310 20}
+                        labelfont 1
+                        labelsize 11
+                        textsize 11
+                        textfont 4
+                        tooltip {The name of the timer: the variable that holds it, for the program to call name.stop(), name.start() or set name.interval. Empty leaves it unnamed. A new name is also changed everywhere the project's code uses the old one.}
+                      }
+                    FloatInput timerIntervalInput
+                      {
+                        label {Interval:}
+                        callback {if (currentTimerNode_ is null) return;
+auto nd = cast(TimerNode) currentTimerNode_;
+if (nd is null) return;
+// Checked on leaving the field: a value that isn't a number of 0 or
+// more, such as "." or "-1", is taken back. Empty means 0.
+import std.conv : to;
+import std.math : isFinite;
+import std.string : strip;
+string v = o.value().strip;
+if (v.length == 0) v = "0";
+double secs = -1;
+try secs = v.to!double;
+catch (Exception) \{\}
+if (secs < 0 || !isFinite(secs))
+\{
+  o.value(nd.interval);
+  fl.core.beep();
+  return;
+\}
+nd.interval = v;
+o.value(v);}
+                        xywh {95 150 80 20}
+                        labelfont 1
+                        labelsize 11
+                        textsize 11
+                        textfont 4
+                        tooltip {The seconds between two calls of the callback, such as 1 or 0.5. More than 0 starts the timer when it is made; 0 leaves it stopped until the program sets an interval. A value that isn't a number of 0 or more is taken back.}
+                      }
+                    Box {}
+                      {
+                        label {seconds}
+                        xywh {180 150 60 20}
+                        labelsize 11
+                        align 20
+                      }
+                    TextEditor timerCallback
+                      {
+                        label {Callback:}
+                        callback {if (currentTimerNode_ is null) return;
+string c = o.buffer().text();
+if (currentTimerNode_.callback != c)
+  currentTimerNode_.callback = c;}
+                        xywh {95 175 310 180}
+                        when 5
+                        box DOWN_BOX
+                        labelfont 1
+                        labelsize 11
+                        textsize 11
+                        textfont 4
+                        align 4
+                        setup {enableHighlighting(o);
+enableAutoIndent(o);}
+                        tooltip {The code that runs at every tick. Use the variable name 'o' for the timer itself: o.stop() stops it.}
+                        resizable
                       }
                   }
               }
@@ -4070,110 +4630,185 @@ if (currentCodeNode_.comment != c)
                     resizable
                   }
                   {
-                    Box {}
-                      {
-                        label {Visibility:}
-                        xywh {95 50 1 20}
-                        labelfont 1
-                        labelsize 11
-                        align 4
-                      }
-                    Choice funcStaticChoice
-                      {
-                        callback {auto nd = cast(FunctionNode) currentFuncNode_;
-if (nd is null || widgetInClass(nd)) return;
-nd.access = cast(Access) o.value();}
-                        xywh {95 50 80 20}
-                        down_box BORDER_BOX
-                        labelsize 11
-                        textsize 11
-                        tooltip {static keeps the function private to the generated file; global and local leave it public.}
-                      }
-                      {
-                        MenuItem {}
-                          {
-                            label {static}
-                            xywh {10 10 100 20}
-                            labelsize 11
-                          }
-                        MenuItem {}
-                          {
-                            label {global}
-                            xywh {10 10 100 20}
-                            labelsize 11
-                          }
-                        MenuItem {}
-                          {
-                            label {local}
-                            xywh {10 10 100 20}
-                            labelsize 11
-                          }
-                      }
-                    Choice funcAccessChoice
-                      {
-                        callback {auto nd = cast(FunctionNode) currentFuncNode_;
-if (nd is null || !widgetInClass(nd)) return;
-nd.access = cast(Access) o.value();}
-                        xywh {95 50 75 20}
-                        down_box BORDER_BOX
-                        labelsize 11
-                        textsize 11
-                        tooltip {Protection attribute of the method.}
-                      }
-                      {
-                        MenuItem {}
-                          {
-                            label {private}
-                            xywh {20 20 100 20}
-                            labelsize 11
-                          }
-                        MenuItem {}
-                          {
-                            label {public}
-                            xywh {20 20 100 20}
-                            labelsize 11
-                          }
-                        MenuItem {}
-                          {
-                            label {protected}
-                            xywh {20 20 100 20}
-                            labelsize 11
-                          }
-                      }
-                    CheckButton funcDeclareCCheck
-                      {
-                        label {declare "C"}
-                        callback {auto nd = cast(FunctionNode) currentFuncNode_;
-if (nd is null) return;
-nd.declareC = o.value() != 0;}
-                        xywh {95 75 90 20}
-                        down_box DOWN_BOX
-                        labelsize 11
-                        tooltip {Generate the function with C linkage, extern (C). Has no effect on a method.}
-                      }
                     Tile {}
                       {
-                        xywh {15 100 390 220}
+                        xywh {15 40 390 280}
                         setup {o.sizeRange(0, 25, 50);
-o.sizeRange(1, 25, 50);
+o.sizeRange(1, 25, 85);
 o.sizeRange(2, 25, 50);}
                         resizable
                       }
                       {
                         Group {}
                           {
-                            xywh {15 100 390 55}
+                            xywh {15 40 390 80}
                             box FLAT_BOX
-                            labelfont 1
-                            labelsize 11
-                            align 4
+                          }
+                          {
+                            TextEditor funcComment
+                              {
+                                label {Comment:}
+                                callback {if (currentFuncNode_ is null) return;
+string c = o.buffer().text();
+if (currentFuncNode_.comment != c)
+  \{
+    currentFuncNode_.comment = c;
+  \}}
+                                xywh {95 45 310 70}
+                                when 5
+                                box DOWN_BOX
+                                labelfont 1
+                                labelsize 11
+                                textsize 11
+                                textfont 6
+                                textcolor 59
+                                align 4
+                                tooltip {A comment written before the function in the generated code}
+                                resizable
+                              }
+                          }
+                        Group {}
+                          {
+                            xywh {15 120 390 85}
+                            box FLAT_BOX
+                          }
+                          {
+                            Box {}
+                              {
+                                label {Visibility:}
+                                xywh {95 125 1 20}
+                                labelfont 1
+                                labelsize 11
+                                align 4
+                              }
+                            Choice funcAccessChoice
+                              {
+                                callback {auto nd = cast(FunctionNode) currentFuncNode_;
+if (nd is null) return;
+nd.access = cast(Access) o.value();}
+                                xywh {95 125 80 20}
+                                down_box BORDER_BOX
+                                labelsize 11
+                                textsize 11
+                                tooltip {Who can call the function: private keeps it to this file (or, in a class, to the class), public lets every module call it, protected lets subclasses call it and only applies inside a class.}
+                              }
+                              {
+                                MenuItem {}
+                                  {
+                                    label {private}
+                                    xywh {20 20 100 20}
+                                    labelsize 11
+                                  }
+                                MenuItem {}
+                                  {
+                                    label {public}
+                                    xywh {20 20 100 20}
+                                    labelsize 11
+                                  }
+                                MenuItem {}
+                                  {
+                                    label {protected}
+                                    xywh {20 20 100 20}
+                                    labelsize 11
+                                  }
+                              }
+                            CheckButton funcOverrideCheck
+                              {
+                                label {override}
+                                callback {auto nd = cast(FunctionNode) currentFuncNode_;
+if (nd is null) return;
+nd.attributes = withWord(nd.attributes, o.label(), o.value() != 0);
+funcAttributesInput.value(nd.attributes);}
+                                xywh {180 125 62 20}
+                                down_box DOWN_BOX
+                                labelsize 11
+                                tooltip {The method replaces one of its base class, such as draw() or handle() of a widget. Methods only.}
+                              }
+                            CheckButton funcStaticCheck
+                              {
+                                label {static}
+                                callback {auto nd = cast(FunctionNode) currentFuncNode_;
+if (nd is null) return;
+nd.attributes = withWord(nd.attributes, o.label(), o.value() != 0);
+funcAttributesInput.value(nd.attributes);}
+                                xywh {242 125 52 20}
+                                down_box DOWN_BOX
+                                labelsize 11
+                                tooltip {The method belongs to the class, not to one object: it is called as ClassName.method() and has no this. Methods only.}
+                              }
+                            CheckButton funcFinalCheck
+                              {
+                                label {final}
+                                callback {auto nd = cast(FunctionNode) currentFuncNode_;
+if (nd is null) return;
+nd.attributes = withWord(nd.attributes, o.label(), o.value() != 0);
+funcAttributesInput.value(nd.attributes);}
+                                xywh {294 125 48 20}
+                                down_box DOWN_BOX
+                                labelsize 11
+                                tooltip {No subclass can override the method. Methods only.}
+                              }
+                            CheckButton funcAbstractCheck
+                              {
+                                label {abstract}
+                                callback {auto nd = cast(FunctionNode) currentFuncNode_;
+if (nd is null) return;
+nd.attributes = withWord(nd.attributes, o.label(), o.value() != 0);
+funcAttributesInput.value(nd.attributes);}
+                                xywh {342 125 58 20}
+                                down_box DOWN_BOX
+                                labelsize 11
+                                tooltip {The method has no body here; every subclass must override it, and the class can't be made itself. Methods only.}
+                              }
+                            Input funcAttributesInput
+                              {
+                                label {Attributes:}
+                                callback {auto nd = cast(FunctionNode) currentFuncNode_;
+if (nd is null) return;
+nd.attributes = o.value();
+updateFuncAttributeChecks(nd);}
+                                xywh {95 150 310 20}
+                                when 5
+                                labelfont 1
+                                labelsize 11
+                                textsize 11
+                                textfont 4
+                                tooltip {D attributes written before the return type, such as override, static, @safe or extern (C). The boxes above add and remove the common ones.}
+                              }
+                            TextEditor funcReturnType
+                              {
+                                label {Return Type:}
+                                callback {if (currentFuncNode_ is null) return;
+auto nd = cast(FunctionNode) currentFuncNode_;
+if (nd is null) return;
+string c = o.buffer().text();
+if (nd.returnType != c)
+  \{
+    nd.returnType = c;
+  \}}
+                                xywh {95 175 310 25}
+                                when 5
+                                labelfont 1
+                                labelsize 11
+                                textsize 11
+                                textfont 4
+                                align 132
+                                setup {enableHighlighting(o);
+enableAutoIndent(o);}
+                                tooltip {The type the function returns. Blank: void, or, when the function makes a widget, that widget's class, and the function returns the widget.}
+                                resizable
+                              }
+                          }
+                        Group {}
+                          {
+                            xywh {15 205 390 115}
+                            box FLAT_BOX
                           }
                           {
                             TextEditor funcNameArgs
                               {
-                                label {Function
-Name and
-Args:}
+                                label {Name and
+Parameters:}
                                 callback {// When the field is left, a new function name is renamed in
 // all the project's code.
 void renamePending()
@@ -4201,7 +4836,7 @@ if (currentFuncNode_.instanceName != c)
     \}
     currentFuncNode_.instanceName = c;
   \}}
-                                xywh {95 100 310 50}
+                                xywh {95 210 310 105}
                                 when 7
                                 labelfont 1
                                 labelsize 11
@@ -4210,67 +4845,7 @@ if (currentFuncNode_.instanceName != c)
                                 align 132
                                 setup {enableHighlighting(o);
 enableAutoIndent(o);}
-                                tooltip {Blank makes this function the program's main(). Type a name and arguments, like makeWindow(), for a function the program calls itself. A new name is also changed everywhere the project's code calls the old one.}
-                                resizable
-                              }
-                          }
-                        Group {}
-                          {
-                            xywh {15 155 390 60}
-                            box FLAT_BOX
-                            labelfont 1
-                            labelsize 11
-                            align 4
-                          }
-                          {
-                            TextEditor funcReturnType
-                              {
-                                label {Return Type:}
-                                callback {if (currentFuncNode_ is null) return;
-auto nd = cast(FunctionNode) currentFuncNode_;
-if (nd is null) return;
-string c = o.buffer().text();
-if (nd.returnType != c)
-  \{
-    nd.returnType = c;
-  \}}
-                                xywh {95 160 310 50}
-                                when 5
-                                labelfont 1
-                                labelsize 11
-                                textsize 11
-                                textfont 4
-                                align 132
-                                setup {enableHighlighting(o);
-enableAutoIndent(o);}
-                                tooltip {return type, or blank to return outermost widget}
-                                resizable
-                              }
-                          }
-                        Group {}
-                          {
-                            xywh {15 215 390 105}
-                            box FLAT_BOX
-                          }
-                          {
-                            TextEditor funcComment
-                              {
-                                label {Comment:}
-                                callback {if (currentFuncNode_ is null) return;
-string c = o.buffer().text();
-if (currentFuncNode_.comment != c)
-  \{
-    currentFuncNode_.comment = c;
-  \}}
-                                xywh {95 220 310 100}
-                                when 5
-                                box DOWN_BOX
-                                labelfont 1
-                                labelsize 11
-                                textsize 11
-                                textfont 6
-                                textcolor 59
-                                align 4
+                                tooltip {Blank makes this function the program's main(). Type a name and parameters, like makeWindow(), for a function the program calls itself. A new name is also changed everywhere the project's code calls the old one.}
                                 resizable
                               }
                           }
@@ -4362,11 +4937,12 @@ void delegate() onBeforeEdit;
 void delegate(Object) onBeforeTextEdit;
 // Called after a property edit, to update the canvas and the tree.
 void delegate() onEdited;
-// The Code page's button that opens the code in an external editor.
-void delegate(Node) onOpenExternalEditor;
 // Changes the selected widgets into the given kind (`fluid.change_type`);
 // `gui_main.d` reloads the panel afterwards.
 void delegate(string) changeTypeCb;
+// Builds the canvas widgets of these nodes again, after a change that
+// makes them widgets of another class (a Clock's Round subtype).
+void delegate(WidgetNode[]) rebuildCb;
 
 // The bottom bar's buttons: Live Resize, Hide Overlays, Run, Help
 // (the selected widget's section of the Technical Reference) and Close.
@@ -4378,4 +4954,1041 @@ void delegate(Widget) okCb;}
   {
     comment {Delegates, set by `gui_main.d`. A button or field calls whatever its
 delegate holds when it is used, so the order they are set in does not matter.}
+  }
+comment {The Grid page, shown in place of the GUI, Style and D tabs when the
+selected widget is a Grid (GridNode). Ported from FLTK's
+fluid/panels/widget_panel/Grid_Tab.fl.
+
+GridTab is a Group. The panel creates it as its `widgetTabGrid` group
+(with class GridTab), so its constructor takes the usual x, y, w, h and
+label. The constructor builds the page's widgets at their design
+positions inside 400x330, then moves and scales the finished group to
+x, y, w, h.
+
+propagateLoadWidget() calls load() with the selected GridNode. The
+fields read and write GridNode's own data (rows, cols, margins, gaps,
+rowHeights/rowWeights/rowGaps, colWidths/colWeights/colGaps); the page
+does not query the live grid on the canvas.}
+  {
+  }
+class GridTab
+  {
+    : {Group}
+  }
+  {
+    code {private GridNode gn_;}
+      {
+      }
+    Function {this(int x, int y, int w, int h, string label = null)}
+      {
+        comment {Builds the page at its design size, then moves and scales it to x, y, w, h.}
+        open
+      }
+      {
+        code {super(0, 0, 400, 330, label);
+labelsize(11);}
+          {
+          }
+        Group {}
+          {
+            label {Grid Layout:}
+            xywh {85 30 315 20}
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Input widgetGridRows
+              {
+                label {Rows:}
+                callback {if (gn_ is null) return;
+int m;
+m = widgetGridRows.value();
+if (m < 1)
+  \{
+    m = 1;
+    widgetGridRows.value(1);
+  \}
+gn_.rows = m;
+gn_.hasDimensions = true;
+load(gn_);}
+                xywh {85 30 40 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {How many rows the grid has. Each widget in the grid is put in a row and a column on its own Grid Child tab; the rows below set the sizes of the rows themselves.}
+              }
+            Group {}
+              {
+                xywh {125 30 30 20}
+              }
+              {
+                Button {}
+                  {
+                    label {−}
+                    callback {int m;
+m = widgetGridRows.value();
+widgetGridRows.value(m - 1);
+widgetGridRows.doCallback();}
+                    xywh {125 30 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+                Button {}
+                  {
+                    label {+}
+                    callback {int m;
+m = widgetGridRows.value();
+widgetGridRows.value(m + 1);
+widgetGridRows.doCallback();}
+                    xywh {140 30 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+              }
+            Input widgetGridCols
+              {
+                label {Columns:}
+                callback {if (gn_ is null) return;
+int m;
+m = widgetGridCols.value();
+if (m < 1)
+  \{
+    m = 1;
+    widgetGridCols.value(1);
+  \}
+gn_.cols = m;
+gn_.hasDimensions = true;
+load(gn_);}
+                xywh {165 30 40 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {How many columns the grid has. Each widget in the grid is put in a row and a column on its own Grid Child tab; the columns below set the sizes of the columns themselves.}
+              }
+            Group {}
+              {
+                xywh {205 30 30 20}
+              }
+              {
+                Button {}
+                  {
+                    label {−}
+                    callback {int m;
+m = widgetGridCols.value();
+widgetGridCols.value(m - 1);
+widgetGridCols.doCallback();}
+                    xywh {205 30 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+                Button {}
+                  {
+                    label {+}
+                    callback {int m;
+m = widgetGridCols.value();
+widgetGridCols.value(m + 1);
+widgetGridCols.doCallback();}
+                    xywh {220 30 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+              }
+            Box {}
+              {
+                xywh {386 30 0 20}
+                resizable
+              }
+          }
+        Group {}
+          {
+            label {Margins:}
+            xywh {85 70 315 20}
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Input marginLeftInput
+              {
+                label {Left:}
+                callback {if (gn_ is null) return;
+int m = marginLeftInput.value();
+if (m < 0) m = 0;
+marginLeftInput.value(m);
+gn_.marginLeft = m;
+gn_.hasMargin = true;}
+                xywh {85 70 55 20}
+                labelsize 11
+                textsize 11
+                class FormulaInput
+                align 5
+                tooltip {The space between the group's left edge and its children.}
+              }
+            Input marginTopInput
+              {
+                label {Top:}
+                callback {if (gn_ is null) return;
+int m = marginTopInput.value();
+if (m < 0) m = 0;
+marginTopInput.value(m);
+gn_.marginTop = m;
+gn_.hasMargin = true;}
+                xywh {145 70 55 20}
+                labelsize 11
+                textsize 11
+                class FormulaInput
+                align 5
+                tooltip {The space between the group's top edge and its children.}
+                selected
+              }
+            Input marginRightInput
+              {
+                label {Right:}
+                callback {if (gn_ is null) return;
+int m = marginRightInput.value();
+if (m < 0) m = 0;
+marginRightInput.value(m);
+gn_.marginRight = m;
+gn_.hasMargin = true;}
+                xywh {205 70 55 20}
+                labelsize 11
+                textsize 11
+                class FormulaInput
+                align 5
+                tooltip {The space between the group's right edge and its children.}
+              }
+            Input marginBottomInput
+              {
+                label {Bottom:}
+                callback {if (gn_ is null) return;
+int m = marginBottomInput.value();
+if (m < 0) m = 0;
+marginBottomInput.value(m);
+gn_.marginBottom = m;
+gn_.hasMargin = true;}
+                xywh {265 70 55 20}
+                labelsize 11
+                textsize 11
+                class FormulaInput
+                align 5
+                tooltip {The space between the group's bottom edge and its children.}
+              }
+            Box {}
+              {
+                xywh {386 70 0 20}
+                resizable
+              }
+          }
+        Group {}
+          {
+            label {Gaps:}
+            xywh {85 105 315 20}
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Input gapRowInput
+              {
+                label {Row:}
+                callback {if (gn_ is null) return;
+int g = gapRowInput.value();
+if (g < 0) g = 0;
+gapRowInput.value(g);
+gn_.gapRow = g;
+gn_.hasGap = true;}
+                xywh {85 105 55 20}
+                labelsize 11
+                textsize 11
+                class FormulaInput
+                align 5
+                tooltip {The space between rows, where a row's own Gap is -1. 0: no gap.}
+              }
+            Input gapColInput
+              {
+                label {Column:}
+                callback {if (gn_ is null) return;
+int g = gapColInput.value();
+if (g < 0) g = 0;
+gapColInput.value(g);
+gn_.gapCol = g;
+gn_.hasGap = true;}
+                xywh {145 105 55 20}
+                labelsize 11
+                textsize 11
+                class FormulaInput
+                align 5
+                tooltip {The space between columns, where a column's own Gap is -1. 0: no gap.}
+              }
+            Box {}
+              {
+                xywh {386 105 0 20}
+                resizable
+              }
+          }
+        Group {}
+          {
+            label {Row:}
+            xywh {85 145 315 20}
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Input widgetGridCurrRow
+              {
+                label {Index:}
+                callback {if (gn_ is null) return;
+int r;
+r = widgetGridCurrRow.value();
+if (r < 0) r = 0;
+if (r >= gn_.rows) r = gn_.rows - 1;
+widgetGridCurrRow.value(r);
+loadRowAttrs();}
+                xywh {85 145 40 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {Which row the Height, Weight and Gap fields next to it set, counted from 0 at the top.}
+              }
+            Group {}
+              {
+                xywh {125 145 30 20}
+              }
+              {
+                Button {}
+                  {
+                    label {−}
+                    callback {int r;
+r = widgetGridCurrRow.value();
+widgetGridCurrRow.value(r - 1);
+widgetGridCurrRow.doCallback();}
+                    xywh {125 145 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+                Button {}
+                  {
+                    label {+}
+                    callback {int r;
+r = widgetGridCurrRow.value();
+widgetGridCurrRow.value(r + 1);
+widgetGridCurrRow.doCallback();}
+                    xywh {140 145 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+              }
+            Box {}
+              {
+                label {:}
+                xywh {155 145 15 20}
+                labelsize 11
+              }
+            Group {}
+              {
+                xywh {170 145 175 20}
+              }
+              {
+                Input widgetGridCurrRowHeight
+                  {
+                    label {Height:}
+                    callback {if (gn_ is null) return;
+int r, h;
+r = widgetGridCurrRow.value();
+h = widgetGridCurrRowHeight.value();
+if (h < 0) h = 0;
+widgetGridCurrRowHeight.value(h);
+gridIntSet(gn_.rowHeights, r, h, 0);}
+                    xywh {170 145 55 20}
+                    class FormulaInput
+                    labelsize 11
+                    textsize 11
+                    align 5
+                    tooltip {The smallest height of this row. The row is at least as tall as its widgets' minimum size.}
+                  }
+                Input widgetGridCurrRowWeight
+                  {
+                    label {Weight:}
+                    callback {if (gn_ is null) return;
+int r, h;
+r = widgetGridCurrRow.value();
+h = widgetGridCurrRowWeight.value();
+if (h < 0) h = 0;
+widgetGridCurrRowWeight.value(h);
+gridIntSet(gn_.rowWeights, r, h, 50);}
+                    xywh {230 145 55 20}
+                    class FormulaInput
+                    labelsize 11
+                    textsize 11
+                    align 5
+                    tooltip {This row's share of extra height when the grid grows, relative to the other rows (50 for every row unless set). 0: the row keeps its height.}
+                  }
+                Input widgetGridCurrRowGap
+                  {
+                    label {Gap:}
+                    callback {if (gn_ is null) return;
+int r, h;
+r = widgetGridCurrRow.value();
+h = widgetGridCurrRowGap.text().length ? widgetGridCurrRowGap.value() : -1;
+if (h < -1) h = -1;
+if (widgetGridCurrRowGap.text().length) widgetGridCurrRowGap.value(h);
+gridIntSet(gn_.rowGaps, r, h, -1);}
+                    xywh {290 145 55 20}
+                    class FormulaInput
+                    labelsize 11
+                    textsize 11
+                    align 5
+                    tooltip {The space below this row. -1: the grid's Row gap.}
+                  }
+              }
+            Box {}
+              {
+                xywh {390 145 1 20}
+                hide
+                resizable
+              }
+          }
+        Group {}
+          {
+            label {Column:}
+            xywh {85 180 315 20}
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Input widgetGridCurrCol
+              {
+                label {Index:}
+                callback {if (gn_ is null) return;
+int c;
+c = widgetGridCurrCol.value();
+if (c < 0) c = 0;
+if (c >= gn_.cols) c = gn_.cols - 1;
+widgetGridCurrCol.value(c);
+loadColAttrs();}
+                xywh {85 180 40 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {Which column the Width, Weight and Gap fields next to it set, counted from 0 at the left.}
+              }
+            Group {}
+              {
+                xywh {125 180 30 20}
+              }
+              {
+                Button {}
+                  {
+                    label {−}
+                    callback {int c;
+c = widgetGridCurrCol.value();
+widgetGridCurrCol.value(c - 1);
+widgetGridCurrCol.doCallback();}
+                    xywh {125 180 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+                Button {}
+                  {
+                    label {+}
+                    callback {int c;
+c = widgetGridCurrCol.value();
+widgetGridCurrCol.value(c + 1);
+widgetGridCurrCol.doCallback();}
+                    xywh {140 180 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+              }
+            Box {}
+              {
+                label {:}
+                xywh {155 180 15 20}
+                labelsize 11
+              }
+            Group {}
+              {
+                xywh {170 180 175 20}
+              }
+              {
+                Input widgetGridCurrColWidth
+                  {
+                    label {Width:}
+                    callback {if (gn_ is null) return;
+int c, h;
+c = widgetGridCurrCol.value();
+h = widgetGridCurrColWidth.value();
+if (h < 0) h = 0;
+widgetGridCurrColWidth.value(h);
+gridIntSet(gn_.colWidths, c, h, 0);}
+                    xywh {170 180 55 20}
+                    class FormulaInput
+                    labelsize 11
+                    textsize 11
+                    align 5
+                    tooltip {The smallest width of this column. The column is at least as wide as its widgets' minimum size.}
+                  }
+                Input widgetGridCurrColWeight
+                  {
+                    label {Weight:}
+                    callback {if (gn_ is null) return;
+int c, h;
+c = widgetGridCurrCol.value();
+h = widgetGridCurrColWeight.value();
+if (h < 0) h = 0;
+widgetGridCurrColWeight.value(h);
+gridIntSet(gn_.colWeights, c, h, 50);}
+                    xywh {230 180 55 20}
+                    class FormulaInput
+                    labelsize 11
+                    textsize 11
+                    align 5
+                    tooltip {This column's share of extra width when the grid grows, relative to the other columns (50 for every column unless set). 0: the column keeps its width.}
+                  }
+                Input widgetGridCurrColGap
+                  {
+                    label {Gap:}
+                    callback {if (gn_ is null) return;
+int c, h;
+c = widgetGridCurrCol.value();
+h = widgetGridCurrColGap.text().length ? widgetGridCurrColGap.value() : -1;
+if (h < -1) h = -1;
+if (widgetGridCurrColGap.text().length) widgetGridCurrColGap.value(h);
+gridIntSet(gn_.colGaps, c, h, -1);}
+                    xywh {290 180 55 20}
+                    class FormulaInput
+                    labelsize 11
+                    textsize 11
+                    align 5
+                    tooltip {The space right of this column. -1: the grid's Col gap.}
+                  }
+              }
+            Box {}
+              {
+                xywh {390 180 1 20}
+                hide
+                resizable
+              }
+          }
+        Box {}
+          {
+            xywh {85 320 300 5}
+            labelsize 11
+            hide
+            resizable
+          }
+        code {end();
+resize(x, y, w, h);}
+          {
+          }
+      }
+    Function {load(GridNode gn)}
+      {
+        return_type void
+      }
+      {
+        code {gn_ = gn;
+if (gn_ is null) return;
+widgetGridRows.value(gn_.rows);
+widgetGridCols.value(gn_.cols);
+marginLeftInput.value(gn_.marginLeft);
+marginTopInput.value(gn_.marginTop);
+marginRightInput.value(gn_.marginRight);
+marginBottomInput.value(gn_.marginBottom);
+gapRowInput.value(gn_.gapRow);
+gapColInput.value(gn_.gapCol);
+// widgetGridCurrRow/Col start out empty (never explicitly initialized);
+// loadRowAttrs()/loadColAttrs() below already default an empty or
+// unparseable value to 0 on their own, so no pre-seeding is needed here.
+loadRowAttrs();
+loadColAttrs();}
+          {
+          }
+      }
+    Function loadRowAttrs()
+      {
+        return_type void
+      }
+      {
+        code {if (gn_ is null) return;
+int r;
+r = widgetGridCurrRow.value();
+if (r < 0) r = 0;
+if (gn_.rows > 0 && r >= gn_.rows) r = gn_.rows - 1;
+widgetGridCurrRow.value(r);
+widgetGridCurrRowHeight.value(gridIntAt(gn_.rowHeights, r, 0));
+widgetGridCurrRowWeight.value(gridIntAt(gn_.rowWeights, r, 50));
+widgetGridCurrRowGap.value(gridIntAt(gn_.rowGaps, r, -1));}
+          {
+          }
+      }
+    Function loadColAttrs()
+      {
+        return_type void
+      }
+      {
+        code {if (gn_ is null) return;
+int c;
+c = widgetGridCurrCol.value();
+if (c < 0) c = 0;
+if (gn_.cols > 0 && c >= gn_.cols) c = gn_.cols - 1;
+widgetGridCurrCol.value(c);
+widgetGridCurrColWidth.value(gridIntAt(gn_.colWidths, c, 0));
+widgetGridCurrColWeight.value(gridIntAt(gn_.colWeights, c, 50));
+widgetGridCurrColGap.value(gridIntAt(gn_.colGaps, c, -1));}
+          {
+          }
+      }
+    Function {gridIntAt(int[] arr, int idx, int dflt)}
+      {
+        return_type int
+      }
+      {
+        code {return (idx >= 0 && idx < arr.length) ? arr[idx] : dflt;}
+          {
+          }
+      }
+    Function {gridIntSet(ref int[] arr, int idx, int val, int dflt)}
+      {
+        return_type void
+      }
+      {
+        code {if (idx < 0) return;
+while (arr.length <= idx)
+  arr ~= dflt;
+arr[idx] = val;}
+          {
+          }
+      }
+  }
+comment {The Grid Child page, shown in place of the GUI, Style and D tabs when
+the selected widget's parent is a Grid (GridNode). Ported from FLTK's
+fluid/panels/widget_panel/Grid_Child_Tab.fl.
+
+GridChildTab is a Group, built the same way as GridTab: the panel
+creates it as its `widgetTabGridChild` group (with class GridChildTab),
+and the constructor builds the widgets inside 400x330, then moves and
+scales the group to x, y, w, h.
+
+propagateLoadWidget() calls load() with the selected child. The fields
+read and write the child's cell, `GridNode.cellOf[child]` (a
+GridCellInfo: row, col, rowspan, colspan, alignRaw, minW, minH). The
+page shows the cell as stored in the project; it does not query the
+live grid on the canvas.}
+  {
+  }
+class GridChildTab
+  {
+    : {Group}
+  }
+  {
+    code {private GridNode gn_;}
+      {
+      }
+    code {private Node child_;}
+      {
+      }
+    code {private immutable string[4] gridAlignHNames =
+    ["left", "center", "right", "fill"];
+private immutable int[4] gridAlignHValues =
+    [gridLeft, gridCenter, gridRight, gridHorizontal];}
+      {
+        comment {The Horizontal choice's entries and the gridLeft/gridCenter/
+gridRight/gridHorizontal values they stand for.}
+      }
+    code {private immutable string[4] gridAlignVNames =
+    ["top", "center", "bottom", "fill"];
+private immutable int[4] gridAlignVValues =
+    [gridTop, gridCenter, gridBottom, gridVertical];}
+      {
+        comment {FLTK: `wp_gridc_align`'s Vertical `Fl_Choice`.}
+      }
+    Function {this(int x, int y, int w, int h, string label = null)}
+      {
+        comment {Builds the page at its design size, then moves and scales it to x, y, w, h.}
+        open
+      }
+      {
+        code {super(0, 0, 400, 330, label);
+labelsize(11);}
+          {
+          }
+        Group {}
+          {
+            label {Location:}
+            xywh {85 30 315 20}
+            box FLAT_BOX
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Input widgetGridRowInput
+              {
+                label {Row:}
+                callback {auto cell = cellOrDefault();
+cell.row = widgetGridRowInput.value();
+storeCell(cell);
+load(child_);}
+                xywh {85 30 40 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {The row of the grid this widget is in, counted from 0 at the top. The grid itself, on its Grid tab, sets how many rows there are and how tall each one is.}
+              }
+            Group {}
+              {
+                xywh {125 30 30 20}
+              }
+              {
+                Button {}
+                  {
+                    label {−}
+                    callback {int m;
+m = widgetGridRowInput.value();
+widgetGridRowInput.value(m - 1);
+widgetGridRowInput.doCallback();}
+                    xywh {125 30 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+                Button {}
+                  {
+                    label {+}
+                    callback {int m;
+m = widgetGridRowInput.value();
+widgetGridRowInput.value(m + 1);
+widgetGridRowInput.doCallback();}
+                    xywh {140 30 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+              }
+            Input widgetGridColInput
+              {
+                label {Column:}
+                callback {auto cell = cellOrDefault();
+cell.col = widgetGridColInput.value();
+storeCell(cell);
+load(child_);}
+                xywh {165 30 40 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {The column of the grid this widget is in, counted from 0 at the left. The grid itself, on its Grid tab, sets how many columns there are and how wide each one is.}
+              }
+            Group {}
+              {
+                xywh {205 30 30 20}
+              }
+              {
+                Button {}
+                  {
+                    label {−}
+                    callback {int m;
+m = widgetGridColInput.value();
+widgetGridColInput.value(m - 1);
+widgetGridColInput.doCallback();}
+                    xywh {205 30 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+                Button {}
+                  {
+                    label {+}
+                    callback {int m;
+m = widgetGridColInput.value();
+widgetGridColInput.value(m + 1);
+widgetGridColInput.doCallback();}
+                    xywh {220 30 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+              }
+            Box {}
+              {
+                xywh {385 30 1 20}
+                hide
+                resizable
+              }
+          }
+        Group {}
+          {
+            label {Span:}
+            xywh {85 70 315 20}
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Input widgetGridRowspanInput
+              {
+                label {Row Span:}
+                callback {auto cell = cellOrDefault();
+cell.rowspan = widgetGridRowspanInput.value();
+storeCell(cell);
+load(child_);}
+                xywh {85 70 40 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {How many rows the widget covers, from its own row downwards. 1: only its own row.}
+              }
+            Group {}
+              {
+                xywh {125 70 30 20}
+              }
+              {
+                Button {}
+                  {
+                    label {−}
+                    callback {int m;
+m = widgetGridRowspanInput.value();
+widgetGridRowspanInput.value(m - 1);
+widgetGridRowspanInput.doCallback();}
+                    xywh {125 70 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+                Button {}
+                  {
+                    label {+}
+                    callback {int m;
+m = widgetGridRowspanInput.value();
+widgetGridRowspanInput.value(m + 1);
+widgetGridRowspanInput.doCallback();}
+                    xywh {140 70 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+              }
+            Input widgetGridColspanInput
+              {
+                label {Column Span:}
+                callback {auto cell = cellOrDefault();
+cell.colspan = widgetGridColspanInput.value();
+storeCell(cell);
+load(child_);}
+                xywh {165 70 40 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {How many columns the widget covers, from its own column to the right. 1: only its own column.}
+              }
+            Group {}
+              {
+                xywh {205 70 30 20}
+              }
+              {
+                Button {}
+                  {
+                    label {−}
+                    callback {int m;
+m = widgetGridColspanInput.value();
+widgetGridColspanInput.value(m - 1);
+widgetGridColspanInput.doCallback();}
+                    xywh {205 70 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                    selected
+                  }
+                Button {}
+                  {
+                    label {+}
+                    callback {int m;
+m = widgetGridColspanInput.value();
+widgetGridColspanInput.value(m + 1);
+widgetGridColspanInput.doCallback();}
+                    xywh {220 70 15 20}
+                    labelsize 11
+                    compact {1}
+                    setup {o.clearVisibleFocus();}
+                  }
+              }
+            Box {}
+              {
+                xywh {385 70 1 20}
+                hide
+                resizable
+              }
+          }
+        Group {}
+          {
+            label {Align:}
+            xywh {85 105 315 20}
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Choice alignHChoice
+              {
+                label {Horizontal:}
+                callback {auto cell = cellOrDefault();
+int idx = alignHChoice.value();
+if (idx < 0 || idx >= gridAlignHValues.length) return;
+int mask = gridLeft | gridRight | gridHorizontal;
+cell.alignRaw = (cell.alignRaw & ~mask) | gridAlignHValues[idx];
+storeCell(cell);}
+                xywh {85 105 115 20}
+                down_box BORDER_BOX
+                labelsize 11
+                textsize 11
+                align 5
+                setup {foreach (name; gridAlignHNames) o.add(name, 0, null);}
+                tooltip {Where the widget sits across its cell: at the left, in the center, at the right, or fill to take the whole width.}
+              }
+              {
+              }
+            Choice alignVChoice
+              {
+                label {Vertical:}
+                callback {auto cell = cellOrDefault();
+int idx = alignVChoice.value();
+if (idx < 0 || idx >= gridAlignVValues.length) return;
+int mask = gridTop | gridBottom | gridVertical;
+cell.alignRaw = (cell.alignRaw & ~mask) | gridAlignVValues[idx];
+storeCell(cell);}
+                xywh {205 105 115 20}
+                down_box BORDER_BOX
+                labelsize 11
+                textsize 11
+                align 5
+                setup {foreach (name; gridAlignVNames) o.add(name, 0, null);}
+                tooltip {Where the widget sits up and down its cell: at the top, in the center, at the bottom, or fill to take the whole height.}
+              }
+              {
+              }
+            Box {}
+              {
+                xywh {385 105 1 20}
+                hide
+                resizable
+              }
+          }
+        Group {}
+          {
+            label {Min. Size:}
+            xywh {85 140 315 20}
+            labelfont 1
+            labelsize 11
+            align 4
+          }
+          {
+            Input widgetGridMinW
+              {
+                label {Width:}
+                callback {auto cell = cellOrDefault();
+cell.minW = widgetGridMinW.value();
+storeCell(cell);}
+                xywh {85 140 55 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {The smallest width the widget gets. Its column is made at least this wide.}
+              }
+            Input widgetGridMinH
+              {
+                label {Height:}
+                callback {auto cell = cellOrDefault();
+cell.minH = widgetGridMinH.value();
+storeCell(cell);}
+                xywh {145 140 55 20}
+                class FormulaInput
+                labelsize 11
+                textsize 11
+                align 5
+                tooltip {The smallest height the widget gets. Its row is made at least this tall.}
+              }
+            Box {}
+              {
+                xywh {385 140 1 20}
+                hide
+                resizable
+              }
+          }
+        Box {}
+          {
+            xywh {85 320 300 5}
+            labelsize 11
+            hide
+            resizable
+          }
+        code {end();
+resize(x, y, w, h);}
+          {
+          }
+      }
+    Function {load(Node child)}
+      {
+        return_type void
+      }
+      {
+        code {child_ = child;
+gn_ = child_ is null ? null : cast(GridNode) child_.parent;
+if (gn_ is null || child_ is null) return;
+auto cell = cellOrDefault();
+widgetGridRowInput.value(cell.row);
+widgetGridColInput.value(cell.col);
+widgetGridRowspanInput.value(cell.rowspan);
+widgetGridColspanInput.value(cell.colspan);
+widgetGridMinW.value(cell.minW);
+widgetGridMinH.value(cell.minH);
+int hMask = gridLeft | gridRight | gridHorizontal;
+int hIdx = cast(int) gridAlignHValues[].countUntil(cell.alignRaw & hMask);
+if (hIdx >= 0) alignHChoice.value(hIdx);
+int vMask = gridTop | gridBottom | gridVertical;
+int vIdx = cast(int) gridAlignVValues[].countUntil(cell.alignRaw & vMask);
+if (vIdx >= 0) alignVChoice.value(vIdx);}
+          {
+          }
+      }
+    Function cellOrDefault()
+      {
+        return_type GridCellInfo
+      }
+      {
+        code {if (gn_ is null || child_ is null) return GridCellInfo.init;
+auto p = child_ in gn_.cellOf;
+return p ? *p : GridCellInfo.init;}
+          {
+          }
+      }
+    Function {storeCell(GridCellInfo cell)}
+      {
+        return_type void
+      }
+      {
+        code {if (gn_ is null || child_ is null) return;
+gn_.cellOf[child_] = cell;}
+          {
+          }
+      }
   }

@@ -78,7 +78,7 @@
  * instead of moving it (`startCopyDrag()`): a Ctrl-click without moving
  * still toggles. Deliberately scoped to
  * *selection* only:
- * the widget panel (`panels/widget_panel.fl`) still shows/edits only the
+ * the widget panel (`panels/properties.fl`) still shows/edits only the
  * `primarySelection()` (the most recently added member) -- "apply an
  * edit to every selected node at once" is FLTK's own generic
  * `propagate_load()` dispatch's job (phase 1, already done for single-
@@ -268,7 +268,7 @@ final class ProjectCanvas : OverlayWindow
     /// Fired after a click changes the selection (possibly to an empty
     /// array, if the click hit nothing live and wasn't a modifier-click)
     /// -- the shelf window wires this to the node browser
-    /// (`fluid.node_browser`) and property panel (`panels/widget_panel.fl`)
+    /// (`fluid.node_browser`) and property panel (`panels/properties.fl`)
     /// so all three stay in sync, matching FLTK's own shared-
     /// `Node.selected`-flag sync model. Does *not* itself notify the
     /// caller that invoked it -- callers that already know (e.g. the
@@ -317,7 +317,7 @@ final class ProjectCanvas : OverlayWindow
 
     /// Fired on a real drag-and-drop widget-palette drop (`Event.paste`,
     /// see `fluid/panels/BinButton.d`'s `BinButton`/`fluid/panels/
-    /// function_panel.fl`'s `widgetBinPanel` for the sending side) --
+    /// widget_bin.fl`'s `widgetBinPanel` for the sending side) --
     /// `typeName` is the dropped payload
     /// (`fluid.instantiate`'s registered type name), `parent` is the
     /// container the drop landed in/over (resolved live during
@@ -582,7 +582,7 @@ final class ProjectCanvas : OverlayWindow
     }
 
     /// The live widget tree this canvas rendered `root_` into --
-    /// the widget panel (`panels/widget_panel.fl`) needs this to find the
+    /// the widget panel (`panels/properties.fl`) needs this to find the
     /// live `Widget` for whatever `Node` gets selected.
     LiveTree liveTree() { return live_; }
 
@@ -1039,7 +1039,7 @@ final class ProjectCanvas : OverlayWindow
     /// scrollbars sit at that literal `(0,0,1,1)` placeholder forever
     /// -- massively "out of bounds" against any real bounds, and this
     /// function (unlike `overlapHatch()` below) never skipped hidden
-    /// widgets in the first place. Not `widget_panel.fl`-specific: any
+    /// widgets in the first place. Not `properties.fl`-specific: any
     /// project with a `TextEditor`/`TextDisplay` on an inactive Tabs
     /// page hits this once "Show Overlapping Areas" is on. Treating
     /// `TextDisplay` as an opaque leaf (matching how FLTK's own

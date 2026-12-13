@@ -20,8 +20,9 @@
  * Three kinds do not store the choice as a `type()` value. A window's
  * Single/Double picks the class (`Window` versus `DoubleWindow`), a menu
  * item's Normal/Toggle/Radio is its node kind (`MenuItem`/`CheckMenuItem`/
- * `RadioMenuItem` here), and a menu bar's `Fl_Sys_Menu_Bar` picks the class
- * `SysMenuBar`. Their tables carry a different `SubtypeStorage`, and
+ * `RadioMenuItem` here), and for a menu bar and a clock the keyword picks
+ * the class: `Fl_Sys_Menu_Bar` makes a `SysMenuBar`, `Round` a
+ * `RoundClock`. Their tables carry a different `SubtypeStorage`, and
  * `subtypeIndex()`/`setSubtype()` hide the difference from the panel.
  */
 module fluid.subtypes;
@@ -46,8 +47,10 @@ enum SubtypeStorage
     windowClass,
     /// `WidgetNode.typeName` is one of `MenuItem`/`CheckMenuItem`/`RadioMenuItem`.
     menuItemKind,
-    /// `WidgetNode.typeWord` is `Fl_Sys_Menu_Bar` for a `SysMenuBar`.
-    menuBarClass,
+    /// `WidgetNode.typeWord` is the label of an item other than the
+    /// first, whose `dName` is the class to make (`SysMenuBar`,
+    /// `RoundClock`); no keyword makes the first item's class.
+    subclass,
 }
 
 /// The subtypes of one widget kind, in menu order.
@@ -192,7 +195,17 @@ private immutable SubtypeTable menuItemTable = SubtypeTable([
 private immutable SubtypeTable menuBarTable = SubtypeTable([
     Subtype("Fl_Menu_Bar", "MenuBar", 0),
     Subtype("Fl_Sys_Menu_Bar", "SysMenuBar", 1),
-], 0, SubtypeStorage.menuBarClass);
+], 0, SubtypeStorage.subclass);
+
+private immutable SubtypeTable clockTable = SubtypeTable([
+    Subtype("Square", "FlClock", 0),
+    Subtype("Round", "RoundClock", 1),
+], 0, SubtypeStorage.subclass);
+
+private immutable SubtypeTable clockOutputTable = SubtypeTable([
+    Subtype("Square", "squareClock", squareClock),
+    Subtype("Round", "roundClock", roundClock),
+], squareClock);
 
 /// The subtype table for a widget kind, or null if the kind has none.
 /// Kinds that share a table return the same pointer, which is how the
@@ -220,6 +233,8 @@ const(SubtypeTable)* subtypesFor(string typeName)
     case "Window": case "DoubleWindow": return &windowTable;
     case "MenuItem": case "CheckMenuItem": case "RadioMenuItem": return &menuItemTable;
     case "MenuBar": return &menuBarTable;
+    case "Clock": return &clockTable;
+    case "ClockOutput": return &clockOutputTable;
     default: return null;
     }
 }
@@ -244,6 +259,20 @@ bool subtypePicksClass(string typeName)
         && table.storage != SubtypeStorage.menuItemKind;
 }
 
+/// The class a `subclass`-storage keyword picks (`RoundClock` for a Clock
+/// of type `Round`), or null when the kind has no such table or the
+/// keyword picks none.
+string subtypeClass(string typeName, string word)
+{
+    auto table = subtypesFor(typeName);
+    if (table is null || table.storage != SubtypeStorage.subclass || word.length == 0)
+        return null;
+    foreach (i, ref it; table.items)
+        if (i > 0 && it.label == word)
+            return it.dName;
+    return null;
+}
+
 /// Whether a `WindowNode`-kind node generates a `DoubleWindow`.
 bool isDoubleWindow(string typeName, string typeWord)
 {
@@ -265,8 +294,11 @@ size_t subtypeIndex(WidgetNode n, const(SubtypeTable)* table)
             if (it.dName == kindOf(n.typeName))
                 return i;
         return 0;
-    case SubtypeStorage.menuBarClass:
-        return n.typeWord == "Fl_Sys_Menu_Bar" ? 1 : 0;
+    case SubtypeStorage.subclass:
+        foreach (i, ref it; table.items)
+            if (i > 0 && it.label == n.typeWord)
+                return i;
+        return 0;
     }
 }
 
@@ -289,8 +321,8 @@ void setSubtype(WidgetNode n, const(SubtypeTable)* table, size_t index)
     case SubtypeStorage.menuItemKind:
         n.typeName = item.dName;
         break;
-    case SubtypeStorage.menuBarClass:
-        n.typeWord = index == 1 ? "Fl_Sys_Menu_Bar" : "";
+    case SubtypeStorage.subclass:
+        n.typeWord = index == 0 ? "" : item.label;
         break;
     }
 }
@@ -336,6 +368,17 @@ unittest
     assert(bar.typeWord == "Fl_Sys_Menu_Bar" && subtypeIndex(bar, bt) == 1);
     setSubtype(bar, bt, 0);
     assert(bar.typeWord == "" && subtypePicksClass("Fl_Menu_Bar") && !subtypePicksClass("Fl_Button"));
+
+    // A Clock's Round is the class RoundClock; a Clock Output's is type().
+    auto clk = new WidgetNode();
+    clk.typeName = "Clock";
+    auto ct = subtypesFor("Clock");
+    setSubtype(clk, ct, 1);
+    assert(clk.typeWord == "Round" && subtypeIndex(clk, ct) == 1);
+    assert(subtypeClass("Clock", "Round") == "RoundClock" && subtypeClass("Clock", "") is null);
+    assert(subtypeClass("Fl_Menu_Bar", "Fl_Sys_Menu_Bar") == "SysMenuBar");
+    assert(subtypePicksClass("Clock") && !subtypePicksClass("ClockOutput"));
+    assert(subtypeFor("ClockOutput", "Round").value == roundClock);
 
     // Every table's default value is one of its items, and lookups by
     // value find the item.

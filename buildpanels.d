@@ -12,7 +12,7 @@
  * without them, so they are made by fluid-bootstrap: Fluid's code
  * generator without the editor (the "bootstrap" configuration in
  * source/fluid/dub.sdl, main() in source/fluid/bootstrap.d). When any
- * panel is missing or older than its .fl (template_panel.fl also
+ * panel is missing or older than its .fl (templates.fl also
  * depends on templates/*.fl), this script builds fluid-bootstrap with
  * the compiler in `DC` (dmd when it is not set), regenerates the stale
  * panels with it and deletes it again. Otherwise it does nothing.
@@ -61,7 +61,7 @@ int main()
     foreach (fl; flFiles)
     {
         string d = genPathFor(fl);
-        bool embedsTemplates = baseName(fl) == "template_panel.fl";
+        bool embedsTemplates = baseName(fl) == "templates.fl";
         if (!exists(d) || timeLastModified(d) < timeLastModified(fl)
             || (embedsTemplates && timeLastModified(d) < newestTemplate))
             stale ~= fl;

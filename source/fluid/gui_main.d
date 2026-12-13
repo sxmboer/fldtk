@@ -66,8 +66,8 @@
  * create widgets, not just edit ones already in the file -- see
  * `addWidget()`'s own doc comment below. A real
  * "Tools" window also exists
- * (`function_panel : makeWidgetBin`,
- * generated from `fluid/panels/function_panel.fl` -- a literal,
+ * (`widget_bin : makeWidgetBin`,
+ * generated from `fluid/panels/widget_bin.fl` -- a literal,
  * geometry-faithful port of FLTK's own `widgetbin_panel`;
  * see that .fl file's own top comment for exactly which buttons
  * were kept/omitted and why). Both paths stay -- the menu remains a
@@ -89,20 +89,19 @@ import fluid.node : Node;
 import fluid.widget_node : WidgetNode;
 import fluid.window_node : WindowNode, isNestedWindow, outermostWindow;
 import fluid.group_node : GroupNode;
-import fluid.code_writer : stripFlPrefix;
+import fluid.code_writer : stripFlPrefix, moduleNameFor;
 import fluid.project_reader : Reader;
 import fluid.project_writer : ProjectWriter;
 import fluid.raw_cpp_guard : looksLikeRawCpp;
 import fluid.canvas : ProjectCanvas;
 import fluid.node_browser : NodeBrowser, nodeBrowserLoadPrefs = loadPrefs;
-import fluid.code_editor : loadCodeEditorPrefs;
-import widget_panel : make_widget_panel, wireEditHooks, widgetPanelLoad = load,
+import fluid.code_viewer : loadCodeEditorPrefs;
+import properties : makePropertiesPanel, wireEditHooks, widgetPanelLoad = load,
     widgetPanelCurrent = current, refreshCodeFromNode, widgetPanelShowBlockPage = showBlockPage, widgetPanelOnBeforeEdit = onBeforeEdit,
     widgetPanelOnEdited = onEdited,
-    widgetPanelOnOpenExternalEditor = onOpenExternalEditor,
     widgetPanelOnBeforeTextEdit = onBeforeTextEdit,
-    overlayCb, okCb, liveModeCb, runCb, helpCb, changeTypeCb, wLiveMode, thePanel, widgetTabs, tabsWizard, widgetTabsRepo, overlayButton,
-    vCodeInput2, vCodeInput3, wCallback, userDataInput;
+    overlayCb, okCb, liveModeCb, runCb, helpCb, changeTypeCb, rebuildCb, wLiveMode, thePanel, widgetTabs, tabsWizard, widgetTabsRepo, overlayButton,
+    vCodeInput2, vCodeInput3, wCallback, bindInput;
 import fluid.factory : createNode, isNodeType;
 import fluid.instantiate : instantiateOne, instantiateChild, instantiateStandalone, idealSizeFor, startsHorizontal, defaultLabelFor, defaultNameFor, LiveTree, loadImageFile, applyMenuItems, applyProperties, scrollOffsetWithin, getTextStuff, hasTextFont, onImageLoadError;
 import fluid.menu_owner_node : MenuOwnerNode;
@@ -125,33 +124,33 @@ import fluid.edit_session : EditSession;
 import fluid.project_history : History;
 import fluid.app_prefs : appPrefs;
 import fluid_icon : makeFluidIcon;
-import about_panel : makeAboutPanel, aboutPanel;
-import template_panel : makeTemplatePanel, templatePanel, templateBrowser,
+import about : makeAboutPanel, aboutPanel;
+import templates : makeTemplatePanel, templatePanel, templateBrowser,
     templateInstance, templateDelete, templateSubmit,
     templateName, templateClear, templateLoad, templateSelectedPath;
 import fluid.compiler_errors : CompilerMessage;
 import fluid.code_block : BlockKind, setBlockText;
 import fluid.code_editing : ceApplyEdit, ceOnBlockEdited, ceOnBlockEntered;
-import code_editor_panel : codeEditorToggleVisibility, codeEditorRefresh, codeEditorRefreshCurrent, codeEditorPanel,
+import code_editor : codeEditorToggleVisibility, codeEditorRefresh, codeEditorRefreshCurrent, codeEditorPanel,
     codeEditorUpdatePosition, codeEditorAutoRefresh, ceOnReveal, ceLoadProject, ceProjectFileText,
-    ceRoots_, ceI18n_, ceDubHeader_, ceSettings_, ceProjectDir_, ceOutputDir_, ceOnSourceChanged, ceOnClearErrors, ceSource;
-import settings_panel : settingsRefreshProject, settingsToggleVisibility, settingsShowShellTab, settingsShowLayoutTab,
+    ceRoots_, ceI18n_, ceDubHeader_, ceSettings_, ceProjectDir_, ceOutputDir_, ceModuleName_, ceOnSourceChanged, ceOnClearErrors, ceSource;
+import settings : settingsRefreshProject, settingsToggleVisibility, settingsShowShellTab, settingsShowLayoutTab,
     layoutRefreshTabIfOpen, layoutSaveUser, guidesButton, restrictedButton, settingsPanel;
-import function_panel : makeWidgetBin, widgetBinPanel, binButtonCb, codeButtonCb, widgetBinToggleVisibility;
+import widget_bin : makeWidgetBin, widgetBinPanel, binButtonCb, codeButtonCb, widgetBinToggleVisibility;
 import fluid.bin_button : BinButton, onWindowDropped, acceptsWidgetDrop;
 import fluid.shell_process;
-import shell_run_window : makeShellRunWindow, showShellRunWindow, shellRunWindow,
+import shell_output : makeShellRunWindow, showShellRunWindow, shellRunWindow,
     shellRunTerminal, shellRunButton;
-import run_window : showRunWindow, runWindow, runTerminal, runStopButton;
+import run_output : showRunWindow, runWindow, runTerminal, runStopButton;
 import fluid.run_program : runStart, runKill, runRunning, onRunOutput;
 import fluid.shell_command;
 import fluid.shell_settings : onProjectShellCommandChanged, onShellListChanged;
 import fluid.code_node : CodeNode;
+import fluid.timer_node : TimerNode;
 import fluid.comment_node : CommentNode;
 import fluid.function_node : FunctionNode;
 import fluid.conditional_node : ConditionalNode;
 import fluid.class_node : ClassNode;
-import fluid.external_code_editor : ExternalCodeEditor;
 import fluid.pixmaps : loadPixmaps, pixmapFor;
 
 private enum SHELF_W = 280;
@@ -174,19 +173,19 @@ private string projectPath_;
 private I18nSettings projectI18n_;
 
 /// Direct read/write access to the live `projectI18n_` for the
-/// Settings dialog's "Locale" tab (`fluid/panels/settings_panel.fl`) --
-/// that panel lives outside the `fluid` package (a plain `settings_
-/// panel` module under `fluid/panels/`, matching every other hand-
+/// Settings dialog's "Locale" tab (`fluid/panels/settings.fl`) --
+/// that panel lives outside the `fluid` package (a plain `settings`
+/// module under `fluid/panels/`, matching every other hand-
 /// written panel companion here) and has no other way to reach this
 /// module's own private state. Returns a pointer so the dialog's own
 /// field callbacks can mutate the struct's members in place, matching
-/// `panels/widget_panel.fl`'s own "read/write shared state directly" idiom
+/// `panels/properties.fl`'s own "read/write shared state directly" idiom
 /// rather than a getter/setter pair per field.
 I18nSettings* projectI18n() { return &projectI18n_; }
 
 /// The project-wide "dub single-file-package header" setting
 /// (`Settings -> Project`'s `dubHeaderButton`, `fluid/panels/
-/// settings_panel.fl`) -- `false` (unchecked) for a brand-new project,
+/// settings.fl`) -- `false` (unchecked) for a brand-new project,
 /// matching `newProject()`'s reset. See `code_writer.d`'s `Writer.
 /// generate()` `dubHeader` parameter for what it actually controls, and
 /// `project_writer.d`/`project_reader.d`'s own `dubHeader`/`dub_header`
@@ -218,7 +217,7 @@ Node[] projectRoots() { return projectRoots_; }
 /// generates `.d` regardless, so FLTK's own "type just the
 /// extension" shorthand (there specifically to keep a `.cxx`/`.h` pair
 /// in sync under one shared basename) has no real use case here with
-/// only one output file to name -- see `settings_panel.fl`'s Project
+/// only one output file to name -- see `settings.fl`'s Project
 /// tab for the user-facing field this backs, and its own top comment
 /// for the fuller reasoning.
 private string codeFileName_;
@@ -253,7 +252,7 @@ private string projectDir_()
 /// nowhere near the size where re-serializing the whole tree per edit
 /// would be a real cost) and by reuse (zero new parse/emit logic
 /// needed). `checkpoint()` is called *before* a mutation (see
-/// `panels/widget_panel.fl`'s `onBeforeEdit`'s own doc comment
+/// `panels/properties.fl`'s `onBeforeEdit`'s own doc comment
 /// on why that timing matters), from every one of this module's own
 /// project-mutating entry points: `addWidget()`, `deleteSelected()`,
 /// and the property panel's own field edits.
@@ -273,7 +272,7 @@ private bool dirty_;
 /// all (confirmed by reading `Window_Node::open_()`/`Project_Reader::
 /// read_project()`: every top-level window shows live, unconditionally,
 /// as soon as it's read), so a project can have any number of these
-/// open simultaneously (`panels/widget_panel.fl` has two, and both must
+/// open simultaneously (`panels/properties.fl` has two, and both must
 /// show correctly, with double-clicking either in the browser opening
 /// the right one).
 private ProjectCanvas[WindowNode] canvases_;
@@ -347,7 +346,7 @@ private void refreshLiveMenu(Node n)
 }
 
 /// Read-only accessor for the Settings dialog's General tab (`fluid/
-/// panels/settings_panel.fl`'s "Use Positioning Guides" checkbox) --
+/// panels/settings.fl`'s "Use Positioning Guides" checkbox) --
 /// that panel lives outside the `fluid` package and has no other way to
 /// reach this module's own private canvas state. Matches the same
 /// toggle the "&Edit/Use Positioning Guides" menu item above already flips; now
@@ -358,7 +357,7 @@ ProjectCanvas canvas() { return activeCanvas(); }
 private NodeBrowser browser_;
 
 /// Read-only accessor for the Settings dialog's "Show Comments in
-/// Browser" checkbox (`fluid/panels/settings_panel.fl`), matching
+/// Browser" checkbox (`fluid/panels/settings.fl`), matching
 /// `canvas()`'s own reasoning just above -- that panel lives outside
 /// the `fluid` package and has no other way to reach this module's own
 /// private `browser_`.
@@ -382,7 +381,7 @@ private bool showGhostedOutline_ = true;
 private bool allowLayout_ = false;
 
 /// Shared body for `&Edit/Hide O&verlays` (FLTK's own `toggle_
-/// overlays()`, `Fluid.cxx`) and `widget_panel.fl`'s own `overlayCb`
+/// overlays()`, `Fluid.cxx`) and `properties.fl`'s own `overlayCb`
 /// (the panel's own "Hide Overlays" button) -- extracted so the two
 /// real triggers for this one toggle can't drift out of sync with each
 /// other (see `runEditor()`'s own `onToggleOverlays` wiring).
@@ -402,7 +401,7 @@ private void toggleOverlays()
 
 /// Read/write accessors for `showGuides_`/`showRestricted_`/
 /// `showGhostedOutline_` -- exposed publicly for multi-window
-/// support: `settings_panel.
+/// support: `settings.
 /// fl`'s own three "Overlays:" checkboxes must not read/write
 /// `canvas().showGuides` etc. directly, which would only touch
 /// whichever single canvas happens to be active and never update
@@ -598,7 +597,7 @@ void runEditor(string[] args)
     // FLTK's real &Edit group exactly for every item this port
     // implements, including `&Delete` (FLTK's own text has no
     // "Selected"), `Show Widget &Bin...` (the window
-    // this opens really is titled "Widget Bin" -- `function_panel.fl`'s
+    // this opens really is titled "Widget Bin" -- `widget_bin.fl`'s
     // own `widgetbin_panel`), and `Show Code Editor`: FLTK's own text
     // genuinely has no `&`-mnemonic on this one item (every other item
     // in this whole menu does; confirmed by reading `Menu.cxx` itself,
@@ -755,17 +754,17 @@ void runEditor(string[] args)
     // or project root" fallback. See `createWindowNode()`'s own doc
     // comment for the full port of `Window_Node::make()`'s logic.
     {
-        int idx = menu.add("&New/&Group/&Window", 0, (w) { createWindowNode(); });
+        int idx = menu.add("&New/&Groups/&Window", 0, (w) { createWindowNode(); });
         addIcon(idx, "Window");
     }
-    newWidgetItem("&New/&Group/&Group", "Group");
-    newWidgetItem("&New/&Group/&Pack", "Pack");
-    newWidgetItem("&New/&Group/F&lex", "Flex");
-    newWidgetItem("&New/&Group/&Tabs", "Tabs");
-    newWidgetItem("&New/&Group/S&croll", "Scroll");
-    newWidgetItem("&New/&Group/Til&e", "Tile");
-    newWidgetItem("&New/&Group/&Wizard", "Wizard");
-    newWidgetItem("&New/&Group/G&rid", "Grid");
+    newWidgetItem("&New/&Groups/&Group", "Group");
+    newWidgetItem("&New/&Groups/&Pack", "Pack");
+    newWidgetItem("&New/&Groups/F&lex", "Flex");
+    newWidgetItem("&New/&Groups/&Tabs", "Tabs");
+    newWidgetItem("&New/&Groups/S&croll", "Scroll");
+    newWidgetItem("&New/&Groups/Til&e", "Tile");
+    newWidgetItem("&New/&Groups/&Wizard", "Wizard");
+    newWidgetItem("&New/&Groups/G&rid", "Grid");
     newWidgetItem("&New/&Buttons/&Button", "Button");
     newWidgetItem("&New/&Buttons/&Return Button", "ReturnButton");
     newWidgetItem("&New/&Buttons/&Light Button", "LightButton");
@@ -778,22 +777,18 @@ void runEditor(string[] args)
     newWidgetItem("&New/&Valuators/Scroll&bar", "Scrollbar");
     newWidgetItem("&New/&Valuators/R&oller", "Roller");
     newWidgetItem("&New/&Valuators/&Dial", "Dial");
-    newWidgetItem("&New/&Valuators/Cloc&k", "Clock");
-    // Not FLTK -- see `fluid.factory`'s own matching registry
-    // comment for why this exists. Placed right next to Clock since FLTK
-    // has no menu precedent of its own to match for this one.
-    newWidgetItem("&New/&Valuators/Clock &Output", "ClockOutput");
     newWidgetItem("&New/&Valuators/Ad&juster", "Adjuster");
     newWidgetItem("&New/&Valuators/&Counter", "Counter");
     newWidgetItem("&New/&Valuators/&Spinner", "Spinner");
+    newWidgetItem("&New/&Valuators/Value O&utput", "ValueOutput");
     newWidgetItem("&New/&Text/&Input", "Input");
     newWidgetItem("&New/&Text/&Output", "Output");
     newWidgetItem("&New/&Text/&Float Input", "FloatInput");
     newWidgetItem("&New/&Text/&Int Input", "IntInput");
-    newWidgetItem("&New/&Text/Value O&utput", "ValueOutput");
     newWidgetItem("&New/&Text/Text Ed&itor", "TextEditor");
     newWidgetItem("&New/&Text/&Markdown Editor", "MarkdownEditor");
     newWidgetItem("&New/&Text/Fil&e Input", "FileInput");
+    newWidgetItem("&New/&Text/&Terminal", "Terminal");
     // Matches FLTK's own dedicated "Menus" group (`New_Menu[]`), all 8
     // entries. The last 4 (`Submenu`/`MenuItem`/
     // `CheckMenuItem`/`RadioMenuItem`) are menu-item-editing node
@@ -816,7 +811,7 @@ void runEditor(string[] args)
     newNodeItem("&New/&Menus/Menu &Item", "MenuItem");
     newNodeItem("&New/&Menus/&Checkbox Menu Item", "CheckMenuItem");
     newNodeItem("&New/&Menus/&Radio Menu Item", "RadioMenuItem");
-    // A dedicated category, matching `function_panel.fl`'s own "Browsers"
+    // A dedicated category, matching `widget_bin.fl`'s own "Browsers"
     // group box.
     newWidgetItem("&New/&Browsers/&Browser", "Browser");
     newWidgetItem("&New/&Browsers/Tre&e", "Tree");
@@ -827,8 +822,10 @@ void runEditor(string[] args)
     newWidgetItem("&New/&Browsers/Ta&ble", "Table");
     newWidgetItem("&New/&Browsers/Te&xt Display", "TextDisplay");
     newWidgetItem("&New/&Other/Bo&x", "Box");
-    newWidgetItem("&New/&Other/&Terminal", "Terminal");
+    newWidgetItem("&New/&Other/Cloc&k", "Clock");
+    newWidgetItem("&New/&Other/Clock &Output", "ClockOutput");
     newWidgetItem("&New/&Other/Pro&gress", "Progress");
+    newNodeItem("&New/&Other/T&imer", "timer");
     {
         // Where the next widget made next to a selected one goes: to its
         // right (the default) or below it (`defaultPositionFor()`).
@@ -898,7 +895,7 @@ void runEditor(string[] args)
     browser_.onContextMenu = (n) { showTreeContextMenu(); };
     shelf_.resizable(browser_);
 
-    // `overlayCb`/`okCb`/`liveModeCb` are `widget_panel.fl`'s own
+    // `overlayCb`/`okCb`/`liveModeCb` are `properties.fl`'s own
     // module-level `void delegate(Widget)` hooks (see that file's
     // "gui_main.d integration surface" comment), implemented here
     // because they need this module's state. Each button's callback
@@ -930,6 +927,10 @@ void runEditor(string[] args)
     runCb = (w) { runProject(); };
     helpCb = (w) { showDocument(referenceDoc, referenceSectionOf(helpNode())[0]); };
     changeTypeCb = (kind) { changeSelectedType(kind); };
+    rebuildCb = (WidgetNode[] nodes) {
+        rebuildCanvasesOf(nodes);
+        projectChanged(Change.structure, Origin.command, cast(Node[]) nodes);
+    };
 
     okCb = (w) {
         import fluid.code_check : codeCheck;
@@ -940,7 +941,7 @@ void runEditor(string[] args)
             if (auto d = codeCheck(vCodeInput2.buffer().text())) { fl.message("Error in code: " ~ d); return; }
             if (auto d = codeCheck(vCodeInput3.buffer().text())) { fl.message("Error in code: " ~ d); return; }
             if (auto d = codeCheck(wCallback.buffer().text())) { fl.message("Error in callback: " ~ d); return; }
-            if (auto d = codeCheck(userDataInput.value())) { fl.message("Error in user_data: " ~ d); return; }
+            if (auto d = codeCheck(bindInput.value())) { fl.message("Error in Bind to: " ~ d); return; }
         }
         thePanel.hide();
     };
@@ -1037,19 +1038,17 @@ void runEditor(string[] args)
     widgetPanelOnEdited = () { projectChanged(Change.properties, Origin.panel); };
     widgetPanelOnBeforeEdit = () { checkpoint(); };
     widgetPanelOnBeforeTextEdit = (Object key) { checkpointTextEdit(key); };
-    widgetPanelOnOpenExternalEditor = (n) { openExternalEditor(n); };
 
-    thePanel = make_widget_panel();
+    thePanel = makePropertiesPanel();
     // Every field on every page records an undo step before its edit
     // and refreshes the canvas and tree after it (`wireEditHooks()` in
-    // `widget_panel.fl`). The bottom bar's buttons are not under
+    // `properties.fl`). The bottom bar's buttons are not under
     // `tabsWizard`, so they are left as they are. A Browse dialog that
     // is cancelled still records an undo step.
     wireEditHooks(tabsWizard);
     // The Grid and Grid Child pages are parked in `widgetTabsRepo`, beside
     // `tabsWizard`, until a grid or a widget in one is selected.
     wireEditHooks(widgetTabsRepo);
-    ExternalCodeEditor.setUpdateTimerCallback(() { externalEditorTimer(); });
 
     // Dropping the Window button on the desktop creates a window there
     // (`Bin_Window_Button`); a window nested in another keeps its place
@@ -1062,7 +1061,7 @@ void runEditor(string[] args)
         if (auto cv = canvases_.get(win, null)) cv.position(x, y);
     };
     acceptsWidgetDrop = (Widget win) => cast(ProjectCanvas) win !is null;
-    // `binButtonCb`/`codeButtonCb` are `function_panel.fl`'s hooks: each
+    // `binButtonCb`/`codeButtonCb` are `widget_bin.fl`'s hooks: each
     // palette button's callback calls whatever they hold when it is
     // clicked.
     binButtonCb = (w) {
@@ -1077,7 +1076,7 @@ void runEditor(string[] args)
         else addWidget(btn.typeName());
     };
     // The palette's "Code" group (Function/Class/Code/Conditional/
-    // Comment) reuses `BinButton`
+    // Comment) and the Timer in "Other" reuse `BinButton`
     // purely for its `typeName()` storage/tooltip -- these buttons are
     // never dragged onto the canvas (there's no live widget to drop),
     // matching FLTK's own real split: the widget-tree buttons use
@@ -1108,6 +1107,7 @@ void runEditor(string[] args)
         ceSettings_ = projectSettings_;
         ceProjectDir_ = projectDir_();
         ceOutputDir_ = projectPath_.length ? dirName(codeFilePath_()) : null;
+        ceModuleName_ = projectPath_.length ? moduleNameFor(codeFilePath_()) : null;
     };
     ceProjectFileText = () => projectFileText();
     ceOnSourceChanged = () { markBuildErrors(); };
@@ -1180,7 +1180,7 @@ void runEditor(string[] args)
     // land at literal screen `(0,0)` -- `fl.window.Window`'s own
     // 2-arg ctor forwards to `this(0, 0, w, h, label)`, not "let the
     // window manager decide" -- and `widgetBinPanel` would sit wherever
-    // `function_panel.fl`'s own leftover, arbitrary `xywh` happens to
+    // `widget_bin.fl`'s own leftover, arbitrary `xywh` happens to
     // be), or the user would have to manually drag every window apart on every
     // single launch. FLTK never has this problem: `Application::
     // position_window()`/`save_position()` (`Fluid.cxx`) explicitly
@@ -1210,14 +1210,14 @@ void runEditor(string[] args)
     // construction, below the widget bin), but do NOT `.show()` it, and
     // do NOT persist its position across sessions -- FLTK's own
     // `Application::quit()` never calls `save_position()` for `the_panel`
-    // either, only for `main_window`/`widgetbin_panel`/`code_editor_panel`.
+    // either, only for `main_window`/`widgetbin_panel`/`code_editor`.
     thePanel.position(SHELF_W + 20, 150);
     forceRealPosition(thePanel);
 
     if (shelfVisible) shelf_.show();
     if (binVisible) widgetBinPanel.show();
 
-    // "Open Previous File on Startup" (`settings_panel.fl`'s General
+    // "Open Previous File on Startup" (`settings.fl`'s General
     // tab, `appPrefs` key `open_previous_file`) -- matches FLTK's
     // own startup check exactly: `Fluid.cxx`'s `if (!c && openlast_
     // button->value() && history.abspath[0][0] && ...)`. Read directly
@@ -1324,7 +1324,7 @@ private void enterLiveResize(ProjectCanvas cv, WidgetNode wn)
 /// and returns whether it should be shown -- this port's counterpart to
 /// FLTK's `Application::position_window()` (`Fluid.cxx`).
 ///
-/// "Remember Window Positions" (`settings_panel.
+/// "Remember Window Positions" (`settings.
 /// fl`'s General tab, `appPrefs` key `prev_window_pos`, default on)
 /// gates the `x`/`y` restore below, matching FLTK's own `if
 /// (prevpos_button->value())` guard around the same two `pos.get()`
@@ -1503,9 +1503,9 @@ private void newProject()
 
 /// `&File/New from &Template...` -- ported from FLTK's
 /// `Application::new_project_from_template()` (`Fluid.cxx`). Shows
-/// `template_panel.fl`'s dialog in "new" mode: a "Blank" row first, then
+/// `templates.fl`'s dialog in "new" mode: a "Blank" row first, then
 /// the saved templates, and the Instance Name field in place of Template
-/// Name. The browser's callback (in `template_panel.fl`) keeps Instance
+/// Name. The browser's callback (in `templates.fl`) keeps Instance
 /// Name inactive for Blank and active for a template. Blank starts an
 /// empty project; a template is loaded as a fresh, not-yet-saved project
 /// (`loadProject(path, asTemplate: true)`), with every `@INSTANCE@` in it
@@ -1916,8 +1916,8 @@ private void applyFileShellAndLayouts(ShellCommand[] shellCommands, LayoutSuite[
 /// `[FunctionNode]`, with each real window one level down as that
 /// Function's own child (see `fluid.function_node`'s own doc comment),
 /// but a project can declare any number of these, one per independently
-/// edited top-level window (`panels/widget_panel.fl` has two: `make_
-/// image_panel()`'s and `make_widget_panel()`'s). Matches real FLTK's
+/// edited top-level window (`panels/properties.fl` has two: `make_
+/// image_panel()`'s and `makePropertiesPanel()`'s). Matches real FLTK's
 /// own behavior, confirmed by reading `Window_Node::open_()`/
 /// `Project_Reader::read_project()`: every top-level `Window_Node`
 /// shows its own live window as soon as it's read, unconditionally --
@@ -2348,8 +2348,6 @@ private void restoreFromText(string text)
         if (!cv.shown()) ensureCanvasVisible(cv);
     }
 
-    closeExternalEditors(); // every Node this restore discards goes with it
-
     projectRoots_ = roots;
     projectI18n_ = i18n;
     projectDubHeader_ = dubHeader;
@@ -2527,27 +2525,6 @@ private void closeProject()
     canvases_.clear();
     activeWindow_ = null;
     projectRoots_ = null;
-
-    closeExternalEditors();
-}
-
-/// Deterministic cleanup (not left to the GC finalizer -- see
-/// `Widget.~this()`'s own established GC-finalizer-hazard note,
-/// CONVENTIONS.md): `closeEditor()` prompts the user if a process is still
-/// running, the same experience switching projects with a live shell
-/// command running would already give via a different path. Shared by
-/// `closeProject()` and `restoreFromText()` -- an undo/redo step
-/// replaces every `Node` in the project (not just window roots), so any
-/// external-editor session keyed by a node this restore is discarding
-/// needs the same forced close a full project switch already gives it,
-/// even though `restoreFromText()` no longer tears down the live
-/// windows themselves (see `ProjectCanvas.rebuildFrom()`'s own doc
-/// comment).
-private void closeExternalEditors()
-{
-    foreach (editor; externalEditors_.byValue())
-        editor.closeEditor();
-    externalEditors_.clear();
 }
 
 /// Creates a new `typeName` node/widget (`typeName` is one of
@@ -2896,7 +2873,7 @@ private void dropWidget(string typeName, Node parent, int x, int y)
 /// from `Window_Node::handle()`'s own `FL_PASTE` image-drop branch:
 /// resolve `absPath` to the project's own directory (matching FLTK's
 /// `Fluid.proj.enter_project_dir(); fl_filename_relative(...); Fluid.
-/// proj.leave_project_dir();`, and `widget_panel.d`'s own manually-typed
+/// proj.leave_project_dir();`, and `properties.d`'s own manually-typed
 /// image-filename fields, which store the identical project-relative
 /// form), store it on the target's own `imageFilename`/`deimageFilename`
 /// (`inactive` picks which), update the live widget's `.image()`/
@@ -3121,7 +3098,7 @@ private void insertIntoGroup(FlGroup parentGroup, Widget widget, int x, int y, b
 
 /// Creates a new non-widget project-structure node -- the widget
 /// palette's "Code" group (Function, Class, Code, Conditional,
-/// Comment) -- and inserts
+/// Comment) and the Timer -- and inserts
 /// it into the project tree. The non-widget counterpart to
 /// `insertWidget()`: these types are never `WidgetNode`s (no live
 /// `fl.widget.Widget`, no xywh, no canvas placement), so there's no
@@ -3130,7 +3107,7 @@ private void insertIntoGroup(FlGroup parentGroup, Widget widget, int x, int y, b
 /// group (a plain click-through-a-shared-callback path, not the
 /// widget-palette's drag-and-drop `Bin_Button` mechanism, even though
 /// this port reuses the `BinButton` class for its `typeName()` storage
-/// -- see `function_panel.fl`'s own top comment).
+/// -- see `widget_bin.fl`'s own top comment).
 ///
 /// Target, matching FLTK's own `AS_LAST_CHILD`/`AFTER_CURRENT`
 /// strategy split (`Node::add_new_widget_from_user()`): if the current
@@ -3224,7 +3201,7 @@ private bool holdsWidgets(Node p)
 /// function without a window, it is made in the group that is current
 /// where the function is called. (A widget added from the widget bin
 /// still gets a window, see `addWidget()`; pasting puts one in a
-/// function.)
+/// function.) A Timer goes where statements or widgets do.
 private bool acceptsNewNode(string typeName, Node p)
 {
     switch (typeName)
@@ -3239,6 +3216,8 @@ private bool acceptsNewNode(string typeName, Node p)
         return holdsStatements(p) || cast(WindowNode) p !is null;
     case "widget":
         return holdsWidgets(p) || holdsStatements(p);
+    case "timer":
+        return holdsStatements(p) || holdsWidgets(p);
     default:
         if (isMenuItemTypeName(typeName))
             return cast(MenuOwnerNode) p !is null || cast(SubmenuNode) p !is null;
@@ -3252,7 +3231,8 @@ private bool acceptsNewNode(string typeName, Node p)
 /// other kind goes to the top level when no such parent exists.
 private bool newNodeNeedsParent(string typeName)
 {
-    return typeName == "Window" || typeName == "widget" || isMenuItemTypeName(typeName);
+    return typeName == "Window" || typeName == "widget" || typeName == "timer"
+        || isMenuItemTypeName(typeName);
 }
 
 /// Where a new node goes: the result of FLTK's `..._Node::make()`
@@ -3332,6 +3312,7 @@ private string nodeKind(Node n)
     if (cast(ConditionalNode) n !is null) return "conditional";
     if (cast(CodeNode) n !is null) return "code";
     if (cast(CommentNode) n !is null) return "comment";
+    if (cast(TimerNode) n !is null) return "timer";
     return "";
 }
 
@@ -3435,8 +3416,9 @@ private bool assistNodeCreation(string typeName)
     string text, create, createMethod;
     switch (typeName == "widget" ? 1 : menuItem ? 2 : 0)
     {
-    case 0: // window
-        text = "A window can only be created inside a function or a class method.\n\n"
+    case 0: // window or timer
+        text = (typeName == "timer" ? "A timer" : "A window")
+            ~ " can only be created inside a function or a class method.\n\n"
             ~ "Would you like to create a new function for it, or cancel and select an existing container?";
         create = "Create a &Function";
         createMethod = inClass ? format("Create a &Method in %s", enclosingClassNode(cur).instanceName) : null;
@@ -3473,7 +3455,7 @@ private bool assistNodeCreation(string typeName)
 
     if (typeName != "widget" && !menuItem)
     {
-        // code, conditional, window: just the function
+        // window, timer: just the function
         selectionOverride_ = createFunctionFor(cur, ret == 2);
     }
     else
@@ -3623,7 +3605,7 @@ unittest
         FlGroup.current(null);
     }
     FlGroup.current(null);
-    make_widget_panel();
+    makePropertiesPanel();
     FlGroup.current(null);
     browser_ = new NodeBrowser(0, 0, 200, 300);
     FlGroup.current(null);
@@ -3789,7 +3771,7 @@ private void placeNewWindowGeometry(WindowNode win)
 }
 
 /// Ported from `Window_Node::make()` (`nodes/Window_Node.cxx`) --
-/// `&New/&Group/&Window`'s and the widget bin's own dedicated
+/// `&New/&Groups/&Window`'s and the widget bin's own dedicated
 /// callback. A window goes where statements go (a Function, or a
 /// Conditional node in one, `acceptsNewNode()`), placed by
 /// `placeNewNode()`; with none above the selection, `assistNodeCreation()`
@@ -3862,7 +3844,7 @@ private WindowNode createWindowNode()
 /// a virtual `Node::open()` purely because C++ needs *some* override
 /// point to reach the one shared `open_panel()` call from `Widget_
 /// Node::open()`/`Function_Node::open()`/every other Code-group node's
-/// own override alike -- fldtk's own `widget_panel.fl`'s `load()`
+/// own override alike -- fldtk's own `properties.fl`'s `load()`
 /// already branches on the node's runtime type internally
 /// (`cast(WidgetNode)`/`cast(FunctionNode)`/etc.), so one plain
 /// function already covers every kind without needing a matching
@@ -4525,9 +4507,16 @@ private void changeSelectedType(string kind)
             changed ~= wn;
         }
 
-    // Rebuild each affected design window from its nodes.
+    rebuildCanvasesOf(changed);
+    projectChanged(Change.structure, Origin.command, cast(Node[]) changed);
+}
+
+/// Builds again, from their nodes, the design windows that hold any of
+/// `nodes`, for a change that gives a widget another class.
+private void rebuildCanvasesOf(WidgetNode[] nodes)
+{
     bool[WindowNode] rebuilt;
-    foreach (wn; changed)
+    foreach (wn; nodes)
     {
         auto win = enclosingWindowNode(wn);
         if (win is null) continue;
@@ -4540,8 +4529,6 @@ private void changeSelectedType(string kind)
         cv.rebuildFrom(top, projectDir_());
         registerNestedCanvases(cv);
     }
-
-    projectChanged(Change.structure, Origin.command, cast(Node[]) changed);
 }
 
 /// The "Change To" submenu for the current selection, as a
@@ -4845,7 +4832,7 @@ private void revealAncestorTabs(Node s, LiveTree live)
 
 /// Triggered by a design window's own clicks. `selected` may contain
 /// more than one node (Ctrl/Shift-click, see `ProjectCanvas`'s own top
-/// comment). Multi-select apply is real: most of `widget_panel.fl`'s
+/// comment). Multi-select apply is real: most of `properties.fl`'s
 /// field callbacks loop the whole selection, matching FLTK's own
 /// real multi-select shape -- a small, FLTK-confirmed set (widget
 /// name, Resizable, Hotspot, Border, window behavior) stays single-target
@@ -4987,7 +4974,7 @@ private void writeProjectTo(string path, bool copy = false)
     // this guards against: `project_writer.d`'s round-trip is
     // deliberately lossy, and saving a raw, unconverted FLTK-C++ `.fl`
     // file (opened only as read-only reference material) through it
-    // once silently corrupted `panels/widget_panel.fl` for real.
+    // once silently corrupted `panels/properties.fl` for real.
     if (looksLikeRawCpp(projectRoots_))
     {
         fl.ask.alert("This project contains raw FLTK C++ (a C preprocessor "
@@ -5066,12 +5053,12 @@ private void writeStringsFile()
 /// action -- ported from FLTK's `Fluid.write_code_files()`. Unlike
 /// `writeStringsFile()`/`saveProject()`, the interactive editor never
 /// had a "generate the real D code and write it to disk" action at all
-/// before this: `code_editor_panel.d`'s own `Writer().generate()` call is
+/// before this: `code_editor.d`'s own `Writer().generate()` call is
 /// display-only (renders into the Code Editor panel's own text buffer,
 /// never touches disk). Default output path/shape matches the headless
 /// `fluid -c` CLI (`fluid.app`'s own `Writer().generate()` call): the
 /// project's own basename with a `.d` extension, alongside the `.fl`
-/// file -- overridable via `codeFileName()` (`settings_panel.fl`'s
+/// file -- overridable via `codeFileName()` (`settings.fl`'s
 /// Project-tab "Code File:" field), the interactive equivalent of that
 /// same CLI's own `-o` flag.
 private void writeCodeFile()
@@ -5100,6 +5087,7 @@ private bool generateCodeFile(bool quiet)
     string outPath = codeFilePath_();
     auto writer = new Writer();
     writer.outputDir = dirName(outPath);
+    writer.moduleName = moduleNameFor(outPath);
     string code;
     try
         code = writer.generate(projectRoots_, projectDir_(), projectI18n_, projectDubHeader_, projectSettings_);
@@ -5124,6 +5112,8 @@ private bool generateCodeFile(bool quiet)
 
         mkdirRecurse(dirName(outPath));
         write(outPath, code);
+        if (!projectDubHeader_)
+            addDubImportLines(writer);
         if (!quiet)
             showCompletionDialog(format("Wrote %s", outPath));
         return true;
@@ -5134,6 +5124,35 @@ private bool generateCodeFile(bool quiet)
         fl.message(format("Can't write %s: %s", outPath, e.msg));
         return false;
     }
+}
+
+/// For a design in a dub project that uses fldtk: adds to its dub.sdl
+/// the lines it lacks for the files the code `writer` just wrote reads
+/// with `import()` (`fluid.dub_project.importSdlLines()`): `-J` for each
+/// folder, and each file as a dependency. Fluid writes the code before
+/// every Run, so dub reads the lines before it builds. A `dub.json` is
+/// not edited.
+private void addDubImportLines(const imported!"fluid.code_writer".Writer writer)
+{
+    import std.array : join;
+    import std.file : exists, readText;
+    import std.path : buildPath;
+    import fluid.dub_project : addSdlLines, fldtkFolder, findDubProject, importSdlLines, sdlUsesFldtk;
+
+    if (writer.importFiles.length == 0) return;
+    string fldtkDir = fldtkFolder(projectDir_());
+    if (fldtkDir is null) return;
+    string root = findDubProject(projectDir_(), fldtkDir);
+    if (root is null) return;
+    string sdlPath = buildPath(root, "dub.sdl");
+    if (!exists(sdlPath)) return;
+    string sdl = readText(sdlPath);
+    if (!sdlUsesFldtk(sdl)) return;
+    string[] added;
+    string text = addSdlLines(sdl, importSdlLines(root, writer.importDirs, writer.importFiles), added);
+    if (added.length == 0) return;
+    write(sdlPath, text);
+    writefln("fluid: added to %s:\n    %s", sdlPath, added.join("\n    "));
 }
 
 /**
@@ -5494,7 +5513,7 @@ private void refreshSettingsProjectFields()
  * File > Run (F5), and the Run button of the properties panel: saves
  * the project, writes the code file, builds the program with `dub
  * build` and starts it, with the output of both in the Run window
- * (`panels/run_window.fl`). A program still running from the last Run
+ * (`panels/run_output.fl`). A program still running from the last Run
  * is ended first.
  *
  * A design with the dub single-file-package header on is built from
@@ -5766,7 +5785,7 @@ private void collectBuildErrors()
 /// and when those Settings change.
 void markBuildErrors()
 {
-    import fluid.code_editor : CodeEditor, ErrorMark;
+    import fluid.code_viewer : CodeEditor, ErrorMark;
     import fluid.compiler_errors : lineOffset;
     import std.ascii : isAlphaNum;
 
@@ -5805,7 +5824,7 @@ void markBuildErrors()
 /// of the Code Editor: its Clear Errors button.
 private void clearBuildErrors()
 {
-    import fluid.code_editor : CodeEditor;
+    import fluid.code_viewer : CodeEditor;
 
     buildErrors_ = null;
     builtCode_ = null;
@@ -5891,7 +5910,7 @@ private void showCompilerMessage(CompilerMessage m)
     import std.file : exists, readText;
     import std.path : absolutePath, buildNormalizedPath, dirName, filenameCmp;
     import fluid.code_writer : Writer;
-    import fluid.code_editor : CodeEditor;
+    import fluid.code_viewer : CodeEditor;
     import fluid.code_piece : Piece, joinPieces, nodeAt;
     import fluid.compiler_errors : lineOffset;
 
@@ -5907,6 +5926,7 @@ private void showCompilerMessage(CompilerMessage m)
     {
         auto writer = new Writer();
         writer.outputDir = dirName(codePath);
+        writer.moduleName = moduleNameFor(codePath);
         pieces = writer.generatePieces(projectRoots_, projectDir_(), projectI18n_, projectDubHeader_, projectSettings_);
         code = joinPieces(pieces);
         onDisk = readText(codePath);
@@ -5962,7 +5982,7 @@ private string programPath(string[] args, string workDir)
 }
 
 
-/// "Show Completion Dialogs" (`settings_panel.fl`'s General tab,
+/// "Show Completion Dialogs" (`settings.fl`'s General tab,
 /// `appPrefs` key `show_completion_dialogs`, default on) -- ported
 /// from FLTK's own `completion_button->value()` check, present at
 /// the tail of both `Fluid.write_code_files()` and `Project::write_
@@ -6045,147 +6065,9 @@ private void wireShellProcess()
     fluid.shell_process.onDone = (success) {
         shellRunTerminal.append("... END SHELL COMMAND ...\n");
         shellRunButton.activate();
-        shellRunWindow.label("FLUID Shell");
+        shellRunWindow.label("Shell Command Output");
         fl.beep();
     };
-}
-
-/// Reads `appPrefs`'s own `"external_editor_command"` key directly --
-/// mirrors FLTK's `Fluid.external_editor_command`, but there's no
-/// single owning object to read a field off of here the way there is
-/// in FLTK's `Application` class, so this (and `useExternalEditor()`
-/// below) just reads the same key `settings_panel.fl`'s own
-/// `editorCommandField`/`useExternalEditorButton` write, the same "read
-/// straight from `appPrefs`, no widget round-trip" shape `fluid.shell_
-/// command.ShellCommand.run()` already established for
-/// `shellDontShowTerminal`.
-private string externalEditorCommand()
-{
-    string s;
-    appPrefs.get("external_editor_command", s, "");
-    return s;
-}
-
-/// ditto -- `"use_external_editor"`.
-private bool useExternalEditor()
-{
-    int b;
-    appPrefs.get("use_external_editor", b, 0);
-    return b != 0;
-}
-
-/// One `ExternalCodeEditor` per code-bearing `Node` that's ever had one
-/// opened, kept here (not on the `Node` itself) since `fluid.node`/
-/// `fluid.*_node` deliberately stay free of any `import fl` at all
-/// (the same architectural line `fluid.instantiate.LiveTree` already
-/// draws, see that struct's own doc comment) -- `ExternalCodeEditor`
-/// itself pulls in `fl.ask`/`fl.core`. Entries persist across
-/// selection changes (an editor stays open, and keeps being polled,
-/// even after the user selects a different node in the tree) but not
-/// across projects -- `closeProject()` clears the table, matching
-/// FLTK's own per-`Code_Node` `editor_` member's lifetime (dies
-/// with the node).
-private ExternalCodeEditor[Node] externalEditors_;
-
-/// `widgetPanelOnOpenExternalEditor`'s target -- ported from FLTK's
-/// `Code_Node::open()`, but as an explicit button rather than
-/// FLTK's overload-the-same-"open"-gesture design: this port's
-/// property panel always shows the inline `codeField_` editor (there's
-/// no separate FLTK-style fallback panel to switch away from), so
-/// "use an external editor instead" needs its own affordance rather
-/// than a global on/off flag silently changing what a click on the
-/// node does.
-private void openExternalEditor(Node n)
-{
-    if (!useExternalEditor())
-    {
-        fl.message("External editor use is turned off.\nEnable \"Use for Code Nodes\" in Settings -> General first.");
-        return;
-    }
-    string cmd = externalEditorCommand();
-    if (cmd.length == 0)
-    {
-        fl.message("No external editor command is configured.\nSet one in Settings -> General -> External Editor.");
-        return;
-    }
-
-    auto existing = n in externalEditors_;
-    ExternalCodeEditor editor;
-    if (existing is null)
-    {
-        editor = new ExternalCodeEditor();
-        externalEditors_[n] = editor;
-    }
-    else
-        editor = *existing;
-
-    // openEditor() itself pops an "Editor Already Open" alert and
-    // returns 0 (not an error) if this same instance is already
-    // editing -- nothing extra needed here for that case.
-    editor.openEditor(cmd, n.instanceName);
-}
-
-/// `ExternalCodeEditor.setUpdateTimerCallback()`'s target, registered
-/// once in `runEditor()` -- ported from FLTK's `Fluid.cxx`'s own
-/// `external_editor_timer()`. Walks the whole project tree (not just
-/// the currently-selected node -- an editor can stay open on a node
-/// the user has since navigated away from) looking for external-editor
-/// changes to pull in, then re-arms itself while any editor across the
-/// whole project is still open, matching FLTK's own "recheck after
-/// reaping, in case reaping just closed the last one" comment.
-private void externalEditorTimer()
-{
-    if (ExternalCodeEditor.editorsOpen() > 0)
-    {
-        bool modified;
-        foreach (root; projectRoots_)
-            modified |= pollExternalEditors(root);
-        if (modified)
-            projectChanged(Change.code);
-    }
-    if (ExternalCodeEditor.editorsOpen() > 0)
-        fl.core.repeatTimeout(2.0, () { externalEditorTimer(); });
-}
-
-/// Recursive half of `externalEditorTimer()` -- for every code-bearing
-/// node (`CodeNode`, matching
-/// `panels/widget_panel.fl`'s Code page) with an open editor:
-/// pulls in a changed file's text (`ExternalCodeEditor.handleChanges()`,
-/// writing straight to `n.instanceName` -- Save reads the in-memory
-/// tree directly, so this alone is enough for the change to survive a
-/// save regardless of whether the panel is displaying this node right
-/// now), refreshes the property panel's own code buffer if `n` happens
-/// to be the currently-loaded node, and reaps the editor if it's
-/// exited in the meantime (FLTK's own belt-and-suspenders
-/// `is_editing()`-then-`reap_editor()` pair, in case the process died
-/// between polls without going through `reapEditor()`'s own exit path
-/// first). Returns whether anything changed, so the caller only marks
-/// the project dirty/redraws once, not per node.
-private bool pollExternalEditors(Node n)
-{
-    bool modified;
-
-    if (cast(CodeNode) n !is null)
-    {
-        auto existing = n in externalEditors_;
-        if (existing !is null)
-        {
-            auto editor = *existing;
-            string code;
-            if (editor.handleChanges(code) == 1)
-            {
-                n.instanceName = code;
-                modified = true;
-            }
-            if (editor.isEditing())
-                editor.reapEditor();
-        }
-    }
-
-    foreach (c; n.children)
-        modified |= pollExternalEditors(c);
-
-    return modified;
 }
 
 /// Opens `history_.abspath[i]` (a no-op if that slot is empty),
@@ -6258,7 +6140,7 @@ private void doQuit()
 /// of whichever submenu the path resolves into. Observably equivalent
 /// to FLTK's hide-empty-slots behavior (no visible entry for an
 /// empty slot either way), just built differently.
-/// The Settings dialog's "# Recent Files:" spinner (`settings_panel.
+/// The Settings dialog's "# Recent Files:" spinner (`settings.
 /// fl`'s General tab) calls this after changing `appPrefs`'s own
 /// `recent_files` key -- matches FLTK's own `recent_spinner`
 /// callback exactly (`Fluid.preferences.set("recent_files", ...);
@@ -6398,7 +6280,7 @@ private string[] layoutSuiteMenuPaths_;
 /// itself -- same "remove the old tracked paths, re-`add()` from the
 /// live list" shape as `rebuildShellMenu()` just above, needed once
 /// `layoutList.add()`/`rename()`/`remove()` (Settings dialog Layout
-/// tab, `settings_panel.fl`) can actually change what suites exist,
+/// tab, `settings.fl`) can actually change what suites exist,
 /// unlike this menu's own old hardcoded "&FLTK"/"&Grid" pair. Called
 /// once at startup and after every structural `layoutList` change
 /// (add/rename/remove/storage-switch/suite-select/load), from either
@@ -6454,7 +6336,7 @@ private void delegate(Widget) layoutSuiteMenuCallback(int i)
 /// (suite/preset radios): persists the new selection, refreshes the
 /// Settings dialog's Layout tab if it's open, and re-syncs this menu's
 /// own checkmarks. The Settings dialog's own Layout-tab callbacks
-/// (`settings_panel.fl`) call `rebuildLayoutMenu()` directly instead
+/// (`settings.fl`) call `rebuildLayoutMenu()` directly instead
 /// (they already know the dialog is open, no `layoutRefreshTabIfOpen()`
 /// guard needed there).
 private void layoutMenuChanged()
@@ -6464,7 +6346,7 @@ private void layoutMenuChanged()
     rebuildLayoutMenu();
 }
 
-/// `&Help/&About` -- `fluid/panels/about_panel.fl`'s own generated
+/// `&Help/&About` -- `fluid/panels/about.fl`'s own generated
 /// `makeAboutPanel()` doesn't call `.show()` itself (matching FLTK's
 /// identical convention: a named Function only builds the window,
 /// leaving showing it to the caller -- see `code_writer.d`'s own
@@ -6639,7 +6521,7 @@ unittest
     import fluid.widget_node : WidgetNode;
     import std.file : getcwd;
     import std.path : buildPath;
-    import widget_panel : makeImagePanel, imagePanelWindow, imagePanelImageW;
+    import properties : makeImagePanel, imagePanelWindow, imagePanelImageW;
 
     FlGroup.current(null);
 
@@ -6659,7 +6541,7 @@ unittest
     live.widgetOf[n] = box;
     live.nodeOf[box] = n;
 
-    make_widget_panel();
+    makePropertiesPanel();
     widgetPanelLoad([cast(Node) n], live, ".");
     makeImagePanel();
     wireEditHooks(imagePanelWindow);
@@ -6677,7 +6559,7 @@ unittest
     // A text editor in the panel is a group (it holds its scrollbars); its
     // own callback still goes through the edit hooks.
     FlGroup.current(null);
-    make_widget_panel();
+    makePropertiesPanel();
     bool hooked;
     auto saved = widgetPanelOnBeforeTextEdit;
     widgetPanelOnBeforeTextEdit = (Object key) { hooked = true; };
@@ -6693,9 +6575,9 @@ unittest
     // The Grid tab's fields go through the edit hooks too (undo step,
     // modified flag, and the live grid laid out again), although the
     // page waits outside `tabsWizard` until a grid is selected.
-    import widget_panel : widgetTabGrid;
+    import properties : widgetTabGrid;
     FlGroup.current(null);
-    make_widget_panel();
+    makePropertiesPanel();
     bool hooked;
     auto saved = widgetPanelOnBeforeEdit;
     widgetPanelOnBeforeEdit = () { hooked = true; };

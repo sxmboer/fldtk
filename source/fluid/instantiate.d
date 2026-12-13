@@ -9,7 +9,7 @@
  * Covers the same ~40 widget
  * types `factory.d` registers, and the property subset
  * `applyProperties()` applies -- growing alongside
- * `panels/widget_panel.fl`'s own matching edit fields (xywh/label/box/color/
+ * `panels/properties.fl`'s own matching edit fields (xywh/label/box/color/
  * selection color/hide/deactivate/tooltip, labelfont/labelsize,
  * down_box/labeltype/align/when, resizableFlag, labelcolor/text font-size-color/label
  * margins/compact -- see `applyProperties()`'s own comments for the
@@ -50,7 +50,7 @@
  */
 module fluid.instantiate;
 
-import fluid.subtypes : subtypeFor;
+import fluid.subtypes : subtypeClass, subtypeFor;
 import fl;
 import std.path : buildPath;
 import std.format : format;
@@ -188,6 +188,7 @@ static this()
     reg("Clock", (x, y, w, h, l) => new FlClock(x, y, w, h, l));
     reg("Clock_Output", (x, y, w, h, l) => new ClockOutput(x, y, w, h, l));
     registry["ClockOutput"] = (x, y, w, h, l) => new ClockOutput(x, y, w, h, l);
+    registry["RoundClock"] = (x, y, w, h, l) => new RoundClock(x, y, w, h, l);
     reg("Adjuster", (x, y, w, h, l) => new Adjuster(x, y, w, h, l));
     reg("Counter", (x, y, w, h, l) => new Counter(x, y, w, h, l));
     reg("Spinner", (x, y, w, h, l) => new Spinner(x, y, w, h, l));
@@ -231,7 +232,7 @@ static this()
     // Output above.
     reg("File_Input", (x, y, w, h, l) {
         auto o = new FileInput(x, y, w, h, l !is null ? l : "file:");
-        o.value("/usr/include/FL/Fl.H");
+        o.value("/home/user/notes.txt");
         return o;
     });
     registry["FileInput"] = registry["Fl_File_Input"];
@@ -283,14 +284,7 @@ static this()
     });
     registry["FileBrowser"] = registry["Fl_File_Browser"];
     reg("Table", (x, y, w, h, l) => new TableProxy(x, y, w, h, l));
-    // FLTK's own factory.cxx sets a 50% default value so a freshly-
-    // dropped progress bar shows a visible fill instead of looking empty
-    // (Fl_Progress's own default value is 0).
-    reg("Progress", (x, y, w, h, l) {
-        auto p = new Progress(x, y, w, h, l);
-        p.value(50.0f);
-        return p;
-    });
+    reg("Progress", (x, y, w, h, l) => new Progress(x, y, w, h, l));
 
     reg("Menu_Button", (x, y, w, h, l) => new MenuButton(x, y, w, h, l));
     registry["MenuButton"] = (x, y, w, h, l) => new MenuButton(x, y, w, h, l);
@@ -322,23 +316,23 @@ static this()
     // *children*, never for those node kinds.
 }
 
-/// Public, not `private`: reused by `widget_panel.fl`'s own "Box"/
+/// Public, not `private`: reused by `properties.fl`'s own "Box"/
 /// "Down Box" dropdowns (both need the same `.fl` boxtype-keyword ->
 /// real `Boxtype` mapping -- one to *apply* it live, the other to
 /// *offer* and apply it from the UI -- no reason for a second,
 /// separately-maintained copy of the same table), and by
-/// `panels/widget_panel.fl`'s own generated code too -- that file
+/// `panels/properties.fl`'s own generated code too -- that file
 /// compiles as a bare top-level module (no `module fluid.xxx;`
 /// statement, matching every other generated `panels/*.d` file, see
 /// `code_writer.d`'s own module-header note), not a member of the
-/// `fluid` package the way `widget_panel.d`/`factory.d` are, so this
+/// `fluid` package the way `properties.d`/`factory.d` are, so this
 /// needs `package(fluid)` visibility, not just same-package access.
 /// Covers all 68 real `Boxtype` values: every `fl.enumerations.Boxtype` member
 /// except the 2 sentinels (`freeBoxtype`/`maxBoxtype`, neither a real
 /// selectable boxtype) is mapped, matching FLTK's own full
 /// `boxmenu[]` coverage (`nodes/Widget_Node.cxx`) -- FLTK splits
 /// those into two `FL_SUBMENU`s ("boxes"/"frames"); this port keeps a
-/// single flat, alphabetically-sorted list (`widget_panel.fl`'s
+/// single flat, alphabetically-sorted list (`properties.fl`'s
 /// own `boxtypeNames`) rather than porting that submenu structure too.
 immutable Boxtype[string] boxtypeMap;
 
@@ -554,7 +548,7 @@ void markResizable(WidgetNode wn, bool on, ref LiveTree live)
 /// Registers everything it builds into `live`, the same as either of
 /// those two.
 ///
-/// Backs Live Resize (`widget_panel.fl`'s `liveModeCb()`) -- ported
+/// Backs Live Resize (`properties.fl`'s `liveModeCb()`) -- ported
 /// from FLTK's own `Node::enter_live_mode()`, but as one function
 /// rather than a virtual method overridden per node kind
 /// (`Group_Node`/`Grid_Node`/`Flex_Node`/`Tabs_Node`/`Scroll_Node`/
@@ -587,7 +581,7 @@ void markResizable(WidgetNode wn, bool on, ref LiveTree live)
 /// Three of FLTK's own per-kind overrides do something genuinely
 /// special beyond generic construction, none of it reproduced here:
 /// `Tabs_Node` re-selects the clone's active tab to match the original
-/// (`widget_panel.fl`'s own `liveModeCb()` handles this instead, using
+/// (`properties.fl`'s own `liveModeCb()` handles this instead, using
 /// `liveTree_` to read the *original* live `Tabs`' current page --  a
 /// property-panel-level concern, not this function's own construction
 /// job); `Scroll_Node` calls `show()` on the fresh `Fl_Scroll` before
@@ -620,7 +614,7 @@ Widget instantiateStandalone(Node n, ref LiveTree live, string projectDir = ".")
     if (leaf is null)
         return null; // Function, Code, Conditional, Comment, MenuItem: nothing to build
 
-    auto ctor = leaf.typeName in registry;
+    auto ctor = constructorFor(leaf);
     if (ctor is null)
         return null;
 
@@ -750,7 +744,7 @@ package(fluid) void instantiateChild(Node n, ref LiveTree live, string projectDi
     if (wn is null)
         return; // Function, Code, Comment, MenuItem: no live widget
 
-    auto ctor = wn.typeName in registry;
+    auto ctor = constructorFor(wn);
     if (ctor is null)
         return; // not yet in this registry -- silently skip, matching
                 // factory.d's own "grows one type at a time" convention
@@ -960,7 +954,7 @@ private void applyFlexFixedSizes(FlexNode fn, Flex f)
 /// `FlGroup.add()` explicitly.
 Widget instantiateOne(WidgetNode wn, string projectDir = ".")
 {
-    auto ctor = wn.typeName in registry;
+    auto ctor = constructorFor(wn);
     if (ctor is null)
         return null;
 
@@ -1087,7 +1081,7 @@ Widget defaultWidgetFor(WidgetNode n)
     Widget w;
     if (cast(WindowNode) n !is null)
         w = new Window(100, 100);
-    else if (auto ctor = n.typeName in registry)
+    else if (auto ctor = constructorFor(n))
         w = (*ctor)(0, 0, 100, 100, null);
     if (w is null) return null;
     if (auto g = cast(FlGroup) w) g.end();
@@ -1100,6 +1094,37 @@ Widget defaultWidgetFor(WidgetNode n)
     }
     defaultWidgets_[key] = w;
     return w;
+}
+
+/**
+ * The registry entry that makes `wn`'s widget: the class its subtype
+ * picks (`RoundClock` for a Round Clock) when the registry has it, else
+ * its own kind's. Null when neither is registered.
+ */
+private auto constructorFor(WidgetNode wn)
+{
+    if (auto c = subtypeClass(wn.typeName, wn.typeWord))
+        if (auto p = c in registry)
+            return p;
+    return wn.typeName in registry;
+}
+
+/**
+ * Whether `fl.bind` can bind `w`: a Tabs, or a widget with a `value()` it
+ * can read and set, the same test `bind()` makes when the program is
+ * compiled. The list holds the classes that have one: valuators,
+ * spinners, progress bars, buttons, text fields, browsers, menus and
+ * choices, input choices, clocks and the HTML and Markdown views.
+ */
+bool widgetCanBind(Widget w)
+{
+    if (w is null) return false;
+    if (cast(Tabs) w) return true;
+    foreach (T; AliasSeq!(Valuator, Spinner, Progress, Button, Input_, Browser,
+        Menu_, InputChoice, ClockOutput, HtmlView, MarkdownView, MarkdownEditor))
+        static if (__traits(compiles, (T t) { auto v = t.value(); t.value(v); }))
+            if (cast(T) w) return true;
+    return false;
 }
 
 /**
@@ -1176,6 +1201,10 @@ void clearDefaultProperties(WidgetNode n)
     else if (auto sp = cast(Spinner) d)
     {
         minimum = sp.minimum(); maximum = sp.maximum(); step = sp.step(); value = sp.value();
+    }
+    else if (auto pr = cast(Progress) d)
+    {
+        minimum = pr.minimum(); maximum = pr.maximum(); step = double.nan; value = pr.value();
     }
     else
     {
@@ -1254,7 +1283,7 @@ private void setTextSize(Widget w, int size)
 /// does; defaults to "." since most callers (a freshly palette-created
 /// widget, every existing unittest) never have an image set anyway.
 ///
-/// Public (not `private`) so `widget_panel.d`'s `syncCurrentToLive()`
+/// Public (not `private`) so `properties.d`'s `syncCurrentToLive()`
 /// can call it too, as a live model->widget re-sync after every panel
 /// edit -- the same single place every property gets applied,
 /// reused for "re-apply after an edit" instead of only "apply once at
@@ -1284,7 +1313,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
 
     // Unconditional, unlike most other fields below -- `n.label` is
     // already "" whenever `!n.hasLabel` (every writer of these two
-    // fields sets them together, e.g. `widget_panel.fl`'s own
+    // fields sets them together, e.g. `properties.fl`'s own
     // `wpGuiLabel` callback: `wn.hasLabel = v.length > 0`), so this
     // correctly clears the live widget's label too when the user
     // deletes it entirely. Gating this behind `if (n.hasLabel)` (the
@@ -1319,7 +1348,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     if (n.color != -1) w.color(cast(Color) n.color);
     if (n.selectionColor != -1) w.selectionColor(cast(Color) n.selectionColor);
 
-    // labelfont/labelsize: added alongside panels/widget_panel.fl's own
+    // labelfont/labelsize: added alongside panels/properties.fl's own
     // matching edit fields so a
     // project loaded with either already set (e.g. radio.fl's own
     // `labelfont 1` rows) renders correctly on the canvas from the
@@ -1328,7 +1357,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     if (n.labelfont >= 0) w.labelfont(cast(Font) n.labelfont);
     if (n.labelsize >= 0) w.labelsize(n.labelsize);
 
-    // down_box/labeltype/align/when: added alongside panels/widget_panel.fl's
+    // down_box/labeltype/align/when: added alongside panels/properties.fl's
     // own "Widget Style" section, same reasoning as labelfont/labelsize just above -- a
     // project loaded with any of these already set renders correctly
     // from the start.
@@ -1344,10 +1373,6 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
         if (auto p = n.labeltype in labeltypeMap)
             w.labeltype(*p);
     if (n.alignRaw >= 0) w.alignment(cast(Align) n.alignRaw);
-    // `whenRaw` was already parsed by `project_reader.d` and round-tripped by
-    // `project_writer.d`, but `code_writer.d`'s D-codegen path silently
-    // dropped it until the same pass that added this line -- see that
-    // file's own `writeCommonProps()` comment for the full story.
     if (n.whenRaw >= 0) w.when(cast(When) n.whenRaw);
 
     // labelcolor/text font-size-color/label margins/compact: the
@@ -1386,7 +1411,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     // expression there, e.g. a named constant -- matching `shortcutRaw`'s
     // own documented "not a value this generator can evaluate" limit,
     // see this module's own top comment), so this can't unconditionally
-    // apply them the way a real int/enum field can. But `widget_panel.
+    // apply them the way a real int/enum field can. But `properties.
     // fl`'s own "Values:" group (`valuesMinimum`/`valuesMaximum`/
     // `valuesStep`/`valuesValue`) is a plain numeric `ValueInput`
     // quartet that only ever writes `to!string(aDouble)` into these
@@ -1404,7 +1429,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     // dispatch through in this port either, matching FLTK's own
     // separate class hierarchy). `value` additionally applies to
     // `Button` -- its own checked/down state, sharing this
-    // exact same `.fl` property and `widget_panel.fl` field with
+    // exact same `.fl` property and `properties.fl` field with
     // Valuator/Spinner (see the `else if (auto btn = cast(Button) w)`
     // branch just below for the full writeup), matching FLTK's own
     // `Widget_Node::read_property()`/`widget_panel.cxx` "Value:" field,
@@ -1449,11 +1474,18 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
                 else spinner.value(v);
             }
         }
+        else if (auto pr = cast(Progress) w)
+        {
+            double v;
+            if (n.hasMinimum && tryParseDouble(n.minimumRaw, v)) pr.minimum(cast(float) v);
+            if (n.hasMaximum && tryParseDouble(n.maximumRaw, v)) pr.maximum(cast(float) v);
+            if (n.hasValue && tryParseDouble(n.valueRaw, v)) pr.value(cast(float) v);
+        }
         else if (auto btn = cast(Button) w)
         {
             // A `Button`'s own `value` (its checked/down state) shares
             // the exact same `.fl` "value N" property and the exact
-            // same `widget_panel.fl` "Values:" `valuesValue` field as
+            // same `properties.fl` "Values:" `valuesValue` field as
             // Valuator/Spinner above -- matches FLTK's own
             // `Widget_Node::read_property()` (`atoi(value)` for
             // `is_button()`, `strtod()` for a `Valuator`/`Spinner`) and
@@ -1476,7 +1508,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     // (`strtol(f.read_word(), nullptr, 0)` / `f.write_string("shortcut
     // 0x%x", ...)`), never an arbitrary expression -- this port's own
     // `shortcutRaw` matches exactly (`widget_node.d`'s own doc comment:
-    // "a raw int/hex literal"), and `widget_panel.fl`'s own `wpGuiShortcut`
+    // "a raw int/hex literal"), and `properties.fl`'s own `wpGuiShortcut`
     // field (a real keystroke-capturing `ShortcutButton`, matching
     // FLTK's own `wp_gui_shortcut`) only ever writes `format("0x%x",
     // sc)` into it. So the same best-effort literal parse `value`/
@@ -1513,7 +1545,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     // "turn it on" half a one-shot fresh-construction call would need
     // -- this function also now doubles as the live model->widget
     // re-sync path the property panel calls after every edit (see
-    // `widget_panel.d`'s `syncCurrentToLive()`), where a field can
+    // `properties.d`'s `syncCurrentToLive()`), where a field can
     // toggle back off just as easily as it toggled on (e.g.
     // unchecking "Visible" after it was already hidden once).
     // Gated on `applyXywh` -- the same flag that already means "this
@@ -1545,7 +1577,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     // real both for the generated-D codegen path (`code_writer.d`'s own
     // trailing `.scale(...)` call, ported from `Widget_Image::write_
     // code()`) and applied here: a `.fl` file with a real
-    // `scale_image {w h}` (e.g. `settings_panel.fl`'s own tab icons,
+    // `scale_image {w h}` (e.g. `settings.fl`'s own tab icons,
     // `pixmaps/*_64.svg` scaled down to `{36 24}`) generates correctly-
     // sized code and shows the image at that size on the
     // live canvas too. Same "0 falls back to the image's own
@@ -1575,7 +1607,7 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
         if (w.parent() !is null) w.parent().redraw();
     }
 
-    // resizableFlag: added alongside panels/widget_panel.fl's own
+    // resizableFlag: added alongside panels/properties.fl's own
     // "Attributes:" section. `w.parent()` is already the ambient live group by this
     // point -- every widget ctor auto-adds itself to `FlGroup.current()`
     // before `applyProperties()` ever runs (see `fl.widget.Widget`'s
@@ -1809,7 +1841,7 @@ shared static this()
 /// "not worth a shared table" precedent elsewhere in this port). `null`
 /// for an unrecognized extension -- the caller just skips setting the
 /// image rather than erroring the whole canvas render. `package(fluid)`,
-/// not `private`: `panels/widget_panel.fl`'s own "Image:"/"Inactive:" fields
+/// not `private`: `panels/properties.fl`'s own "Image:"/"Inactive:" fields
 /// reuse this directly to live-apply an edit, matching `boxtypeMap`'s
 /// own visibility widening for the same "one copy, two consumers"
 /// reason.
@@ -2499,7 +2531,7 @@ unittest
 {
     // Regression coverage for the missing-sentinel case in
     // `fontMenuItems()`/`colorMenuItems()` -- exercises the
-    // exact live-canvas call `widget_panel.d`'s own construction makes
+    // exact live-canvas call `properties.d`'s own construction makes
     // (`instantiateOne()` -> `applyMenuItems()` -> `m.menu(fontMenuItems())`),
     // attaching the result to a live `Menu_` rather than only checking
     // generated *text*, which `code_writer.d`'s own tests for

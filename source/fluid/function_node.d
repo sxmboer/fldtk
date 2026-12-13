@@ -16,18 +16,22 @@ import fluid.project_reader : Reader;
 
 class FunctionNode : Node
 {
+    /// `.fl` property `attributes`: D attributes written before the
+    /// return type, such as `override`, `static` or `@safe`.
+    string attributes;
+
     string returnType;
 
     /// `.fl` flags `private`/`protected` (public, the default, writes
     /// nothing). In a class: the method's protection attribute. Outside
-    /// one: `private` makes the function module-private (FLTK's
-    /// `static`); `protected` (the panel's "local") declares nothing
-    /// extra, as the function "may be declared elsewhere".
+    /// one: `private` makes the function module-private; `protected`
+    /// means the same as public there.
     Access access = Access.public_;
 
-    /// `.fl` flag `C`: FLTK's `declare "C"`, a C-linkage function,
-    /// generated as `extern (C)`. Only meaningful outside a class.
-    bool declareC;
+    /// The `.fl` flag `C` of older files, C linkage; `Reader.readProject()`
+    /// turns it into `extern (C)` in `attributes` once the whole tree is
+    /// read.
+    package bool cLinkage;
 
     override bool canHaveChildren() const { return true; }
 
@@ -37,6 +41,9 @@ class FunctionNode : Node
         {
         case "return_type":
             returnType = r.readValue();
+            return true;
+        case "attributes":
+            attributes = r.readValue();
             return true;
         case "private":
             // A bare flag, like "open"/"selected" -- consumes no value.
@@ -53,7 +60,7 @@ class FunctionNode : Node
             access = Access.protected_;
             return true;
         case "C":
-            declareC = true;
+            cLinkage = true;
             return true;
         default:
             return super.readProperty(r, name);

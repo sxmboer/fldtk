@@ -596,8 +596,8 @@ final class GdiPlusGraphicsDriver : GdiGraphicsDriver
  * on exit" precedent.
  */
 private enum GdiplusState { closed, startup, open, shutdown }
-private GdiplusState gdiplusState_ = GdiplusState.closed;
-private size_t gdiplusToken_;
+private __gshared GdiplusState gdiplusState_ = GdiplusState.closed;
+private __gshared size_t gdiplusToken_;
 
 package(fl) GdiGraphicsDriver createGraphicsDriver()
 {

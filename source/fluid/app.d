@@ -2,7 +2,7 @@
  * Fluid, FLTK's UI designer, ported to emit D source files -- and, as
  * of the "Fluid Phase 1" plan, a real (if deliberately thin) start on
  * the interactive GUI editor too (`fluid.gui_main`/`fluid.canvas`/
- * `fluid.node_browser`/`panels/widget_panel.fl`/`fluid.instantiate`/
+ * `fluid.node_browser`/`panels/properties.fl`/`fluid.instantiate`/
  * `fluid.project_writer`).
  *
  * One binary, `fluid` (renamed from `fldtk_fluid` -- see
@@ -41,7 +41,7 @@
  * `.d` file, so it builds directly via `dub build --single`/`dub run
  * --single` with no manually-typed linker flags -- the headless-CLI
  * counterpart of `Settings -> Project`'s own checkbox in the
- * interactive editor (`settings_panel.fl`'s `dubHeaderButton`, which
+ * interactive editor (`settings.fl`'s `dubHeaderButton`, which
  * persists the choice into the `.fl` project file itself as `dub_header
  * 1`). This flag only ever *adds* the header on top of whatever the
  * project file already says -- see `compile.d`'s `compileFile()` doc
@@ -66,9 +66,9 @@
  *
  * Deliberately NOT ported: `-pr` (`fluid -c` always resolves relative
  * output paths from the project file's own directory, as the editor
- * does, so there is nothing to switch), `-d` (`Fluid.debug_external_editor`'s own gated
- * `printf()` tracing was never ported, see
- * `fluid.external_code_editor`'s own doc comment), `--autodoc`
+ * does, so there is nothing to switch), `-d` (tracing of an external
+ * code editor, which Fluid doesn't have: code is edited in the Code
+ * Editor and the properties panel), `--autodoc`
  * (`autodoc.h`/`.cxx` itself was deliberately not ported, see
  * `PORTING.md`'s `fluid/tools/` row).
  *

@@ -712,7 +712,7 @@ private LayoutSuite gridSuite()
 /// destructors of fluid.layout_suite and fluid.factory`). Kept as a
 /// property-style function rather than renaming this module's many
 /// existing `layoutList.xxx` call sites across `fluid.snap_action`/
-/// `fluid.instantiate`/`gui_main.d`/`settings_panel.fl`: D resolves a
+/// `fluid.instantiate`/`gui_main.d`/`settings.fl`: D resolves a
 /// parenthesis-less call to a niladic function transparently, so
 /// `layoutList.currentSuite(...)` keeps compiling unchanged everywhere
 /// it already appears.

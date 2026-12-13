@@ -16,6 +16,15 @@ import std.conv : to, ConvException;
 import fluid.node;
 import fluid.project_reader : Reader;
 
+/// How generated code gets a widget's image: in the order of the image
+/// options' Storage choice.
+enum ImageStorage
+{
+    importFile,  /// `import("path")` reads the file when the program is compiled
+    embedFile,   /// the file's bytes are written into the generated code
+    embedPixels, /// the decoded pixels are written into the generated code
+}
+
 class WidgetNode : Node
 {
     int x, y, w, h;
@@ -103,6 +112,12 @@ class WidgetNode : Node
     bool hasFinalizeCode;
 
     string tooltip;
+
+    /// The program variable the widget is bound to (`bind {expr}`), an
+    /// expression the generated code takes the address of:
+    /// `w.bind(&expr);` (`fl.bind`). Empty when the widget is not bound.
+    string bindVar;
+
     bool hidden;
     bool deactivated;
     bool resizableFlag;
@@ -126,17 +141,17 @@ class WidgetNode : Node
     // "image"/"deimage" -- a file path (resolved relative to the `.fl`
     // file's own directory),
     // ported from FLTK's `Widget_Image` (see `code_writer.d`'s own
-    // `writeWidgetImage()` doc comment for the full scope). `compress_
-    // image`/`compress_deimage` (FLTK's `Widget_Image::compress`,
-    // default on) are real: when set, the generated code embeds the file's
-    // own original bytes and decodes them once at runtime via the
-    // matching codec's byte-buffer constructor; when cleared, it
-    // embeds the format's *native in-memory* representation instead
-    // (decoded RGB pixels for a plain raster format, or the XPM/XBM
-    // codecs' own already-decoded string-row/bit-array form for
-    // those two, matching FLTK's own "Pixmap and Bitmap images
-    // always use their native in-memory representation" rule -- see
-    // `code_writer.d`'s `writeOneImage()` for the full dispatch).
+    // `writeWidgetImage()` doc comment for the full scope). How the
+    // generated code gets the image (`imageStorage()`, the image
+    // options' Storage choice):
+    //  - by default it reads the file at compile time with D's
+    //    `import("path")` and decodes it once at runtime;
+    //  - `embed_image`/`embed_deimage` copy the file's bytes into the
+    //    generated code instead;
+    //  - `compress_image 0`/`compress_deimage 0` (FLTK's
+    //    `Widget_Image::compress` cleared) embed the decoded pixels:
+    //    RGB data, or the XPM/XBM codecs' own string rows/bit array
+    //    (see `code_writer.d`'s `writeOneImage()`).
     // `bind_image`/`bind_deimage` and `scale_image`/`scale_deimage` are
     // real -- `bind` maps directly onto
     // `fl.widget.Widget.bindImage()`/`.bindDeimage()`, already-real,
@@ -150,20 +165,41 @@ class WidgetNode : Node
     // `instantiate.d`'s own `applyProperties()` for the live canvas --
     // both the codegen and live-canvas paths need this, so a `.fl`
     // file with a real `scale_image` set, e.g.
-    // `settings_panel.fl`'s own tab icons, shows the image at the
+    // `settings.fl`'s own tab icons, shows the image at the
     // correctly scaled size both in generated code and while editing.
     string imageFilename;
     bool hasImage;
     bool compressImage = true;
+    bool embedImage;
     bool bindImage;
     int scaleImageW;
     int scaleImageH;
     string deimageFilename;
     bool hasDeimage;
     bool compressDeimage = true;
+    bool embedDeimage;
     bool bindDeimage;
     int scaleDeimageW;
     int scaleDeimageH;
+
+    /// How the generated code gets the image (`deimage`: the inactive
+    /// image), from the `compress` and `embed` flags.
+    ImageStorage imageStorage(bool deimage) const
+    {
+        bool compress = deimage ? compressDeimage : compressImage;
+        bool embed = deimage ? embedDeimage : embedImage;
+        if (!compress) return ImageStorage.embedPixels;
+        return embed ? ImageStorage.embedFile : ImageStorage.importFile;
+    }
+
+    /// Sets the flags behind `imageStorage()`.
+    void imageStorage(bool deimage, ImageStorage storage)
+    {
+        bool compress = storage != ImageStorage.embedPixels;
+        bool embed = storage == ImageStorage.embedFile;
+        if (deimage) { compressDeimage = compress; embedDeimage = embed; }
+        else { compressImage = compress; embedImage = embed; }
+    }
 
     override bool readProperty(Reader r, string name)
     {
@@ -280,6 +316,16 @@ class WidgetNode : Node
         case "type":
             typeWord = r.readValue();
             return true;
+        case "user_data":
+            // Widgets have no user data: the expression is kept as a
+            // comment in the setup code, where it stays in sight.
+            {
+                import std.array : replace;
+                setupCode ~= (hasSetupCode ? "\n" : "") ~ "// user_data: "
+                    ~ r.readValue().replace("\n", "\n// ");
+                hasSetupCode = true;
+            }
+            return true;
         case "setup":
             // A second "setup" property on the same widget appends
             // rather than overwrites, matching FLTK's own
@@ -296,12 +342,18 @@ class WidgetNode : Node
         case "tooltip":
             tooltip = r.readValue();
             return true;
+        case "bind":
+            bindVar = r.readValue();
+            return true;
         case "image":
             imageFilename = r.readValue();
             hasImage = true;
             return true;
         case "compress_image":
             compressImage = readIntValue(r) != 0;
+            return true;
+        case "embed_image":
+            embedImage = readIntValue(r) != 0;
             return true;
         case "bind_image":
             bindImage = readIntValue(r) != 0;
@@ -328,6 +380,9 @@ class WidgetNode : Node
             return true;
         case "compress_deimage":
             compressDeimage = readIntValue(r) != 0;
+            return true;
+        case "embed_deimage":
+            embedDeimage = readIntValue(r) != 0;
             return true;
         case "bind_deimage":
             bindDeimage = readIntValue(r) != 0;

@@ -47,7 +47,7 @@ class WindowNode : WidgetNode
             return true;
         case "noborder":
             // FLTK: the widget panel wires the
-            // real "Border" light button in `widget_panel.d`, which
+            // real "Border" light button in `properties.d`, which
             // needs a real backing field.
             noBorder_ = true;
             return true;

@@ -19,7 +19,7 @@ registered in both `fluid.factory` (Node-parsing side) and
 `fluid.instantiate` (live-widget side) -- click to add at a default
 position, or drag onto the canvas to drop at the exact release
 point via real XDND. See `fluid/bin_button.d`'s own doc
-comment for the click-vs-drag mechanism. The Code group's own 9
+comment for the click-vs-drag mechanism. The Code group's own
 buttons call a second delegate, `callback \{codeButtonCb(o);\}` --
 they still reuse `BinButton` for its `typeName()` storage, but a
 `Function`/`code`/`comment`/... node is never a live canvas widget, so
@@ -416,7 +416,7 @@ Function makeWidgetBin()
                     compact {1}
                     class BinButton
                     setup {o.typeName("Scrollbar");}
-                    tooltip {Scroll Bar}
+                    tooltip {Scrollbar}
                     scale_image {16 16}
                     image {../pixmaps_svg/flScrollBar.svg}
                     compress_image 1
@@ -587,7 +587,7 @@ Function makeWidgetBin()
                     compact {1}
                     class BinButton
                     setup {o.typeName("TextEditor");}
-                    tooltip {Text Edit}
+                    tooltip {Text Editor}
                     scale_image {16 16}
                     image {../pixmaps_svg/flTextEdit.svg}
                     compress_image 1
@@ -720,7 +720,7 @@ Function makeWidgetBin()
                     compact {1}
                     class BinButton
                     setup {o.typeName("Submenu");}
-                    tooltip {Sub Menu}
+                    tooltip {Submenu}
                     scale_image {16 16}
                     image {../pixmaps_svg/flSubmenu.svg}
                     compress_image 1
@@ -887,7 +887,7 @@ Function makeWidgetBin()
           }
         Group {}
           {
-            label {Misc}
+            label {Other}
             xywh {539 19 55 79}
             labelsize 12
             open
@@ -940,9 +940,16 @@ Function makeWidgetBin()
                   }
                 Button {}
                   {
+                    callback {codeButtonCb(o);}
                     xywh {566 46 24 24}
                     box THIN_UP_BOX
                     compact {1}
+                    class BinButton
+                    setup {o.typeName("timer");}
+                    tooltip {Timer}
+                    scale_image {16 16}
+                    image {../pixmaps_svg/flTimer.svg}
+                    compress_image 1
                   }
                 Button {}
                   {

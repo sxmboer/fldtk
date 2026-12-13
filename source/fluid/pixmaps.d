@@ -3,7 +3,7 @@
  * `fluid/rsrcs/pixmaps.h`/`.cxx`. `pixmapFor(type_name)` looks up the
  * small 16x16 icon for a given `Node.typeName` (e.g. "Fl_Button"),
  * the node browser's per-row icon (`node_browser.d`, via `fl.tree_item.
- * TreeItem.usericon()`). The widget palette (`panels/function_panel.fl`)
+ * TreeItem.usericon()`). The widget palette (`panels/widget_bin.fl`)
  * sets the same SVG files on its buttons with `image` properties.
  *
  * The icons are SVG files in `source/fluid/pixmaps_svg/` (one per
@@ -44,7 +44,7 @@ private Image[string] pixmaps_;
 ///
 /// This table is keyed by FLTK's own real type-name strings (e.g.
 /// "Fl_Group", matching `pixmaps.cxx`'s own table exactly), but every
-/// caller here (`node_browser.d`'s `Node.typeName`, `function_panel.fl`'s
+/// caller here (`node_browser.d`'s `Node.typeName`, `widget_bin.fl`'s
 /// own `o.typeName("Group")` calls) uses this *dialect's* own short
 /// keywords instead -- `fluid.factory`'s registry accepts both a
 /// `"Fl_" ~ bareName` form and a bare/camelCase alias for the same
@@ -132,6 +132,7 @@ void loadPixmaps()
     pixmaps_["Fl_Check_Browser"] = load!"flCheckBrowser";
     pixmaps_["Fl_File_Browser"] = load!"flFileBrowser";
     pixmaps_["Fl_Clock"] = load!"flClock";
+    pixmaps_["timer"] = load!"flTimer";
     pixmaps_["Fl_Help_View"] = load!"flHelp";
     pixmaps_["Fl_Progress"] = load!"flProgress";
 
@@ -182,6 +183,9 @@ void loadPixmaps()
     pixmaps_["InputChoice"] = pixmaps_["Fl_Input_Choice"];
     pixmaps_["RepeatButton"] = pixmaps_["Fl_Repeat_Button"];
     pixmaps_["FileInput"] = pixmaps_["Fl_File_Input"];
+    // A Clock Output shares the Clock's icon, and so its section of the
+    // Technical Reference.
+    pixmaps_["ClockOutput"] = pixmaps_["Fl_Clock"];
     pixmaps_["CheckBrowser"] = pixmaps_["Fl_Check_Browser"];
     pixmaps_["FileBrowser"] = pixmaps_["Fl_File_Browser"];
     pixmaps_["HtmlView"] = pixmaps_["Fl_Help_View"];
@@ -342,7 +346,7 @@ private void fdFile(Color c)
 /// an `fl.symbols` `@`-symbol (matching FLTK's own `fl_add_symbol(
 /// "fd_zoom", fd_zoom, 1)`) rather than living in this file's own
 /// icon table, since it's a vector glyph, not a bitmap. The Shell tab's
-/// "open the big code editor" button (`settings_panel.fl`) references
+/// "open the big code editor" button (`settings.fl`) references
 /// it by FLTK's own real label, `@+1fd_zoom`, which fits the button's real
 /// 22x22 size, unlike a plain `"Zoom..."` text label.
 private void fdZoom(Color c)
@@ -408,7 +412,7 @@ unittest
     // The "Fl_" ~ typeName fallback -- covers every type this
     // dialect's own short alias matches its FLTK name minus the
     // prefix exactly (the common case, no explicit alias entry
-    // needed): "Group" -> "Fl_Group", matching `function_panel.fl`'s
+    // needed): "Group" -> "Fl_Group", matching `widget_bin.fl`'s
     // own `o.typeName("Group")` value.
     assert(pixmapFor("Group") is pixmapFor("Fl_Group"));
     assert(pixmapFor("Choice") is pixmapFor("Fl_Choice"));

@@ -25,6 +25,7 @@ import fluid.menu_owner_node;
 import fluid.comment_node;
 import fluid.grid_node;
 import fluid.flex_node;
+import fluid.timer_node;
 
 private Node delegate()[string] registry;
 
@@ -43,6 +44,7 @@ static this()
     registry["conditional"] = () => cast(Node) new ConditionalNode();
     registry["comment"] = () => cast(Node) new CommentNode();
     registry["class"] = () => cast(Node) new ClassNode();
+    registry["timer"] = () => cast(Node) new TimerNode();
     // Older files' node kinds. `Reader.parseNode()` gives the first three
     // the new keyword, turns `data` into a Code node and `widget_class`
     // into a Class.
@@ -89,7 +91,7 @@ static this()
     // `Fl_Shortcut_Button` -- FLTK's own key-combination-capturing
     // button (already ported, `fl.shortcut_button.ShortcutButton`),
     // needed by the Settings dialog's own Shell-tab shortcut field
-    // (`fluid/panels/settings_panel.fl`).
+    // (`fluid/panels/settings.fl`).
     reg("Shortcut_Button", () => cast(Node) new WidgetNode());
     registry["ShortcutButton"] = () => cast(Node) new WidgetNode();
     reg("Repeat_Button", () => cast(Node) new WidgetNode());
@@ -134,7 +136,7 @@ static this()
     reg("TextDisplay", () => cast(Node) new WidgetNode());
     // `Fl_Text_Editor` -- needed by the Settings dialog's own Shell-tab
     // command editor and its "zoom" Script Editor dialog
-    // (`fluid/panels/settings_panel.fl`); `fl.text_editor.TextEditor`
+    // (`fluid/panels/settings.fl`); `fl.text_editor.TextEditor`
     // itself was already real, just never registered for `.fl` parsing.
     reg("Text_Editor", () => cast(Node) new WidgetNode());
     registry["TextEditor"] = () => cast(Node) new WidgetNode();

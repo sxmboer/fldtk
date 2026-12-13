@@ -207,7 +207,7 @@ Besides widgets, a project has five kinds of node:
   group of your own builds its widgets in its constructor: `this(int x,
   int y, int w, int h, string label = null)` calls `super(...)`, the
   widgets follow as children of the Function, and a final Code node calls
-  `end();` (see `source/fluid/panels/widget_panel_grid_tab.fl`). A base
+  `end();` (see `source/fluid/panels/properties.fl`). A base
   of `Group` or `Clock` is written as fl's `FlGroup`/`FlClock`, as for a
   widget.
 - **`code {text} {properties}`**: raw D, written where the node stands;
@@ -228,6 +228,21 @@ Besides widgets, a project has five kinds of node:
 
 A class that has nothing to do with widgets works as a Class, but
 belongs in a `.d` module of the program's own.
+
+A widget's `image {file}` and `deimage {file}` (the inactive image) name
+an image file by its path from the `.fl` file's folder (an absolute path
+works too). The generated code reads the file when the program is
+compiled, with D's string import:
+`o.image(new PngImage("logo.png", cast(immutable(ubyte)[]) import("pictures/logo.png")));`.
+A file in the `.fl` file's folder or below it is named by its path from
+there; a file elsewhere by its name, and its folder is given to the
+compiler as well (dmd's `-J`; the dub header and Set Up dub Project
+write it). A file elsewhere whose name a folder searched before its own
+also has is embedded instead, as the compiler would take the other file.
+`embed_image 1` (`embed_deimage 1`) copies the file's bytes into the
+generated code instead, and `compress_image 0` (`compress_deimage 0`)
+copies its decoded pixels. In Fluid this is the Storage choice of the
+image options (the "..." button next to the Image field).
 
 To embed a file, a Code node uses D's string import:
 `immutable ubyte[] logo = cast(immutable ubyte[]) import("logo.png");`,
@@ -349,6 +364,48 @@ them. Where an import goes instead:
 - **Module scope:** a `code {import ...;}` node at the top, for anything outside
   the widget-building function (other Functions, class members, the
   outermost widget's own `class` override).
+
+A generated file starts with a `module` line naming it after the file,
+after the header comments: `module flight;` for `flight.d`. A character
+D doesn't allow in a name becomes `_` (`my-design.d` is `module
+my_design;`), a leading digit gets a `_` before it, and a D keyword one
+after it. A Code node doesn't declare the module itself.
+
+## Binding a widget to a variable: `bind`
+
+`bind {expr}` binds the widget to a variable of the program (the D
+tab's "Bind to" field): the generated code calls `w.bind(&expr);`
+(`fl.bind`) after the widget's `setup` code, so its range, menu and
+other settings are in place when it first shows the variable's value.
+`expr` is the variable, written without `&` (a leading `&` is
+accepted too): `volume`, `settings.volume`. The widget keeps a pointer
+to it, so it has to outlive the window: a module-level variable,
+declared in a `code` node at module scope or imported there from
+another module of the program, not a variable local to the Function
+that builds the window. Which variable types fit which widget is
+listed at the top of `fl.bind`; a pair that doesn't fit is a compile
+error.
+
+## A timer: `timer`
+
+`timer name {properties}` is an `fl.timer.Timer`, the widget bin's Timer
+(in the Other group). It goes where statements or widgets go: in a
+Function or method, or among a window's widgets, and has no place on the
+canvas. Like a named widget, a named timer is a module-level variable,
+or a field of the class its method is in; an unnamed one (`timer {}`)
+is a local `o`. `interval {seconds}` is written as the constructor's
+argument, so more than 0 starts the timer where it is made and 0 leaves
+it stopped; `callback {code}` runs at every tick, with `o` the timer:
+
+```d
+{
+    ticker = new Timer(0.1);
+    ticker.callback((o)
+    {
+        seconds += o.interval;
+    });
+}
+```
 
 ## Two more literal-text gotchas
 

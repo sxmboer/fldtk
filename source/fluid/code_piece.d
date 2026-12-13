@@ -49,7 +49,7 @@ struct Piece
     /// after it.
     bool keepsNewline;
     /// Compiler or runtime messages about the line before it, shown in
-    /// the Code Editor (`fluid.code_editor.CodeEditor.markErrors()`), not
+    /// the Code Editor (`fluid.code_viewer.CodeEditor.markErrors()`), not
     /// part of the file: `messages`, with `text` the lines showing them,
     /// or empty while they aren't shown among the code.
     bool annotation;

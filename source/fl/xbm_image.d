@@ -32,16 +32,30 @@ class XBMImage : Bitmap
         readXbm(filename);
     }
 
+    /// An XBM image from the contents of an XBM file, for example
+    /// `cast(immutable(ubyte)[]) import("mask.xbm")`. `name` names the
+    /// image; the data is not read from a file of that name.
+    this(string name, const(ubyte)[] data)
+    {
+        super(null, 0, 0);
+        parseXbm((cast(const(char)[]) data).idup);
+    }
+
     private void readXbm(string filename)
     {
         import std.file : readText;
-        import std.string : splitLines;
 
         string content;
         try
             content = readText(filename);
         catch (Exception)
             return;
+        parseXbm(content);
+    }
+
+    private void parseXbm(string content)
+    {
+        import std.string : splitLines;
 
         auto lines = content.splitLines();
         size_t lineIdx = 0;
@@ -193,4 +207,13 @@ unittest
     auto missing = new XBMImage("/nonexistent/path/does-not-exist.xbm");
     assert(missing.fail());
     assert(missing.array.length == 0);
+}
+
+unittest
+{
+    // From memory, as `import("file")` gives it.
+    auto img = new XBMImage("test.xbm", cast(immutable(ubyte)[])
+        "#define t_width 8\n#define t_height 2\nstatic unsigned char t_bits[] = {\n   0x01, 0xff };\n");
+    assert(img.w() == 8 && img.h() == 2);
+    assert(img.array == [0x01, 0xFF]);
 }

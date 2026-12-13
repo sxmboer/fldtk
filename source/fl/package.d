@@ -19,6 +19,8 @@ public import fl.file_input;
 public import fl.spinner;
 public import fl.rect;
 public import fl.widget;
+public import fl.bind;
+public import fl.timer;
 public import fl.widget_tracker;
 public import fl.group;
 public import fl.positioner;

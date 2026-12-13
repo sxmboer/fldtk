@@ -96,10 +96,11 @@ import fluid.flex_node;
 import fluid.menu_item_node;
 import fluid.code_highlight : renameIdentifier;
 import fluid.comment_node : CommentNode;
+import fluid.timer_node : TimerNode;
 import fluid.i18n : I18nSettings, I18nType;
 import fluid.project_settings : ProjectSettings;
 import fluid.code_block : BlockKind;
-import fluid.subtypes : isDoubleWindow, subtypeFor, subtypePicksClass;
+import fluid.subtypes : isDoubleWindow, subtypeClass, subtypeFor, subtypePicksClass;
 import fl.enumerations : stateAlt, stateCommand, stateControl, stateCtrl, stateMeta, stateShift;
 
 // Grounded directly in source/fl/enumerations.d and each widget's own
@@ -295,6 +296,11 @@ class Writer
     /// `generateCodeFile()`); kept across `generate()` calls.
     string outputDir;
 
+    /// The name of the generated module, written as its `module` line
+    /// (`moduleNameFor()` makes one from the file's name). Empty writes
+    /// no `module` line. Set by the same callers as `outputDir`.
+    string moduleName;
+
     /// Project-wide i18n settings (`fluid/proj/i18n` port)
     /// -- consulted by `i18nWrap()` to wrap every emitted label/tooltip
     /// literal in the configured translation call. Defaults to
@@ -307,13 +313,14 @@ class Writer
     /// Whether to emit a leading dub single-file-package header comment
     /// (a deliberate fldtk-only convenience): `/+ dub.sdl:` naming
     /// `dependency "fldtk" path="..."`, `subConfiguration "fldtk"
-    /// "program"` and `stringImportPaths` (the design's folder, for a
-    /// Code node's `import("file")`), then `+/`, letting the generated `.d` file be built
+    /// "program"` and, when the code reads files with `import()`, their
+    /// folders and the files (`addImportLines()`), then `+/`, letting the
+    /// generated `.d` file be built
     /// directly via `dub build --single <file>.d`/`dub run --single
     /// <file>.d` with zero manually-typed linker flags -- dub resolves
     /// fldtk's own `libs`/`importPaths`/platform configuration as a
     /// normal dependency instead. Off by default (`Settings -> Project`'s
-    /// own checkbox, `settings_panel.fl`'s `dubHeaderButton`, defaults
+    /// own checkbox, `settings.fl`'s `dubHeaderButton`, defaults
     /// unchecked too) so every existing generated file stays
     /// byte-identical unless a user opts in. See `generate()`'s own use
     /// of this field for the actual emission and path computation.
@@ -341,11 +348,37 @@ class Writer
     /// `deimgBytes` would shadow itself once a second image's own generated
     /// statements land in a scope still nested inside the first image's
     /// declaring scope (widget-constructor blocks nest per child here,
-    /// as `settings_panel.fl`'s 8 tab icons in one file do), which dmd
+    /// as `settings.fl`'s 8 tab icons in one file do), which dmd
     /// rejects outright (shadowing is an error, not a warning,
     /// under this project's build flags). Suffixed onto the variable
     /// name to guarantee uniqueness regardless of nesting.
     private int imageVarCounter_;
+
+    /// The folders `import()` reads from, in the order the compiler
+    /// searches them: the design's folder, then the folders of images
+    /// kept outside it (`collectImageImports()`). Absolute paths.
+    private string[] importDirs_;
+
+    /// For each image file (as its node names it) that the code reads
+    /// with `import()`: the name it is imported by.
+    private string[string] imageImportName_;
+
+    /// For each image file that would be imported but is embedded: why.
+    private string[string] imageEmbedReason_;
+
+    /// The files the last generated code reads with `import()`: those
+    /// its `import("...")` literals name, found in `importDirs_`.
+    /// Absolute paths.
+    private string[] importFiles_;
+
+    /// The folders the last generated code reads files from with
+    /// `import()`, in search order; empty when it reads none. A dub
+    /// recipe gives them to the compiler with `-J`
+    /// (`fluid.dub_project.importSdlLines()`).
+    const(string)[] importDirs() const { return importFiles_.length ? importDirs_ : null; }
+
+    /// The files the last generated code reads with `import()`.
+    const(string)[] importFiles() const { return importFiles_; }
 
     /// The code for `roots`, as one string: `generatePieces()` joined.
     /// `projectDir` is the `.fl` file's own directory, which widget
@@ -365,26 +398,54 @@ class Writer
     {
         writeAll(roots, projectDir, i18n, dubHeader, settings);
         auto pieces = writtenPieces();
+        findImportedFiles(pieces);
         if (dubHeader)
-            dropStringImportPaths(pieces);
+            addImportLines(pieces);
         return pieces;
     }
 
-    /// Takes the dub header's `stringImportPaths` line out of its piece
-    /// when the code has no `import(`: dub scans that folder and
-    /// everything below it.
-    private static void dropStringImportPaths(Piece[] pieces)
+    /// Fills `importFiles_` from the `import("...")` literals of the code:
+    /// each names a file in the first of `importDirs_` that has it, as
+    /// the compiler looks for it.
+    private void findImportedFiles(const(Piece)[] pieces)
     {
-        import std.algorithm : any, canFind;
+        import std.algorithm : canFind;
+        import std.file : exists, isFile;
+        import std.regex : ctRegex, matchAll;
 
-        if (pieces.length == 0 || pieces[0].node !is null) return;
+        importFiles_ = null;
+        static immutable re = ctRegex!(`\bimport\("([^"\\]*)"\)`);
+        foreach (p; pieces)
+            foreach (m; matchAll(p.text, re))
+                foreach (dir; importDirs_)
+                {
+                    string f = buildNormalizedPath(dir, m[1]);
+                    bool found;
+                    try found = exists(f) && isFile(f);
+                    catch (Exception) {}
+                    if (!found) continue;
+                    if (!importFiles_.canFind(f)) importFiles_ ~= f;
+                    break;
+                }
+    }
+
+    /// Adds to the dub header (the first piece) the lines that give the
+    /// compiler the folders the code imports from, `-J` in `dflags`, and
+    /// make a change to an imported file rebuild the program
+    /// (`fluid.dub_project.importSdlLines()`). Code that imports nothing
+    /// gets none.
+    private void addImportLines(Piece[] pieces)
+    {
+        import fluid.dub_project : importSdlLines;
+        import std.array : join;
+
+        if (pieces.length == 0 || pieces[0].node !is null || importFiles_.length == 0) return;
         string head = pieces[0].text;
         auto end = head.indexOf("\n+/\n");
-        auto line = head.indexOf("\nstringImportPaths ");
-        if (end < 0 || line < 0 || line > end) return;
-        if (head[end .. $].canFind("import(") || pieces[1 .. $].any!(p => p.text.canFind("import(")))
-            return;
-        pieces[0].text = head[0 .. line] ~ head[head.indexOf('\n', line + 1) .. $];
+        if (end < 0) return;
+        string dir = outputDir.length ? outputDir : projectDir_;
+        pieces[0].text = head[0 .. end + 1] ~ importSdlLines(dir, importDirs_, importFiles_).join("\n")
+            ~ head[end .. $];
     }
 
     // ---- The pieces, as the code is written ----
@@ -515,6 +576,7 @@ class Writer
         indent_ = 0;
 
         collectNames(roots);
+        collectImageImports(roots);
 
         // The top-level nodes are written in tree order. Comment nodes
         // before every other node are the file's header and go above the
@@ -527,24 +589,22 @@ class Writer
         // first thing in the file. `program` is fldtk's configuration
         // for programs (see fldtk's dub.sdl): the program links the
         // library in the fldtk folder and finds it there when it runs.
-        // `stringImportPaths` names the design's folder, so a Code
-        // node's `import("file")` finds files next to the `.fl` file.
-        // dub scans that folder and everything below it, so the line is
-        // left out when the code has no `import(` (see the end of this
-        // function): a design in the home folder would have dub walk all
-        // of it.
+        // The lines for the files the code imports are added once the
+        // code is written (`addImportLines()`).
         if (dubHeader_)
         {
-            import fluid.dub_project : dubPath;
-
             string dir = outputDir.length ? outputDir : projectDir_;
-            put(format("/+ dub.sdl:\ndependency \"fldtk\" path=\"%s\"\nsubConfiguration \"fldtk\" \"program\"\n"
-                ~ "stringImportPaths \"%s\"\n+/\n",
-                fldtkPathFrom(dir), dubPath(dir, projectDir_)));
+            put(format("/+ dub.sdl:\ndependency \"fldtk\" path=\"%s\"\nsubConfiguration \"fldtk\" \"program\"\n+/\n",
+                fldtkPathFrom(dir)));
         }
 
         foreach (cn; roots[0 .. headerEnd])
             writeRootComment(cast(CommentNode) cn);
+        // The module line names the module after the file. Without one,
+        // `dub test` takes the module's name from the first word
+        // "module" anywhere in the file, a label's text included.
+        if (moduleName.length)
+            put("module " ~ moduleName ~ ";\n\n");
         put("import fl;\n");
         foreach (m; collectClassOverrideImports(roots, localClassNames(roots), moduleCodeTexts(roots)))
             // Selective, not whole-module: a plain "import CubeView;"
@@ -875,7 +935,7 @@ class Writer
         {
             if (cast(ClassNode) n)
                 continue;
-            if (cast(WidgetNode) n && n.instanceName.length)
+            if ((cast(WidgetNode) n || cast(TimerNode) n) && n.instanceName.length)
                 nameMap[n.instanceName] = n.instanceName;
             collectNames(n.children);
         }
@@ -892,6 +952,8 @@ class Writer
                 if (wn.instanceName.length)
                     line(format("%s%s %s;", wn.access == Access.private_ ? "private " : "",
                         className(n), n.instanceName));
+            if (cast(TimerNode) n && n.instanceName.length)
+                line(format("Timer %s;", n.instanceName));
             writeDecls(n.children);
         }
     }
@@ -1168,49 +1230,107 @@ class Writer
 
     /// `WidgetNode.imageFilename`/`.deimageFilename` -- ported from
     /// FLTK's own `Widget_Image` (`fluid/nodes/Widget_Image.h`/
-    /// `.cxx`), now including `bind`/`scale_w`/`scale_h` (see
+    /// `.cxx`), including `bind`/`scale_w`/`scale_h` (see
     /// `WidgetNode.bindImage`/`.scaleImageW`/`.scaleImageH`'s own doc
     /// comment).
     private void writeWidgetImage(WidgetNode n, string v)
     {
         if (n.hasImage && n.imageFilename.length)
-            writeOneImage(n.imageFilename, v, false, n.compressImage, n.bindImage, n.scaleImageW, n.scaleImageH);
+            writeOneImage(n.imageFilename, v, false, n.imageStorage(false), n.bindImage, n.scaleImageW, n.scaleImageH);
         if (n.hasDeimage && n.deimageFilename.length)
-            writeOneImage(n.deimageFilename, v, true, n.compressDeimage, n.bindDeimage, n.scaleDeimageW, n.scaleDeimageH);
+            writeOneImage(n.deimageFilename, v, true, n.imageStorage(true), n.bindDeimage, n.scaleDeimageW, n.scaleDeimageH);
     }
 
-    /// Ported from `fluid/proj/Image_Asset.h`/`.cxx`'s `write_static()`
-    /// (FLTK's own per-image-slot `compress` toggle, see
-    /// `WidgetNode.compressImage`/`.compressDeimage`'s own doc comment
-    /// for the full field-level writeup), with the same dispatch order
-    /// FLTK's own if/else chain uses:
+    /// Decides, before the code is written, how each image the code reads
+    /// with `import()` is named (`imageImportName_`) and from which folders
+    /// (`importDirs_`): an image in the design's folder or below it by its
+    /// path from that folder, any other by its file name, its own folder
+    /// added to the folders. `import()` refuses absolute paths and `..`,
+    /// so a folder of its own is the only way to reach such an image.
+    /// The compiler takes the first folder that has the name; an image
+    /// whose name an earlier folder also has is embedded instead
+    /// (`imageEmbedReason_`).
+    private void collectImageImports(Node[] roots)
+    {
+        import std.algorithm : canFind;
+        import std.array : replace;
+        import std.file : exists;
+        import std.path : isAbsolute, pathSplitter;
+
+        struct Wanted { string filename, dir, name; }
+        Wanted[] wanted;
+        string design = buildNormalizedPath(absolutePath(projectDir_));
+
+        void want(string filename)
+        {
+            if (imageClassFor(filename) is null) return;
+            string file = buildNormalizedPath(isAbsolute(filename) ? filename : buildPath(design, filename));
+            string rel = relativePath(file, design);
+            if (!isAbsolute(rel) && !pathSplitter(rel).canFind(".."))
+                wanted ~= Wanted(filename, design, rel.replace('\\', '/'));
+            else
+                wanted ~= Wanted(filename, dirName(file), baseName(file));
+        }
+
+        void walk(Node[] nodes)
+        {
+            foreach (n; nodes)
+            {
+                if (auto wn = cast(WidgetNode) n)
+                {
+                    if (wn.hasImage && wn.imageFilename.length && wn.imageStorage(false) == ImageStorage.importFile)
+                        want(wn.imageFilename);
+                    if (wn.hasDeimage && wn.deimageFilename.length && wn.imageStorage(true) == ImageStorage.importFile)
+                        want(wn.deimageFilename);
+                }
+                walk(n.children);
+            }
+        }
+
+        imageImportName_ = null;
+        imageEmbedReason_ = null;
+        walk(roots);
+
+        string[] candidates = [design];
+        foreach (w; wanted)
+            if (!candidates.canFind(w.dir)) candidates ~= w.dir;
+
+        importDirs_ = [design];
+        foreach (w; wanted)
+        {
+            // The compiler takes the first folder that has the name.
+            bool clash;
+            foreach (d; candidates)
+            {
+                if (d == w.dir) break;
+                if (exists(buildPath(d, w.name))) clash = true;
+            }
+            if (clash)
+            {
+                imageEmbedReason_[w.filename] = format(`a folder the code imports from first also has "%s"`, w.name);
+                continue;
+            }
+            imageImportName_[w.filename] = w.name;
+            if (!importDirs_.canFind(w.dir)) importDirs_ ~= w.dir;
+        }
+    }
+
+    /// Writes the code that gives a widget its image (`deimage`: its
+    /// inactive image) from file `filename`, as `storage` says:
     ///
-    ///  - `compress` set (the default) AND the format has a matching
-    ///    fldtk codec `(name, bytes)` constructor (GIF/BMP/JPEG/PNG/
-    ///    SVG/SVGZ -- FLTK's own `compressed && ext==...`-guarded
-    ///    branches): embed the file's own original bytes, decoded once
-    ///    at runtime via that constructor. Smallest generated code,
-    ///    needs the matching codec module linked in (already true for
-    ///    any project using `fl`, unlike FLTK's per-format
-    ///    optional-linking C++ libraries).
-    ///  - Otherwise: decode the file now (`fluid` already links
-    ///    against every `fl.*` codec) and embed whatever *native*
-    ///    in-memory representation that codec's own class holds --
-    ///    `Pixmap`'s XPM string rows (covers both `.xpm` files and any
-    ///    GIF whose `Fl_GIF_Image`-equivalent decode is `Pixmap`-based,
-    ///    matching FLTK's own unconditional `image_->count() > 1`
-    ///    branch -- no `compressed &&` guard there either (FLTK),
-    ///    `Bitmap`'s bit array (covers `.xbm`, matching FLTK's own
-    ///    unconditional `image_->d() == 0` branch), or (every other
-    ///    format, including `.ico` and `.pnm`/`.pbm`/`.pgm`/`.ppm` --
-    ///    FLTK's own dispatch chain never special-cases either
-    ///    extension, so both always fall through to its terminal
-    ///    decoded-RGB branch regardless of `compress`) the decoded
-    ///    `RGBImage` pixel array. No decode-time linking difference
-    ///    from the compressed path in this port (every codec is always
-    ///    linked in), so this path exists purely to match FLTK's
-    ///    own dispatch/output shape, not to avoid a dependency.
-    private void writeOneImage(string filename, string v, bool deimage, bool compress,
+    ///  - `importFile` (the default): `import("name")` reads the file
+    ///    when the program is compiled, and the codec's `(name, data)`
+    ///    constructor decodes it when the program runs. The name and the
+    ///    folders the compiler is given with `-J` come from
+    ///    `collectImageImports()`; an image it couldn't name is embedded,
+    ///    with a comment saying why.
+    ///  - `embedFile`: the file's bytes are written into the code as an
+    ///    array, for a generated file that must stand alone.
+    ///  - `embedPixels`: the file is decoded now and its pixels written
+    ///    into the code: `Pixmap`'s XPM string rows (`.xpm`, and a GIF,
+    ///    which decodes to a `Pixmap`), `Bitmap`'s bit array (`.xbm`),
+    ///    or the `RGBImage` pixel array for every other format.
+    private void writeOneImage(string filename, string v, bool deimage, ImageStorage storage,
         bool bind, int scaleW, int scaleH)
     {
         string cls = imageClassFor(filename);
@@ -1234,19 +1354,24 @@ class Writer
         // way.
         string setter = bind ? (deimage ? "bindDeimage" : "bindImage") : (deimage ? "deimage" : "image");
         string getter = deimage ? "deimage" : "image";
+        string name = dStringEscape(baseName(filename));
 
-        bool byteCtorEligible;
-        switch (cls)
+        if (storage == ImageStorage.importFile)
         {
-        case "GifImage": case "BMPImage": case "JpegImage": case "PngImage": case "SvgImage":
-            byteCtorEligible = true;
-            break;
-        default:
-            byteCtorEligible = false;
+            if (auto importName = filename in imageImportName_)
+            {
+                line(format(`%s.%s(new %s("%s", cast(immutable(ubyte)[]) import("%s")));`,
+                    v, setter, cls, name, dStringEscape(*importName)));
+                writeImageScale(v, getter, scaleW, scaleH);
+                return;
+            }
+            string why = imageEmbedReason_.get(filename, "");
+            if (why.length)
+                line(format(`// fluid: %s, so the bytes of "%s" are copied here`, why, filename));
+            storage = ImageStorage.embedFile;
         }
 
-        bool wrote;
-        if (compress && byteCtorEligible)
+        if (storage == ImageStorage.embedFile)
         {
             ubyte[] bytes;
             try
@@ -1257,68 +1382,64 @@ class Writer
                 return;
             }
             writeByteArrayLiteral(varName, bytes);
-            line(format(`%s.%s(new %s("%s", %s));`,
-                v, setter, cls, dStringEscape(baseName(filename)), varName));
-            wrote = true;
+            line(format(`%s.%s(new %s("%s", %s));`, v, setter, cls, name, varName));
+            writeImageScale(v, getter, scaleW, scaleH);
+            return;
+        }
+
+        Image img;
+        try
+            img = loadImageForCodegen(path, cls);
+        catch (Exception e)
+        {
+            line(format(`// fluid: could not read image file "%s": %s`, filename, e.msg));
+            return;
+        }
+        if (img is null || img.fail())
+        {
+            line(format(`// fluid: could not decode image file "%s"`, filename));
+            return;
+        }
+        // An SVG is turned into pixels only when first needed.
+        if (auto lazyRgb = cast(RGBImage) img) lazyRgb.normalize();
+
+        if (auto pxm = cast(Pixmap) img)
+        {
+            writeStringArrayLiteral(varName, pxm.xpmData);
+            line(format(`%s.%s(new Pixmap(%s));`, v, setter, varName));
+        }
+        else if (auto bmp = cast(Bitmap) img)
+        {
+            writeByteArrayLiteral(varName, bmp.array);
+            line(format(`%s.%s(new Bitmap(%s, %d, %d));`, v, setter, varName, bmp.dataW(), bmp.dataH()));
+        }
+        else if (auto rgb = cast(RGBImage) img)
+        {
+            writeByteArrayLiteral(varName, rgb.array);
+            line(format(`%s.%s(new RGBImage(%s, %d, %d, %d, %d));`,
+                v, setter, varName, rgb.dataW(), rgb.dataH(), rgb.d(), rgb.ld()));
         }
         else
         {
-            Image img;
-            try
-                img = loadImageForCodegen(path, cls);
-            catch (Exception e)
-            {
-                line(format(`// fluid: could not read image file "%s": %s`, filename, e.msg));
-                return;
-            }
-            if (img is null || img.fail())
-            {
-                line(format(`// fluid: could not decode image file "%s"`, filename));
-                return;
-            }
-
-            if (auto pxm = cast(Pixmap) img)
-            {
-                writeStringArrayLiteral(varName, pxm.xpmData);
-                line(format(`%s.%s(new Pixmap(%s));`, v, setter, varName));
-                wrote = true;
-            }
-            else if (auto bmp = cast(Bitmap) img)
-            {
-                writeByteArrayLiteral(varName, bmp.array);
-                line(format(`%s.%s(new Bitmap(%s, %d, %d));`, v, setter, varName, bmp.dataW(), bmp.dataH()));
-                wrote = true;
-            }
-            else if (auto rgb = cast(RGBImage) img)
-            {
-                writeByteArrayLiteral(varName, rgb.array);
-                line(format(`%s.%s(new RGBImage(%s, %d, %d, %d, %d));`,
-                    v, setter, varName, rgb.dataW(), rgb.dataH(), rgb.d(), rgb.ld()));
-                wrote = true;
-            }
-            else
-            {
-                // Confirmed unreachable given the codec set `loadImageForCodegen()`'s
-                // own `switch` can return: `GifImage`/`XPMImage` are
-                // `Pixmap` subclasses, `XBMImage` is a `Bitmap` subclass, and
-                // `PngImage`/`JpegImage`/`BMPImage`/`ICOImage`/`SvgImage`/`PNMImage`
-                // are all `RGBImage` subclasses (`ICOImage : BMPImage`, `AnimGifImage :
-                // GifImage`, transitively too) -- every branch above already matches
-                // one of the three via `cast()`, which succeeds for a subclass just as
-                // much as an exact match. Kept as a defensive fallback, not dead code
-                // to delete: a future `fl.image` codec that doesn't descend from one of
-                // these three would hit it for real.
-                line(format(`// fluid: image file "%s" decoded to an unsupported representation, skipped`, filename));
-            }
+            // Every codec `loadImageForCodegen()` returns is a `Pixmap`,
+            // `Bitmap` or `RGBImage`; a future codec that isn't lands here.
+            line(format(`// fluid: image file "%s" decoded to an unsupported representation, skipped`, filename));
+            return;
         }
+        writeImageScale(v, getter, scaleW, scaleH);
+    }
 
+    /// The `scale()` call after an image's assignment, when the image
+    /// has a scaled size.
+    private void writeImageScale(string v, string getter, int scaleW, int scaleH)
+    {
         // Ported from `Widget_Image::write_code()`'s own trailing
         // `->scale(...)` block: a zero dimension falls back to the
         // image's own already-decoded natural size (`dataW()`/
         // `dataH()`) rather than being treated as "don't scale that
         // axis" -- matching FLTK's own `data_w()`/`data_h()`
         // fallback exactly.
-        if (wrote && (scaleW || scaleH))
+        if (scaleW || scaleH)
         {
             string wArg = scaleW > 0 ? format("%d", scaleW) : format("%s.%s().dataW()", v, getter);
             string hArg = scaleH > 0 ? format("%d", scaleH) : format("%s.%s().dataH()", v, getter);
@@ -1397,10 +1518,9 @@ class Writer
         if (auto wn = cast(WindowNode) n)
             return isDoubleWindow(wn.typeName, wn.typeWord) ? "DoubleWindow" : "Window";
         string s = stripFlPrefix(n.typeName);
-        if (s == "MenuBar")
-            if (auto mb = cast(WidgetNode) n)
-                if (mb.typeWord == "Fl_Sys_Menu_Bar")
-                    return "SysMenuBar";
+        if (auto wn = cast(WidgetNode) n)
+            if (auto c = subtypeClass(wn.typeName, wn.typeWord))
+                return c;
         if (s == "Group") return "FlGroup";
         if (s == "Clock") return "FlClock";
         return s;
@@ -1620,6 +1740,11 @@ class Writer
                     }
                     any = true;
                 }
+            if (cast(TimerNode) n && n.instanceName.length)
+            {
+                line(format("Timer %s;", n.instanceName));
+                any = true;
+            }
             if (writeClassFields(n.children))
                 any = true;
         }
@@ -1637,12 +1762,10 @@ class Writer
     /// return type at all (D syntax); an ordinary method gets its own
     /// `return_type` property (falling back to `void`, the
     /// overwhelmingly common case, when unset).
-    /// D attributes written before a function's signature. Ported from the
-    /// visibility handling of `Function_Node::write_code1()`: a class method
-    /// gets `private`/`protected`; a plain function gets `private` (FLTK's
-    /// `static`) and, with `declare "C"`, `extern (C)`. A plain function's
-    /// `protected` ("local") adds nothing, and `declare "C"` means nothing
-    /// for a method.
+    /// D attributes written before a function's signature: a class method
+    /// gets `private`/`protected`, a plain function `private`. A plain
+    /// function's `protected` adds nothing. Then the function's own
+    /// attributes, such as `override` or `extern (C)`.
     private string functionAttributes(FunctionNode fn, bool inClass)
     {
         string attrs;
@@ -1650,8 +1773,9 @@ class Writer
             attrs ~= "private ";
         else if (inClass && fn.access == Access.protected_)
             attrs ~= "protected ";
-        if (!inClass && fn.declareC)
-            attrs ~= "extern (C) ";
+        import std.string : strip;
+        if (fn.attributes.strip.length)
+            attrs ~= fn.attributes.strip ~ " ";
         return attrs;
     }
 
@@ -1734,6 +1858,11 @@ class Writer
         if (auto cond = cast(ConditionalNode) n)
         {
             writeConditionalBody(cond);
+            return;
+        }
+        if (auto tn = cast(TimerNode) n)
+        {
+            writeTimerNode(tn);
             return;
         }
         if (auto wn = cast(WindowNode) n)
@@ -1878,7 +2007,7 @@ class Writer
         // `nonModal_`, round-tripped correctly by
         // `project_writer.d`'s own `.fl`-text writer, and emitted
         // as real D here, so a `modal` window is real (`fluid/panels/
-        // template_panel.fl` is the first `.fl` file in this project to
+        // templates.fl` is the first `.fl` file in this project to
         // use `modal` rather than `non_modal`).
         if (n.modal_)
             line(format("%s.setModal();", v));
@@ -1886,10 +2015,10 @@ class Writer
             line(format("%s.setNonModal();", v));
         // `noborder`, matching `WindowNode.noBorder_`'s real backing
         // field for the
-        // "Border" light button's `widget_panel.d` wiring.
+        // "Border" light button's `properties.d` wiring.
         if (n.noBorder_)
             line(format("%s.border(false);", v));
-        // `xclass`/`size_range` -- see `panels/widget_panel.fl`'s
+        // `xclass`/`size_range` -- see `panels/properties.fl`'s
         // own "Window:" section.
         if (n.xclass.length)
             line(format(`%s.xclass("%s");`, v, dStringEscape(n.xclass)));
@@ -2031,6 +2160,32 @@ class Writer
             int size = fn.fixedSizeTuples[i + 1];
             line(format("%s.fixed(%s.child(%d), %d);", v, v, idx, size));
         }
+    }
+
+    /// A Timer node: the timer, made with its interval (it starts when
+    /// that is more than 0), and its callback, which gets the timer as `o`.
+    private void writeTimerNode(TimerNode n)
+    {
+        string v = selfRef(n);
+        string interval = n.interval.length ? n.interval : "0";
+        line("{");
+        indent_++;
+        line(format("%s%s = new Timer(%s);", n.instanceName.length ? "" : "auto ", v, interval));
+        if (n.callback.length)
+        {
+            line(format("%s.callback((o)", v));
+            line("{");
+            indent_++;
+            writeBlock(BlockKind.widgetCallback, n, n.callback);
+            indent_--;
+            line("});");
+        }
+        ownNone();
+        own(n, true);
+        indent_--;
+        line("}");
+        ownNone();
+        blank();
     }
 
     private void writeWidgetNode(WidgetNode n)
@@ -2319,10 +2474,6 @@ class Writer
             line(format("%s.compact(%s);", v, n.compactRaw));
         if (n.alignRaw >= 0)
             line(format("%s.alignment(%s);", v, translateAlign(n.alignRaw)));
-        // `whenRaw` is
-        // parsed by `project_reader.d`, round-tripped by `project_writer.d`
-        // to `.fl` text, and emitted here too, matching `panels/widget_panel.fl`'s
-        // own When editor.
         if (n.whenRaw >= 0)
             line(format("%s.when(%s);", v, translateWhen(n.whenRaw)));
         if (n.tooltip.length)
@@ -2338,7 +2489,7 @@ class Writer
             // `hotspot()` branch -- a window centers itself on itself
             // (`hotspot(var)`, matching real FLTK usage where the
             // flag is set directly on the window being shown, e.g. this
-            // very file's own `make_widget_panel()`); a non-window
+            // very file's own `makePropertiesPanel()`); a non-window
             // widget goes through its own `window()` instead. A
             // `Menu_Item_Node`'s own reuse of this flag as "divider" has
             // no live-widget-code meaning at all (it only affects how
@@ -2365,15 +2516,24 @@ class Writer
         // ever runs later, when actually invoked (a user interaction or
         // an explicit `doCallback()`), never at generation-emission time,
         // so no other widget's behavior changes from this reordering.
-        // `user_data {expr}`: the widget's `userData` object, set before the
-        // callback so the callback can rely on it. `expr` is D source and
-        // must evaluate to an `Object`.
-        if (n.userData.length)
-            line(format("%s.userData = %s;", v, n.userData));
         if (n.callback.length)
             writeCallback(n, v);
         if (n.hasSetupCode && n.setupCode.length)
             writeBlock(BlockKind.setup, n, translateOwnSlot(n.setupCode, v));
+        // `bind {expr}`: bound last, so the widget's range and menu are
+        // set when it first shows the variable's value.
+        if (auto b = bindTarget(n.bindVar))
+            line(format("%s.bind(&%s);", v, b));
+    }
+
+    /// The variable a `bind {expr}` names, without a leading `&` and
+    /// surrounding blanks; null when there is none.
+    private static string bindTarget(string expr)
+    {
+        import std.string : strip;
+        auto b = expr.strip;
+        if (b.length && b[0] == '&') b = b[1 .. $].strip;
+        return b.length ? b : null;
     }
 
     /// A widget's `finalize` code: after its children and, for a group or
@@ -2423,7 +2583,7 @@ class Writer
     /// generated output, not just editor-only metadata the way
     /// `open_`/`selected_` are; confirmed by reading `Node.cxx`'s own
     /// `write_comment_c()`/`write_comment_h()`). Matches
-    /// `panels/widget_panel.fl`'s own "Comment:" field:
+    /// `panels/properties.fl`'s own "Comment:" field:
     /// `comment` is
     /// parsed by `project_reader.d`, `.fl`-round-tripped by
     /// `project_writer.d`, and emitted here too. Called
@@ -2472,7 +2632,7 @@ class Writer
     /// `code`/`callback`/`setup` bodies; this project's own dialect
     /// requires literal D there instead -- see this module's own top
     /// comment and `FLUID_DIALECT.md`'s "dialect pivot" section). Found for
-    /// real: `panels/widget_panel.fl`, copied verbatim from FLTK as
+    /// real: `panels/properties.fl`, copied verbatim from FLTK as
     /// reference material and never converted, used to run through
     /// `fluid -c` in silence and emit literally-uncompilable `#include`
     /// lines straight into the generated `.d` -- see this file's own
@@ -2825,7 +2985,7 @@ private immutable string[] builtinClassNames = [
 /// hand-written file would only import a module once). **A wildcard
 /// Code-node import (`import fluid;`/`import fl;`, no `: sym, ...`
 /// restriction) disables guessing entirely for the whole file**
-/// (e.g. `widget_panel.fl`'s
+/// (e.g. `properties.fl`'s
 /// own many selective `fluid.*` imports, consolidated into one `import fluid;`,
 /// via `fluid/package.d`'s aggregator) -- this module has no way
 /// to introspect another module's actual exported symbol list at
@@ -2848,7 +3008,7 @@ private string[] collectClassOverrideImports(Node[] nodes, bool[string] localCla
     // list the way a selective import can -- but it also makes
     // *guessing* strictly worse than doing nothing: a class-override
     // name genuinely covered by the wildcard (e.g. `class {FormulaInput}`,
-    // covered by `widget_panel.fl`'s own consolidated
+    // covered by `properties.fl`'s own consolidated
     // `import fluid;`) would
     // otherwise get a wrong guessed `import FormulaInput : FormulaInput;`
     // even though it's already in scope. So any such wildcard disables
@@ -3065,6 +3225,33 @@ final class CodeCache
 
 /// The text of every root-level Code node: the file's module-scope
 /// imports and declarations, for `collectClassOverrideImports()`.
+/// The module name for the generated file `path`: its name without the
+/// extension, with every character D doesn't allow in a name replaced
+/// by `_` (`my-design.d` is `my_design`), a `_` before a leading digit,
+/// and one after a D keyword.
+string moduleNameFor(string path)
+{
+    import std.ascii : isAlphaNum, isDigit;
+    import std.path : baseName, stripExtension;
+    char[] name = baseName(path).stripExtension.dup;
+    foreach (ref c; name)
+        if (!isAlphaNum(c) && c != '_') c = '_';
+    if (name.length == 0 || isDigit(name[0])) name = "_" ~ name;
+    import fluid.code_block : isWidgetName;
+    string s = name.idup;
+    if (!isWidgetName(s)) s ~= "_"; // a keyword
+    return s;
+}
+
+unittest
+{
+    assert(moduleNameFor("source/flight.d") == "flight");
+    assert(moduleNameFor("my-design.d") == "my_design");
+    assert(moduleNameFor("/x/3d view.d") == "_3d_view");
+    assert(moduleNameFor("class.d") == "class_");
+    assert(moduleNameFor("caf\u00e9.d") == "caf__");
+}
+
 string[] moduleCodeTexts(Node[] roots)
 {
     string[] texts;
@@ -3114,19 +3301,11 @@ unittest
 {
     import std.algorithm : canFind;
 
-    // Regression coverage for `writeOneImage()`'s native-
-    // representation path (`fluid/proj/Image_Asset` port)
-    // against a real XPM fixture already in this repo: it must not
-    // emit `new XPMImage("name", bytes)`, a constructor overload
-    // `fl.xpm_image.XPMImage` (`this(string filename)` only) doesn't
-    // have, which would fail to compile for any `.xpm`/`.xbm` image slot.
-    // XPM's `Pixmap`-native dispatch applies
-    // regardless of `compressImage` (matching FLTK's own
-    // unconditional `image_->count() > 1` branch), so the default
-    // `compressImage = true` here is deliberately left at its default,
-    // not set to `false` -- this exercises the "compress requested but
-    // not eligible for this format" fallback, not just the "compress
-    // off" case.
+    // `writeOneImage()`'s three kinds of storage, on an XPM file kept
+    // under the design's folder (`source/test`), and the embedding of
+    // a file outside that folder, which `import()` can't read.
+    import fluid.widget_node : ImageStorage;
+
     auto mainFn = new FunctionNode();
     mainFn.typeName = "Function";
 
@@ -3146,11 +3325,73 @@ unittest
     box.hasImage = true;
     win.addChild(box);
 
+    // The default reads the file with import(), by its path from the
+    // design's folder.
+    assert(box.imageStorage(false) == ImageStorage.importFile);
     string text = new Writer().generate([mainFn], "source/test");
+    assert(text.canFind(`box.image(new XPMImage("magenta.xpm", cast(immutable(ubyte)[]) import("pixmaps/magenta.xpm")));`));
+    assert(!text.canFind("imgBytes"));
 
-    assert(text.canFind("new Pixmap("));
-    assert(!text.canFind("new XPMImage("));
+    // An absolute path inside the folder is imported the same way.
+    import std.file : getcwd;
+    box.imageFilename = buildPath(getcwd(), "source/test/pixmaps/magenta.xpm");
+    text = new Writer().generate([mainFn], "source/test");
+    assert(text.canFind(`import("pixmaps/magenta.xpm")`));
+
+    // Embedding the file writes its bytes.
+    box.imageFilename = "pixmaps/magenta.xpm";
+    box.imageStorage(false, ImageStorage.embedFile);
+    text = new Writer().generate([mainFn], "source/test");
+    assert(text.canFind("immutable ubyte[] imgBytes0 = ["));
+    assert(text.canFind(`box.image(new XPMImage("magenta.xpm", imgBytes0));`));
+    assert(!text.canFind("import(\""));
+
+    // Embedding the pixels writes the XPM rows for a Pixmap.
+    box.imageStorage(false, ImageStorage.embedPixels);
+    box.imageFilename = "magenta.xpm";
+    text = new Writer().generate([mainFn], "source/test/pixmaps");
+    assert(text.canFind("immutable string[] imgBytes0 = ["));
     assert(text.canFind("box.image(new Pixmap(imgBytes0));"));
+
+    // An SVG's pixels are its drawing at its own size, as an RGBImage.
+    box.imageFilename = "checker.svg";
+    text = new Writer().generate([mainFn], "source/test/pixmaps");
+    {
+        import std.regex : matchFirst;
+        assert(matchFirst(text, `immutable ubyte\[\] imgBytes0 = \[\n\s*\d`), text);
+    }
+    assert(text.canFind("box.image(new RGBImage(imgBytes0, "));
+
+    // A file outside the design's folder is imported by its name, from
+    // its own folder, which the dub header gives the compiler with -J;
+    // a change to the file rebuilds the program.
+    box.imageStorage(false, ImageStorage.importFile);
+    box.imageFilename = "../pixmaps/magenta.xpm";
+    auto w = new Writer();
+    text = w.generate([mainFn], "source/test/desktop", I18nSettings.init, true);
+    assert(text.canFind(`box.image(new XPMImage("magenta.xpm", cast(immutable(ubyte)[]) import("magenta.xpm")));`));
+    assert(text.canFind("\ndflags \"-J$PACKAGE_DIR\"\ndflags \"-J$PACKAGE_DIR/../pixmaps\"\n"
+        ~ "extraDependencyFiles \"$PACKAGE_DIR/../pixmaps/magenta.xpm\"\n+/\n"), text);
+    assert(w.importDirs.length == 2 && w.importFiles.length == 1);
+
+    // Two images of the same name in two folders: the compiler would
+    // take the first folder's for both, so the second is embedded.
+    auto other = new WidgetNode();
+    other.typeName = "Fl_Box";
+    other.instanceName = "other";
+    other.x = 0; other.y = 0; other.w = 32; other.h = 32;
+    other.hasXywh = true;
+    other.imageFilename = "magenta.xpm";
+    other.hasImage = true;
+    win.addChild(other);
+    box.imageFilename = "../magenta.xpm";
+    import std.file : copy, remove, exists;
+    copy("source/test/pixmaps/magenta.xpm", "source/test/magenta.xpm");
+    scope (exit) if (exists("source/test/magenta.xpm")) remove("source/test/magenta.xpm");
+    text = new Writer().generate([mainFn], "source/test/pixmaps");
+    assert(text.canFind(`other.image(new XPMImage("magenta.xpm", cast(immutable(ubyte)[]) import("magenta.xpm")));`));
+    assert(text.canFind(`a folder the code imports from first also has "magenta.xpm"`));
+    assert(text.canFind(`box.image(new XPMImage("magenta.xpm", imgBytes0));`));
 }
 
 unittest
@@ -3504,8 +3745,7 @@ unittest
 
 unittest
 {
-    // `bind_image`/`scale_image`, compressed
-    // byte-buffer path: a real PNG fixture, `bind` selects `bindImage()`
+    // `bind_image`/`scale_image` on an imported image: a real PNG fixture, `bind` selects `bindImage()`
     // over plain `image()`, and a natural-height (`scaleH == 0`) scale
     // falls back to `image().dataH()`, matching FLTK's own
     // `data_h()` fallback.
@@ -3535,8 +3775,7 @@ unittest
     assert(!textPng.canFind("box.image(new PngImage("));
     assert(textPng.canFind("box.image().scale(16, box.image().dataH(), false, true);"));
 
-    // Native-representation path (XPM): same `bind`/`scale` handling
-    // applies here too, not just the byte-buffer path above.
+    // Embedded pixels (XPM): the same `scale` handling applies.
     auto mainFnXpm = new FunctionNode();
     mainFnXpm.typeName = "Function";
     auto winXpm = new WindowNode();
@@ -3554,6 +3793,7 @@ unittest
     boxXpm.hasImage = true;
     boxXpm.scaleImageW = 16;
     boxXpm.scaleImageH = 16;
+    boxXpm.compressImage = false;
     winXpm.addChild(boxXpm);
 
     string textXpm = new Writer().generate([mainFnXpm], "source/test");
@@ -3721,7 +3961,7 @@ unittest
     string text = new Writer().generate([cast(Node) note, cast(Node) mainFn], ".",
         I18nSettings.init, true);
     assert(text.startsWith("/+ dub.sdl:\n"));
-    // No `import(` in the code: no stringImportPaths, which dub would scan.
+    // No `import(` in the code: no import lines.
     assert(text.canFind("\nsubConfiguration \"fldtk\" \"program\"\n+/\n"));
     assert(text.canFind("A file comment."));
 
@@ -3741,7 +3981,7 @@ unittest
     auto pieces = new Writer().generatePieces([cast(Node) note, cast(Node) mainFn], ".", I18nSettings.init, true);
     assert(joinPieces(pieces) == text);
     assert(pieces[0].node is null && pieces[0].text.startsWith("/+ dub.sdl:\n")
-        && !pieces[0].text.canFind("stringImportPaths"));
+        && !pieces[0].text.canFind("dflags"));
     bool found;
     foreach (p; pieces)
         if (p.node is first && p.editable && p.block == BlockKind.code)
@@ -3752,18 +3992,25 @@ unittest
 
     assert(!new Writer().generate([cast(Node) mainFn]).canFind("dub.sdl"));
 
-    // A string import: the design's folder, also from a code file in
-    // another folder.
+    // A Code node's string import: the design's folder with -J, and the
+    // file as a dependency, also from a code file in another folder. A
+    // file that isn't there adds nothing.
+    import std.file : write, remove, exists, mkdirRecurse, rmdirRecurse, tempDir;
+    string dir = buildPath(tempDir(), "fluid_header_import_unittest");
+    mkdirRecurse(dir);
+    scope (exit) rmdirRecurse(dir);
+    write(buildPath(dir, "help.txt"), "help");
     auto code = new CodeNode();
     code.typeName = "code";
-    code.instanceName = `enum help = import("help.txt");`;
+    code.instanceName = `enum help = import("help.txt"); enum none = import("missing.txt");`;
     mainFn.addChild(code);
-    assert(new Writer().generate([cast(Node) mainFn], ".", I18nSettings.init, true)
-        .canFind("\nsubConfiguration \"fldtk\" \"program\"\nstringImportPaths \".\"\n+/\n"));
+    assert(new Writer().generate([cast(Node) mainFn], dir, I18nSettings.init, true)
+        .canFind("\nsubConfiguration \"fldtk\" \"program\"\ndflags \"-J$PACKAGE_DIR\"\n"
+            ~ "extraDependencyFiles \"$PACKAGE_DIR/help.txt\"\n+/\n"));
     auto w = new Writer();
-    w.outputDir = "source";
-    assert(w.generate([cast(Node) mainFn], ".", I18nSettings.init, true)
-        .canFind("\nstringImportPaths \"..\"\n+/\n"));
+    w.outputDir = buildPath(dir, "source");
+    assert(w.generate([cast(Node) mainFn], dir, I18nSettings.init, true)
+        .canFind("\ndflags \"-J$PACKAGE_DIR/..\"\nextraDependencyFiles \"$PACKAGE_DIR/../help.txt\"\n+/\n"));
 }
 
 unittest
@@ -3964,11 +4211,11 @@ unittest
 
 unittest
 {
-    // A Function's `private`/`protected`/`C` flags (bare flags, FLTK's
-    // `Function_Node::public_`/`declare_c_`) parse without swallowing the
-    // property after them, round-trip, and become D attributes: a plain
-    // function's private is module-private and `C` is extern (C); a class
-    // method's private/protected are protection attributes and `C` is ignored.
+    // A Function's `private`/`protected`/`C` flags (bare flags) parse
+    // without swallowing the property after them, round-trip, and become
+    // D attributes: a plain function's private is module-private and `C`
+    // becomes extern (C) in its attributes; a class method's
+    // private/protected are protection attributes and `C` is dropped.
     import std.algorithm : canFind;
     import fluid.project_reader : Reader;
     import fluid.project_writer : ProjectWriter;
@@ -3978,16 +4225,18 @@ unittest
         ~ "Function {api(int x)} {\n  C\n  return_type int\n} {\n  code {return x;} {}\n}\n"
         ~ "Function {local_(int x)} {\n  protected\n  return_type int\n} {\n  code {return x;} {}\n}\n"
         ~ "Function {open_(int x)} {\n  return_type int\n} {\n  code {return x;} {}\n}\n"
+        ~ "Function {cb()} {\n  C\n} {\n  code {} {}\n}\n"
         ~ "class Foo {open : Fl_Group\n} {\n"
         ~ "  Function {secret()} {\n    private\n    return_type void\n  } {\n    code {} {}\n  }\n"
         ~ "  Function {guarded()} {\n    protected\n    C\n    return_type void\n  } {\n    code {} {}\n  }\n"
         ~ "  Function {visible()} {\n    return_type void\n  } {\n    code {} {}\n  }\n}\n";
     auto roots = new Reader(src).readProject();
-    assert(roots.length == 5);
+    assert(roots.length == 6);
 
     string d = new Writer().generate(roots);
     assert(d.canFind("private int hidden(int x)"));
     assert(d.canFind("extern (C) int api(int x)"));
+    assert(d.canFind("extern (C) void cb()"));
     assert(d.canFind("\nint local_(int x)"));
     assert(d.canFind("\nint open_(int x)"));
     assert(d.canFind("    private void secret()"));
@@ -4002,8 +4251,59 @@ unittest
 
 unittest
 {
-    // `user_data {expr}` is emitted as `w.userData = expr;`, before the
-    // widget's callback is assigned; a widget without it emits nothing.
+    // A Function's `attributes` come after its protection attribute and
+    // before the return type, and round-trip.
+    import std.algorithm : canFind;
+    import fluid.project_reader : Reader;
+    import fluid.project_writer : ProjectWriter;
+
+    string src = "version 1.0000\n"
+        ~ "class Foo {open : Fl_Box\n} {\n"
+        ~ "  Function {draw()} {\n    protected\n    attributes {override}\n    return_type void\n  } {\n    code {super.draw();} {}\n  }\n"
+        ~ "  Function {make()} {\n    attributes {static @safe}\n    return_type Foo\n  } {\n    code {return null;} {}\n  }\n}\n"
+        ~ "Function {cb()} {\n  attributes {extern (C)}\n} {\n  code {} {}\n}\n";
+    auto roots = new Reader(src).readProject();
+    string d = new Writer().generate(roots);
+    assert(d.canFind("    protected override void draw()"));
+    assert(d.canFind("    static @safe Foo make()"));
+    assert(d.canFind("extern (C) void cb()"));
+
+    string text = new ProjectWriter().generate(roots);
+    assert(text.canFind("attributes {static @safe}"));
+    auto again = new Reader(text).readProject();
+    assert(new Writer().generate(again) == d);
+}
+
+unittest
+{
+    // `bind {expr}` is emitted as `w.bind(&expr);` after the widget's
+    // setup code; a leading `&` in the expression is not doubled, and a
+    // widget without it emits nothing.
+    import std.algorithm : canFind;
+    import fluid.project_reader : Reader;
+    import fluid.project_writer : ProjectWriter;
+
+    string src = "version 1.0000\nFunction {} {open\n} {\n  Fl_Window w {open\n    xywh {0 0 100 50}\n  } {\n"
+        ~ "    Fl_Slider volumeSlider {\n      bind {volume}\n      setup {o.bounds(0, 100);}\n      xywh {5 5 40 20}\n    }\n"
+        ~ "    Fl_Input total {\n      bind {&model.total}\n      xywh {5 30 40 20}\n    }\n"
+        ~ "    Fl_Button plain {\n      xywh {50 5 40 20}\n    }\n  }\n}\n";
+    auto roots = new Reader(src).readProject();
+    string d = new Writer().generate(roots);
+    auto at = d.indexOf("volumeSlider.bind(&volume);");
+    assert(at >= 0);
+    assert(d.indexOf("bounds(0, 100)") < at);
+    assert(d.canFind("total.bind(&model.total);"));
+    assert(!d.canFind("plain.bind"));
+
+    // The expression survives a save.
+    auto again = new Writer().generate(new Reader(new ProjectWriter().generate(roots)).readProject());
+    assert(again == d);
+}
+
+unittest
+{
+    // `user_data {expr}` of an older design becomes a comment in the
+    // widget's setup code; the generated code does not use it.
     import std.algorithm : canFind;
     import fluid.project_reader : Reader;
     import fluid.project_writer : ProjectWriter;
@@ -4014,10 +4314,9 @@ unittest
         ~ "    Fl_Button plain {\n      xywh {50 5 40 20}\n    }\n  }\n}\n";
     auto roots = new Reader(src).readProject();
     string d = new Writer().generate(roots);
-    auto at = d.indexOf("tagged.userData = new Tag(3);");
-    assert(at >= 0);
-    assert(d.indexOf("tagged.callback(") > at);
-    assert(!d.canFind("plain.userData"));
+    assert(d.canFind("// user_data: new Tag(3)"));
+    assert(!d.canFind("userData ="));
+    assert(d.canFind("tagged.callback("));
 
     // The expression survives a save.
     auto again = new Writer().generate(new Reader(new ProjectWriter().generate(roots)).readProject());
@@ -4725,4 +5024,42 @@ unittest
     assert(edits >= 500, "few edits tried");
     foreach (kind; ["position", "callback", "label", "name", "no name", "type", "image"])
         assert(kind in kinds, kind ~ " never tried");
+}
+
+unittest
+{
+    // A Timer node: a class field or a module variable when named, made
+    // where it sits with its interval, and its callback getting the timer
+    // as `o`. It survives a save and a reload.
+    import std.algorithm : canFind;
+    import fluid.project_reader : Reader;
+    import fluid.project_writer : ProjectWriter;
+
+    string src = "class Clock {} {\n"
+        ~ "  Function {this()} {} {\n"
+        ~ "    Window {} {xywh {0 0 50 50}} {\n"
+        ~ "      timer tick {interval {0.5} callback {seconds++;}}\n"
+        ~ "    }\n"
+        ~ "  }\n"
+        ~ "}\n"
+        ~ "Function {start()} {} {\n"
+        ~ "  timer {} {interval {2}}\n"
+        ~ "  timer alarm {interval {0} comment {Set later.}}\n"
+        ~ "}\n";
+    auto roots = new Reader(src).readProject();
+    string d = new Writer().generate(roots);
+    assert(d.canFind("    Timer tick;\n"));
+    assert(d.canFind("tick = new Timer(0.5);\n"));
+    assert(d.canFind("tick.callback((o)\n"));
+    assert(d.canFind("seconds++;"));
+    assert(d.canFind("auto o = new Timer(2);\n"));
+    assert(d.canFind("\nTimer alarm;\n"));
+    assert(d.canFind("alarm = new Timer(0);\n"));
+    assert(!d.canFind("alarm.callback"));
+    assert(d.canFind("Set later."));
+
+    string fl = new ProjectWriter().generate(roots);
+    assert(fl.canFind("timer tick"));
+    assert(fl.canFind("interval {0.5}"));
+    assert(new Writer().generate(new Reader(fl).readProject()) == d);
 }

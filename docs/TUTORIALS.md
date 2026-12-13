@@ -24,7 +24,7 @@ These tutorials are planned but not written yet:
 | | Tutorial | What it will show |
 |---|---|---|
 | 7 | Separating the GUI from your own code | The GUI as one part of a program: a window as a class designed in Fluid, started by a `launchGUI` function that the program's own `main()` calls. |
-| 8 | Drawing and timers | A widget that draws itself, moved by a timer. |
+| 8 | Drawing and timers, an altimeter | A widget of your own: an aircraft altimeter, a D class of a few dozen lines that draws its dial and hands, placed in Fluid as a Box with a subclass, and moved by a timer through a climb and a descent. |
 | 9 | A console program in Fluid | A program without a window: a class with member functions and a few plain functions, laid out in the project tree, written in the Code Editor, and run with F5, its output in the Run window. |
 
 All of them need a D compiler and dub. Tutorial 1 shows how dub fetches

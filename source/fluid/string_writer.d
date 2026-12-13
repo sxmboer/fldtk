@@ -9,7 +9,7 @@
  * filechooser()` wrapper every FLTK Open/Save/Browse dialog
  * funnels through) is still unported -- a real, separate follow-up.
  *
- * This is the i18n *string-table export* `code_editor_panel.fl`'s own
+ * This is the i18n *string-table export* `code_editor.fl`'s own
  * doc comment named as a real, deliberate scope cut when that panel
  * was first ported ("no separate i18n string-table export (a `.po`/
  * `.msg` catalog file)... both entire tabs FLTK has simply don't

@@ -13,11 +13,8 @@ DoubleWindow window;
 ValueSlider orientation;
 ValueSlider size;
 
-// fldtk's Widget has no user_data() equivalent (delegates capture their own
-// state instead -- see CONVENTIONS.md's callback-porting convention), but this
-// sample needs to stash each box's symbol name for a later batch sweep over
-// window.children(), not inside a callback closure. A plain AA keyed on the
-// widget stands in for FLTK's Fl_Widget::user_data(name).
+// Each box's symbol name, for a later sweep over window.children(),
+// outside any callback.
 string[Widget] symbolNames;
 
 void sliderCb(Widget)

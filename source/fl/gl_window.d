@@ -511,11 +511,12 @@ public:
 
     /// The number of pixels per FLTK unit of length for this window --
     /// `fl.gl_window_driver.pixelsPerUnit()`: the screen scale, times
-    /// the screen's buffer scale on Wayland. `screenNum()` already
-    /// resolves correctly for a `GlWindow` nested as a subwindow
-    /// (delegates to `topWindow().screenNum()`), matching FLTK's own
+    /// the screen's integer buffer scale on Wayland, which is what EGL
+    /// draws at. `screenNum()` already resolves correctly for a
+    /// `GlWindow` nested as a subwindow (delegates to
+    /// `topWindow().screenNum()`), matching FLTK's own
     /// `pWindow->screen_num()`.
-    float pixelsPerUnit() const
+    override float pixelsPerUnit() const
     {
         return glDriver.pixelsPerUnit(this);
     }
@@ -634,23 +635,29 @@ public:
     }
 
     /// Captures a rectangle of this window's GL content as an
-    /// `RGBImage`. Redraws the window and reads the new frame before
-    /// it is swapped to the screen (see `flushGlWindow()`'s
-    /// `beforeSwap`).
+    /// `RGBImage`, or null if the window isn't shown. Ported from
+    /// `Fl_Gl_Window_Driver::capture_gl_rectangle()`: draws the window
+    /// (and its overlay) and reads the frame where it was drawn, without
+    /// swapping it to the screen.
     RGBImage capture(int x, int y, int w, int h)
     {
+        if (!shown()) return null;
+        makeCurrent();
+        Window.setCurrentForDraw(this);
+        draw();
+        if (overlayActive()) drawOverlay();
+
         // The window's real pixel height, truncated as the platform
         // sizes it (and as captureGlRectangle() scales its rectangle),
         // not pixelH(), which rounds: at a fractional scale that is a
         // row taller, and the read would start a row too high, with a
         // black line along the top from outside the window.
         int bufH = cast(int)(pixelsPerUnit() * this.h());
-        return glDriver.captureGlRectangle(&flushAndRead, pixelsPerUnit(), bufH, x, y, w, h);
-    }
-
-    private void flushAndRead(void delegate() readPixels)
-    {
-        flushGlWindow(this, readPixels);
+        auto img = glDriver.captureGlRectangle(pixelsPerUnit(), bufH, x, y, w, h);
+        // The overlay is now in the back buffer, which an overlay-only
+        // repaint copies to the screen without drawing it again.
+        if (overlayActive()) redraw();
+        return img;
     }
 }
 
@@ -682,17 +689,9 @@ public:
  * full below: skip the possibly
  * expensive `win.draw()` call when the only reason this flush is
  * running is an overlay-only redraw, and draw fresh overlay content
- * directly into the front buffer afterward. `package(fl)` (not
- * `private`) since `GlWindow.capture()` also calls this to draw a
- * fresh frame to read back, as FLTK's `capture_gl_rectangle()` calls
- * `glw->flush()`. `beforeSwap`, when given, runs once the frame is
- * drawn and before it is swapped to the screen, while it is still in
- * the back buffer: after the swap the back buffer holds an older frame
- * or nothing, so FLTK's read after `flush()` returns a black or stale
- * image the first time. A single-buffered window runs it after
- * drawing.
+ * directly into the front buffer afterward.
  */
-package(fl) void flushGlWindow(GlWindow win, void delegate() beforeSwap = null)
+package(fl) void flushGlWindow(GlWindow win)
 {
     if (!win.shown()) return;
     // Read before makeCurrent(), which may itself clear valid() when
@@ -725,11 +724,6 @@ package(fl) void flushGlWindow(GlWindow win, void delegate() beforeSwap = null)
         {
             glDrawBuffer(GL_BACK);
             win.drawOverlay();
-        }
-        if (beforeSwap !is null)
-        {
-            glReadBuffer(GL_BACK);
-            beforeSwap();
         }
         win.swapBuffers();
 
@@ -768,7 +762,6 @@ package(fl) void flushGlWindow(GlWindow win, void delegate() beforeSwap = null)
         if (win.overlayActive())
             win.drawOverlay();
         glFlush();
-        if (beforeSwap !is null) beforeSwap();
     }
 
     win.clearDamage(0);

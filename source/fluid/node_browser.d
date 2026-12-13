@@ -38,6 +38,7 @@ import fluid.class_node : ClassNode;
 import fluid.node : Access;
 import fluid.function_node : FunctionNode;
 import fluid.conditional_node : ConditionalNode;
+import fluid.timer_node : TimerNode;
 import fluid.comment_node : CommentNode;
 import std.utf : decode;
 
@@ -46,7 +47,7 @@ import std.utf : decode;
 /// comment line at all, both in its layout (`commentLineHeight()`) and
 /// its actual drawing (`drawItemContent()`). Wired to the Settings
 /// dialog's General-tab "Show Comments in Browser" checkbox
-/// (`settings_panel.fl`), which flips this and re-lays-out/redraws the
+/// (`settings.fl`), which flips this and re-lays-out/redraws the
 /// live tree the same way `gui_main.d`'s other structural-change call
 /// sites already do (`recalcTree()` since this changes row heights,
 /// not just pixels).
@@ -76,7 +77,7 @@ private string truncatedComment(string s, size_t maxChars = 80)
 /// FLTK: `Node_Browser`'s own 6 `static Fl_Color`/`Fl_Font` role
 /// pairs (`fluid/widgets/Node_Browser.h`/`.cxx`) -- per-role text
 /// styling for the project tree, editable from the Settings dialog's
-/// Style tab (`settings_panel.fl`) and consulted by `NodeBrowserItem.
+/// Style tab (`settings.fl`) and consulted by `NodeBrowserItem.
 /// drawItemContent()` below. Default values copied verbatim from
 /// `Node_Browser.cxx`'s own static initializers, not guessed:
 /// `labelColor = 72` is a real, deliberate accent color (a dark red in
@@ -84,7 +85,7 @@ private string truncatedComment(string s, size_t maxChars = 80)
 /// not a placeholder value -- confirmed by reading the actual packed
 /// RGB rather than assumed from the bare number. `commentFont =
 /// helvetica`, matching both `Node_Browser.cxx`'s static initializer
-/// and `settings_panel.fl`'s "Reset" button (FLTK `4cf6dd285` fixed
+/// and `settings.fl`'s "Reset" button (FLTK `4cf6dd285` fixed
 /// that button, which used to assign `FL_DARK_GREEN`).
 Color labelColor = darkRed;
 Font labelFont = helvetica;
@@ -133,7 +134,7 @@ void loadPrefs()
 /// `loadPrefs()` -- ported from `Node_Browser::save_prefs()`. FLTK
 /// calls this from every User-tab font-choice/color-picker callback
 /// (immediately after updating the in-memory value) and from the
-/// "Reset" button; `settings_panel.fl`'s own callbacks do the same.
+/// "Reset" button; `settings.fl`'s own callbacks do the same.
 void savePrefs()
 {
     auto p = new Preferences(appPrefs, "widget_browser");
@@ -168,7 +169,7 @@ void savePrefs()
 /// this port's per-`MenuItem` callbacks already know their target color
 /// directly (no shared dispatch needed), so this just does the same
 /// three steps `cb_Color_Chip()`/each row's swatch-button callback in
-/// `settings_panel.fl` already performs. The live-tree redraw (needed
+/// `settings.fl` already performs. The live-tree redraw (needed
 /// only for the 4 roles `NodeBrowserItem.drawItemContent()` actually
 /// consults today -- see this module's own top-of-file `Function`/`Code`
 /// roadmap note) stays the caller's responsibility, matching how each
@@ -192,7 +193,7 @@ void applyPresetColor(ref Color field, Color preset, Button swatch)
 /// "Callbacks are D delegates" convention -- a real, separately-tracked
 /// gap in core `fl.widget.Widget`, not
 /// something to route around here). This helper avoids each of
-/// the 6 swatch buttons in `settings_panel.fl` duplicating this same
+/// the 6 swatch buttons in `settings.fl` duplicating this same
 /// body inline (see `fluid.font_menu`'s own module comment for the
 /// parallel font-menu case). Deliberately doesn't redraw the browser itself, same
 /// as `applyPresetColor()` just above and for the same reason (`browser()`
@@ -251,13 +252,15 @@ final class NodeBrowserItem : TreeItem
     /// FLTK: `subclassname(l)` -- strips a leading "Fl_" for display.
     private string className() const
     {
+        if (cast(TimerNode) node_ !is null) return "Timer";
         auto t = node_.typeName;
         return (t.length > 3 && t[0 .. 3] == "Fl_") ? t[3 .. $] : t;
     }
 
     /// Which of `item_draw()`'s row shapes this node gets -- ported from
     /// its own dispatch: `is_widget() || is_class()` (`widgetOrClass`,
-    /// the existing class-name-plus-instance-name format above), else
+    /// the existing class-name-plus-instance-name format above; a Timer
+    /// node too), else
     /// `is_code_block() && (level == 0 || parent->is_class())` (`func`
     /// -- a Function or Conditional node at the top level or directly in
     /// a Class), else a Comment node (`comment`, drawn on the main line,
@@ -271,7 +274,8 @@ final class NodeBrowserItem : TreeItem
 
     private RowKind rowKind() const
     {
-        if (cast(WidgetNode) node_ !is null || cast(ClassNode) node_ !is null)
+        if (cast(WidgetNode) node_ !is null || cast(ClassNode) node_ !is null
+            || cast(TimerNode) node_ !is null)
             return RowKind.widgetOrClass;
         bool isFuncOrConditional = cast(FunctionNode) node_ !is null || cast(ConditionalNode) node_ !is null;
         if (isFuncOrConditional && (node_.parent is null || cast(ClassNode) node_.parent !is null))

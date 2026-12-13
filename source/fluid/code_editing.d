@@ -1,10 +1,10 @@
 /**
- * Editing in the Code Editor's Source tab (`panels/code_editor_panel.fl`).
+ * Editing in the Code Editor's Source tab (`panels/code_editor.fl`).
  *
  * The generated code stays a valid design, so only the code the
  * programmer wrote can be edited there: each Code node's text, each
  * callback, each widget's setup and finalize code, each node's comment
- * and each Comment node's text. The view (`fluid.code_editor.CodeEditor`)
+ * and each Comment node's text. The view (`fluid.code_viewer.CodeEditor`)
  * shows the pieces the code writer produced (`fluid.code_piece`), and
  * only these parts are editable pieces; everything else, the code the
  * design generates and the braces around each part of it, is fixed. A
@@ -52,12 +52,12 @@ module fluid.code_editing;
 
 import fl;
 
-import code_editor_panel : ceSource, ceCurrent_, ceFollow, ceOnReveal, ceFromView_, ceRoots_, codeEditorRefreshCurrent;
+import code_editor : ceSource, ceCurrent_, ceFollow, ceOnReveal, ceFromView_, ceRoots_, codeEditorRefreshCurrent;
 import fluid.code_block : BlockKind, blockText, blockToNodeText, functionName, isSignature, isWidgetName,
     renameClassInProject, renameInProject, setBlockText,
     setCtorArgs;
 import fluid.widget_node : WidgetNode;
-import fluid.code_editor : CodeEditor;
+import fluid.code_viewer : CodeEditor;
 import fluid.node : Node;
 
 /// Set once by `gui_main.d`: stores `text` as the node's text of kind
@@ -499,13 +499,13 @@ version (unittest)
 
         static PanelState save()
         {
-            import code_editor_panel : ceLoadProject;
+            import code_editor : ceLoadProject;
             return PanelState(ceOnReveal, ceOnBlockEdited, ceCurrent_, ceRoots_, ceLoadProject);
         }
 
         void restore()
         {
-            import code_editor_panel : ceLoadProject;
+            import code_editor : ceLoadProject;
             ceOnReveal = reveal; ceOnBlockEdited = edited; ceCurrent_ = current;
             ceRoots_ = roots; ceLoadProject = load;
         }
@@ -518,7 +518,7 @@ unittest
     // the code around it is generated again when the cursor leaves it;
     // Up from a part's first line goes to the end of the part before it,
     // and the tree selection follows the cursor.
-    import code_editor_panel : makeCodeEditorPanel, codeEditorPanel, ceRoots_, ceLoadProject;
+    import code_editor : makeCodeEditorPanel, codeEditorPanel, ceRoots_, ceLoadProject;
     import fluid.code_block : setBlockText;
     import fluid.code_writer : Writer;
     import fluid.project_reader : Reader;
@@ -629,9 +629,9 @@ unittest
     // writer (Run's, Save's) writes the code in between; the message
     // stays after its line when the code is generated again, and the
     // arrows skip it.
-    import code_editor_panel : makeCodeEditorPanel, codeEditorPanel, ceRoots_, ceLoadProject;
+    import code_editor : makeCodeEditorPanel, codeEditorPanel, ceRoots_, ceLoadProject;
     import fluid.code_block : setBlockText;
-    import fluid.code_editor : ErrorMark;
+    import fluid.code_viewer : ErrorMark;
     import fluid.code_writer : Writer;
     import fluid.project_reader : Reader;
     import std.string : indexOf;

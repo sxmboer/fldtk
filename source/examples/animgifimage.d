@@ -11,13 +11,8 @@ import std.conv : to, ConvException;
 
 int gGoodCount = 0, gBadCount = 0, gFrameCount = 0;
 
-// Widget.userData()/argument() has no equivalent in this port (see
-// CONVENTIONS.md's callback convention -- callbacks are D delegates that
-// capture their own state directly). This sample uses it purely to
-// stash the AnimGifImage pointer alongside the window it's decorating
-// so main() can destroy it before the window; a plain AA keyed on the
-// window stands in, same fix already established in
-// source/test/symbols.d for the same gap.
+// The AnimGifImage each window shows, so main() can destroy it before
+// the window.
 AnimGifImage[Window] windowAnim;
 
 immutable Color backGroundColor = gray; // use e.g. Color.red to see

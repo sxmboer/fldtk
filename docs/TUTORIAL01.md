@@ -246,7 +246,6 @@ $ ls -l
 /+ dub.sdl:
 dependency "fldtk" path="/home/you/.dub/packages/fldtk/1.1.0/fldtk"
 subConfiguration "fldtk" "program"
-stringImportPaths "."
 +/
 import fl;
 ...
@@ -256,9 +255,8 @@ It says that the program needs fldtk, found in the folder dub fetched
 it into, and how to use it. The folder is written as a full path (on
 Windows, for instance,
 `C:/Users/you/AppData/Local/dub/packages/fldtk/1.1.0/fldtk`), so
-`tutorial01` can be moved anywhere. The `stringImportPaths` line lets
-the program read files from its own folder while it is compiled
-(Tutorial 2 says more).
+`tutorial01` can be moved anywhere. A design that shows pictures gets
+more lines here, which tell dub where the picture files are.
 Fluid adds it because of the Single File choice, which it keeps in the
 design (Edit > Settings..., Project tab, "Dub single-file-package
 header").

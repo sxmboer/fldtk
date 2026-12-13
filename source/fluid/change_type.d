@@ -3,8 +3,9 @@
  * a Value Output, a Button into a Check Button, a Group into a Tabs. The
  * widget keeps its place in the tree, its geometry, label, name,
  * callback, tooltip, colors and every other property the new kind also
- * has; properties the new kind does not have are cleared, so the
- * generated code never calls a method the new class lacks.
+ * has; properties the new kind does not have are cleared, the binding
+ * too when the new kind has no value, so the generated code never calls
+ * a method the new class lacks.
  *
  * A widget can change into another kind of the same family (`families`):
  * text fields and number widgets (one family, so a text field can become a
@@ -181,7 +182,29 @@ bool changeType(WidgetNode n, string kind)
     n.hasClassOverride = false;
 
     n.typeName = kind;
+    // A binding needs a widget with a value: a Tabs has one, a Group none.
+    if (n.bindVar.length)
+    {
+        import fluid.instantiate : defaultWidgetFor, widgetCanBind;
+        if (!widgetCanBind(defaultWidgetFor(n)))
+            n.bindVar = null;
+    }
     return true;
+}
+
+unittest
+{
+    auto t = new WidgetNode();
+    t.typeName = "Tabs";
+    t.bindVar = "page";
+    assert(changeType(t, "Group"));
+    assert(t.bindVar is null, "a Group cannot be bound");
+
+    auto sl = new WidgetNode();
+    sl.typeName = "Slider";
+    sl.bindVar = "volume";
+    assert(changeType(sl, "Dial"));
+    assert(sl.bindVar == "volume");
 }
 
 unittest

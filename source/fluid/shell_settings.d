@@ -2,10 +2,10 @@
 // logic, kept as a hand-written companion module rather than inline
 // `.fl` callback snippets (matching `fluid.bin_button`'s own precedent:
 // a hand-written module a *generated* panel's callbacks call into, not
-// itself Fluid-generated). `settings_panel.fl`'s own Shell-tab widgets
+// itself Fluid-generated). `settings.fl`'s own Shell-tab widgets
 // each have a short one-line callback calling one function here --
 // this file owns the actual list-management/field-load/field-apply
-// logic, following this project's own established `panels/widget_panel.fl`
+// logic, following this project's own established `panels/properties.fl`
 // idiom (direct `load()`/`onXChanged()` pairs, not FLTK's `v==LOAD`
 // sentinel dispatch).
 //
@@ -33,8 +33,8 @@ import fl;
 import fluid.shell_command;
 import fluid.shell_process : ShellFlags, shellSaveProject, shellSaveSourceCode,
     shellSaveStrings, shellDontShowTerminal, shellClearTerminal, shellClearHistory;
-import settings_panel;
-import shell_run_window : showShellRunWindow;
+import settings;
+import shell_output : showShellRunWindow;
 
 private int selectedIndex_ = -1; // -1 == nothing selected, matches FLTK's own "0" (1-based, 0 == none) shifted to 0-based
 
@@ -42,7 +42,7 @@ private int selectedIndex_ = -1; // -1 == nothing selected, matches FLTK's own "
 /// real `Fl_Choice` item list) does *not* match `ShellCondition`'s own
 /// declaration order -- the Choice's item *index* and the enum's own
 /// numeric *value* are two different things, so a translation table is
-/// needed (same shape `panels/widget_panel.fl`'s own `boxtypeMap`-style
+/// needed (same shape `panels/properties.fl`'s own `boxtypeMap`-style
 /// index<->value tables already use for a Choice whose menu order
 /// differs from its backing enum).
 private immutable ShellCondition[9] conditionMenuOrder = [
@@ -74,7 +74,7 @@ private int storeToMenuIndex(ToolStore s)
 ///
 /// Each row's storage-location icon is a real per-row `Browser.icon(int,
 /// Image)` call, matching FLTK's own row-icon API.
-/// `shellFdProjectBox`/`shellFdUserBox` (`settings_panel.fl`) are
+/// `shellFdProjectBox`/`shellFdUserBox` (`settings.fl`) are
 /// hidden icon-holder widgets whose own `.image()` gets reused per
 /// row, matching FLTK's own `w_settings_shell_fd_project`/
 /// `w_settings_shell_fd_user` exactly.
@@ -316,7 +316,7 @@ void shellApplyCommand()
 }
 
 /// Shared by all 6 save-flag `CheckButton`s -- each just toggles its
-/// own bit and calls this, matching `panels/widget_panel.fl`'s own "plain
+/// own bit and calls this, matching `panels/properties.fl`'s own "plain
 /// repetition over a generic table" call for a field count this small.
 void shellApplyFlags()
 {
@@ -337,7 +337,7 @@ void shellApplyFlags()
 // -- macro-insert menu + zoom button --
 
 /// Called by each of the 6 macro `MenuItem`s (`@BASENAME@`, etc, see
-/// `settings_panel.fl`'s own Shell-tab macro `MenuButton`) with its own
+/// `settings.fl`'s own Shell-tab macro `MenuButton`) with its own
 /// literal macro text -- inserts at the command editor's own insert
 /// position (FLTK's own `Fl_Text_Editor::insert_position()`
 /// equivalent), or replaces the current selection if there is one.

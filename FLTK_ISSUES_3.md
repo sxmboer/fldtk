@@ -25,7 +25,7 @@ entries go here, in the newest `FLTK_ISSUES_n.md`.
 
 | Entry | Reproduced in FLTK | FLTK status |
 |---|---|---|
-| `capture_gl_rectangle()` reads the back buffer after the swap | Not yet | Open |
+| `capture_gl_rectangle()` reads the back buffer after the swap | Not yet | Fixed |
 | nanosvg applies `gradientTransform` after fitting an `objectBoundingBox` gradient to the shape | Not yet | Open |
 | Help dialog's Find keeps finding the same match | Yes, at `3a049d826` | Open |
 | Cairo text sits too low on a line with a CJK or emoji character | Not yet | Open |
@@ -44,7 +44,9 @@ capture of a GL window came back black (or as an older frame) and a
 second capture was right (`build/gl_capture`, "captureWindow()" pressed
 twice).
 
-**FLTK status:** Open at `3a049d826`.
+**FLTK status:** Fixed in `270a82ca9`: `capture_gl_rectangle()` now
+makes the window current, calls `draw()` (and `draw_overlay()`) and
+reads the pixels without swapping. Before the fix:
 
 `capture_gl_rectangle()` (lines 591-627) calls `glw->flush()`, which
 draws a frame into the back buffer and swaps it to the screen, and then
@@ -55,9 +57,8 @@ resize. Reading before the swap gives the frame just drawn.
 `fl_capture_window()`, printing and image surfaces all reach GL through
 this function.
 
-**Deviated from in the port**: `fl.gl_window.flushGlWindow()` takes a
-callback that runs after drawing and before the swap, and
-`captureGlRectangle()` reads its pixels there.
+**In the port**: `fl.gl_window.GlWindow.capture()` follows FLTK's fix:
+it draws the window and reads the frame without swapping.
 
 ### `nsvg__createGradient()` (`nanosvg/nanosvg.h`): `gradientTransform` applied after the bounding-box mapping
 

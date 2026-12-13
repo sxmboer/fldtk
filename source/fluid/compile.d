@@ -27,7 +27,7 @@ import fl.filename : filenameSetExt;
 import fluid.node : Node;
 import fluid.project_reader : Reader;
 import fluid.project_writer : ProjectWriter;
-import fluid.code_writer : Writer;
+import fluid.code_writer : Writer, moduleNameFor;
 import fluid.layout_suite : LayoutList;
 import fluid.raw_cpp_guard : looksLikeRawCpp;
 import fluid.i18n : I18nType, I18nSettings;
@@ -232,7 +232,7 @@ bool compileFile(string inPath, string outPath, bool alsoWriteStrings, bool forc
     // project file itself says" precedence (`Project_Reader.cxx`'s own
     // `if (!proj_.code_file_set) proj_.code_file_name = read_word();`).
     // Absent `-o`, fall back to the project's own persisted `code_name`
-    // (`settings_panel.fl`'s Project-tab "Code File:" field, same
+    // (`settings.fl`'s Project-tab "Code File:" field, same
     // resolution `gui_main.d`'s `writeCodeFile()` uses interactively),
     // then to the input file's own basename.
     if (!outPathFromCommandLine)
@@ -240,6 +240,7 @@ bool compileFile(string inPath, string outPath, bool alsoWriteStrings, bool forc
 
     auto writer = new Writer();
     writer.outputDir = dirName(outPath);
+    writer.moduleName = moduleNameFor(outPath);
     string code;
     try
         code = writer.generate(roots, dirName(inPath), reader.i18n, forceDubHeader || reader.dubHeader,
@@ -248,7 +249,7 @@ bool compileFile(string inPath, string outPath, bool alsoWriteStrings, bool forc
     {
         // A hard, loud failure here is deliberate -- see code_writer.d's
         // own `emitSnippetBlock()`/`collectClassOverrideImports()` doc
-        // comments for the incident (`panels/widget_panel.fl`) this
+        // comments for the incident (`panels/properties.fl`) this
         // guards against: a raw, unconverted FLTK-C++ `.fl` file used to
         // run through `fluid -c` in total silence and produce
         // uncompilable garbage instead of ever being caught here.

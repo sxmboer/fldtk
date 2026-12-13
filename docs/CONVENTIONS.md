@@ -212,20 +212,22 @@ wrapper class.
   pointer plus a `void* user_data()`/`argument()` slot (and
   `Fl_Callback_User_Data`/`AUTO_DELETE_USER_DATA` for owned data) purely
   because C++ function pointers cannot close over state. A D delegate carries
-  its own captured context, so none of that machinery is ported for
-  callbacks. Callers needing per-widget data capture it:
+  its own captured context, so none of that machinery is ported, and a
+  widget has no user-data slot. Callers needing per-widget data capture it:
   `btn.callback((w) { doThing(id); });` instead of
   `btn.callback(fn, cast(void*) id)`. The same substitution applies anywhere
   else FLTK uses the pattern (`Fl_Callback0`/`Fl_Callback1`, menu item
   callbacks).
 
-  Delegates replace `user_data()`/`argument()` only for passing context to a
-  callback. FLTK also uses `user_data()` as a plain per-widget tag,
-  independent of any callback; that use is ported as
-  `Widget.userData()`/`userData(Object)`, an `Object` reference (GC-owned,
-  like `TreeItem.userData`). Fluid's `user_data {expr}` property emits
-  `w.userData = expr;` before the widget's callback is assigned. Menu items
-  have no user-data slot.
+  Widgets made in a loop get their delegates from a function, so each one
+  keeps its own copy of the loop value:
+  `auto picker(int i) { return (Widget w) { pick(i); }; }` and
+  `buttons[i].callback = picker(i);`. A delegate written in the loop body
+  may see the loop variable's last value instead. Data that code outside
+  any callback looks up per widget goes in an associative array keyed on
+  the widget (`string[Widget]`, as `source/test/symbols.d` does). Fluid
+  reads an older design's `user_data {expr}` into the widget's setup code,
+  as a comment.
 - **Check for a cleaner D stdlib alternative before transliterating a raw C
   library call.** FLTK reaches for `memcpy`/`memmove`/`strlen`/etc. because
   C++ has nothing better at hand; a D port usually does. For example, for
@@ -300,7 +302,12 @@ wrapper class.
   (`null` for a class reference). `source/test/threads.d` hit this: workers
   read their own `null` copies, a comparison silently became `null is null`,
   and the program deadlocked. Mark globals that need cross-thread visibility
-  `__gshared`.
+  `__gshared`. The drawing state (`fl.draw`, `fl.graphics_driver`'s
+  `currentDriver`, the drawing drivers, `fl.core`'s current scale) is
+  `__gshared` for speed as well: in a shared library every access to a
+  thread-local variable is a call to `__tls_get_addr`, which a repaint makes
+  thousands of times. Only one thread draws at a time (the GUI thread, or a
+  worker holding `fl.lock()`), so nothing is lost by sharing it.
 - **A `core.thread.Thread` that never returns needs `isDaemon = true`.** In
   C++, `main()` returning calls `exit()`, killing every thread regardless of
   joins, so a worker with an intentional `for(;;)` is harmless. druntime's

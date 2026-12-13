@@ -2943,7 +2943,7 @@ void createWindow(FlWindow win, XVisualInfo* visual = null, Colormap colormap = 
         // `Fl_Window::non_modal()` is a combined check, true for
         // *either* the `MODAL` or `NON_MODAL` flag
         // (`fl.window.Window.nonModal()`), not `modal()` alone --
-        // Fluid's own "Tools" panel window (`function_panel.fl`'s
+        // Fluid's own "Tools" panel window (`widget_bin.fl`'s
         // `non_modal` flag on `widgetbin_panel`) is a real consumer of
         // the `NON_MODAL`-only case, which needs the title-bar-less/
         // utility-style WM decoration most window managers give a
@@ -5384,7 +5384,7 @@ package(fl) void flushDamage()
             // arrive as a sequence of such slivers sweeping across the
             // window, so real content could get this same false-culled
             // treatment on every single sliver -- e.g.
-            // `fluid/panels/settings_panel.fl`'s "Scheme:"/"#
+            // `fluid/panels/settings.fl`'s "Scheme:"/"#
             // Recent Files:" labels, each drawn by an immediately-
             // enclosing anonymous `FlGroup` whose own box exactly matches
             // its child's -- no margin for the label -- so no sliver
@@ -5404,7 +5404,9 @@ package(fl) void flushDamage()
                 ? (rec.widget.damage() & ~damageExpose) != 0
                 : rec.widget.damage() != 0;
 
-            fldraw.setDrawable(doubleBuffered ? rec.offscreen : rec.xid);
+            // The size is known here; passing it spares Cairo mode a
+            // round trip to the X server per repaint.
+            fldraw.setDrawable(doubleBuffered ? rec.offscreen : rec.xid, ww, wh);
             FlWindow.setCurrentForDraw(rec.widget);
             if (hasContentDamage)
             {
@@ -5418,7 +5420,7 @@ package(fl) void flushDamage()
 
             if (doubleBuffered)
             {
-                fldraw.setDrawable(rec.xid);
+                fldraw.setDrawable(rec.xid, ww, wh);
                 if (clipped)
                     fldraw.copyOffscreen(rec.offscreen, devClipX, devClipY, devClipW, devClipH, devClipX, devClipY);
                 else
@@ -5437,7 +5439,7 @@ package(fl) void flushDamage()
                 // is the whole point: this pixel data is never part of
                 // the backbuffer, so it's naturally "erased" next time
                 // this branch recopies the backbuffer over it.
-                fldraw.setDrawable(rec.xid);
+                fldraw.setDrawable(rec.xid, ww, wh);
                 overlayWin.drawOverlay();
             }
 

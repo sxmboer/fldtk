@@ -30,7 +30,7 @@ as you want.
 To show how to give the window a big title, we will make a box.
 
 With the window selected, click
-![Box](../source/fluid/pixmaps_svg/flBox.svg) (Box, in the Misc group
+![Box](../source/fluid/pixmaps_svg/flBox.svg) (Box, in the Other group
 of the Widget Bin). A box shows a text, here the title of the window.
 In its properties, on the GUI tab, set the Label to `Shared bill
 calculator`. On the Style tab, set the size next to Label Font to `34`
@@ -145,29 +145,34 @@ selected, enter the settings as shown in the following figures.
    calculate();
    ```
 
-   Then click When and turn on whenChanged. whenRelease is already on:
-   it is the default. The line below the button shows the combination,
-   `whenChanged | whenRelease`.
+   A Spinner calls its callback at every click on an arrow, and when
+   Enter is pressed or the field is left after typing a number. It has
+   no other moments to choose from, so the When menu and toggles below
+   the callback are grey for it.
 
-   ![The Spinner's name, callback and When](tutorial04/fig06.png)
+   ![The Spinner's name and callback](tutorial04/fig06.png)
 
-   When says at which moments the callback runs. whenChanged runs it as
-   soon as the value changes: every typed digit, every click on an
-   arrow, every step of the slider while it is dragged. whenRelease also
-   runs it when the user lets go: of an arrow, of the slider, or of the
-   field, by leaving it. With both, the results always follow what the
-   user does.
+2. **The bill.** Select the Value Input and do the same: Name `bill`,
+   callback `calculate();`. Then choose At every keystroke in the When
+   menu below the callback.
+
+   ![The Value Input's name, callback and When](tutorial04/fig07.png)
+
+   When says at which moments the callback runs. The menu names the
+   combinations that make sense for the selected widget, in words; the
+   one marked (default) is what the widget does when you leave it
+   alone. The small toggles next to it are the parts a combination is
+   made of; hold the mouse over one to see its name and what it does.
+   At every keystroke turns on Changed alone: every typed digit runs
+   the callback, so the results follow the typing. The default, On
+   leaving, if changed, would wait until the user moves on.
    Once the program is finished, you can go back to this setting and
    see how it changes the behavior of the widget, i.e. under what circumstances it executes
    the callback function.
 
-2. **The bill.** Select the Value Input and do the same: Name `bill`,
-   callback `calculate();`, When `whenChanged | whenRelease`.
-
-   ![The Value Input's name and callback](tutorial04/fig07.png)
-
-3. **The tip.** The Value Slider: Name `tip`, callback `calculate();`,
-   When `whenChanged | whenRelease`.
+3. **The tip.** The Value Slider: Name `tip`, callback `calculate();`.
+   Its When is already While it moves (default): every step of the
+   slider while it is dragged runs the callback.
 
    ![The Value Slider's name and callback](tutorial04/fig08.png)
 
@@ -296,9 +301,10 @@ The Run window shows a line for each time `calculate()` ran:
 
 ![calculate() runs at every change](tutorial04/fig19.png)
 
-Try the When settings from step 5 here: with only whenRelease, the
-results change only when you let go of the slider or leave the bill
-field. Setting a value from code, as `calculate()` does for the
+Try the When settings from step 5 here: with On release, if changed
+for the slider and On leaving, if changed for the bill,
+the results change only when you let go of the slider or leave the
+bill field. Setting a value from code, as `calculate()` does for the
 outputs, never runs that widget's callback, so widgets that update
 each other can't end up calling each other forever.
 

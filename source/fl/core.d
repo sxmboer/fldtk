@@ -5874,7 +5874,7 @@ void screenScale(int n, float factor)
 /// `fl.draw.setDrawable()`, `fl.platform_win32`'s `setHdc()` call
 /// sites, `resizeAfterScaleChange()`). Starts at `1.0`, matching FLTK's
 /// own `Fl_Graphics_Driver::scale_` default.
-private float currentScale_ = 1.0f;
+private __gshared float currentScale_ = 1.0f;
 
 /// Reads the live drawing scale `currentScale(float)` below last set --
 /// see `currentScale_`'s own doc comment for the FLTK mechanism this

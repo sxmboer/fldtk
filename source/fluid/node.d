@@ -59,7 +59,6 @@ class Node
     string label;
     bool hasLabel;
     string callback;
-    string userData;
     string comment;
     bool open_;      // "open" flag -- Fluid-editor-only, harmless to keep
     bool selected_;  // ditto
@@ -237,9 +236,6 @@ class Node
             return true;
         case "callback":
             callback = callbackFromName(r.readCodeValue());
-            return true;
-        case "user_data":
-            userData = r.readValue();
             return true;
         case "comment":
             comment = r.readValue();

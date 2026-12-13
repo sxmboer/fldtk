@@ -185,7 +185,7 @@ string[] localDeps(string mainFile, const string[] searchDirs)
         foreach (m; readText(current).matchAll(importRe))
         {
             // Only the leading segment can name a file in these flat
-            // directories ("import widget_panel;", "import fracviewer;").
+            // directories ("import properties;", "import fracviewer;").
             string mod = m[1].split('.')[0];
             foreach (dir; searchDirs)
             {

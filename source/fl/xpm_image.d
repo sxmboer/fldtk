@@ -33,18 +33,31 @@ class XPMImage : Pixmap
     {
         super(readXpmRows(filename));
     }
+
+    /// An XPM image from the contents of an XPM file, for example
+    /// `cast(immutable(ubyte)[]) import("icon.xpm")`. `name` names the
+    /// image; the data is not read from a file of that name.
+    this(string name, const(ubyte)[] data)
+    {
+        super(parseXpmRows(cast(const(char)[]) data));
+    }
 }
 
 private string[] readXpmRows(string filename)
 {
     import std.file : readText;
-    import std.string : splitLines;
 
     string content;
     try
         content = readText(filename);
     catch (Exception)
         return null;
+    return parseXpmRows(content);
+}
+
+private string[] parseXpmRows(const(char)[] content)
+{
+    import std.string : splitLines;
 
     string[] rows;
     int W, H, ncolors, cpp;
@@ -85,7 +98,7 @@ private int hexOrOctalDigit(char c)
  * aliasing tricks" substitution used throughout this port). Returns
  * `null` if line has no closing `"` (malformed).
  */
-private string unescapeXpmString(string line)
+private string unescapeXpmString(const(char)[] line)
 {
     auto outBuf = new char[line.length];
     size_t outIdx = 0;
@@ -189,4 +202,20 @@ unittest
     auto missing = new XPMImage("/nonexistent/path/does-not-exist.xpm");
     assert(missing.fail());
     assert(missing.w() < 0);
+}
+
+unittest
+{
+    // From memory, as `import("file")` gives it: the same rows as from a file.
+    auto img = new XPMImage("test.xpm", cast(immutable(ubyte)[]) `/* XPM */
+static char *test_xpm[] = {
+"2 2 2 1",
+"R c #FF0000",
+". c None",
+"R.",
+".R",
+};
+`);
+    assert(img.xpmData == ["2 2 2 1", "R c #FF0000", ". c None", "R.", ".R"]);
+    assert(img.w() == 2 && img.h() == 2);
 }

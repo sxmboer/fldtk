@@ -103,7 +103,7 @@ int main(string[] args)
 
     string genPathFor(string fl) => buildPath(genDir, baseName(fl).stripExtension() ~ ".d");
 
-    // template_panel.fl embeds templates/*.fl via `data` nodes, so those
+    // templates.fl embeds templates/*.fl via `data` nodes, so those
     // are inputs of its generated .d as well.
     SysTime newestTemplate = SysTime.min;
     foreach (entry; dirEntries(buildPath(fluidDir, "templates"), "*.fl", SpanMode.shallow))
@@ -114,7 +114,7 @@ int main(string[] args)
     foreach (fl; flFiles)
     {
         string d = genPathFor(fl);
-        bool embedsTemplates = baseName(fl) == "template_panel.fl";
+        bool embedsTemplates = baseName(fl) == "templates.fl";
         if (!exists(d) || timeLastModified(d) < timeLastModified(fl)
             || (embedsTemplates && timeLastModified(d) < newestTemplate))
             stale ~= fl;

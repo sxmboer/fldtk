@@ -117,7 +117,7 @@ final class ShellCommand
         name = inName;
         label = inName;
         condition = ShellCondition.always;
-        command = `echo "Hello, FLUID!"`;
+        command = `echo "Hello, Fluid!"`;
         flags = shellSaveProject | shellSaveSourceCode;
     }
 
@@ -541,7 +541,7 @@ void writeShellCommandsBlock(ref Appender!string buf, ShellCommand[] cmds)
 /// The single, shared `ShellCommandList` instance -- matches
 /// `fluid.app_prefs.appPrefs`'s own precedent (one shared instance,
 /// initialized once at startup, not one per caller) since both the
-/// Settings dialog's own "Shell" tab (`settings_panel.fl`) and
+/// Settings dialog's own "Shell" tab (`settings.fl`) and
 /// `gui_main.d`'s `&Shell` menu-rebuilding need to see the *same* live
 /// list, not independent copies. **Deliberately *not* a `static
 /// this()`-initialized module global** the way `fluid.app_prefs.

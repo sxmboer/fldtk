@@ -6,13 +6,21 @@ not a rigorous benchmark suite -- just concrete numbers gathered while
 investigating specific, observed behavior, kept here so they're not lost and
 can be redone later (see "Future work" below).
 
-**Current build config for every number below**: `dmd`, no `-O`, no
+The repaint benchmark, "Repaint benchmark: `valuators`" below, is the one
+to use for drawing speed: both programs draw the same window, and the
+section lists the machine, the builds and the changes made to FLTK's
+program, so that anyone can repeat it.
+
+**Build config for the `tree-as-container` numbers**: `dmd`, no `-O`, no
 `-release` -- a plain debug build of `libfldtk.so` (array bounds checks,
 contracts, and asserts all still enabled) linked against FLTK's own
 default CMake `Release`-configured build. This is *not* an apples-to-apples
 optimization-level comparison yet; see "Future work."
 
 ## Methodology
+
+This section applies to `tree-as-container`; the repaint benchmark runs
+on the real desktop and is timed with `time` (see its own section).
 
 Every timing here was taken against a headless `Xvfb` virtual display (`Xvfb
 :99 -screen 0 1024x768x24`), not the real desktop session: a program is
@@ -133,7 +141,289 @@ For the demo programs the difference is small because each one is a
 small program compiled on its own: linking it and starting the compiler
 for it take most of the time, the same for both compilers.
 
+## Repaint benchmark: `valuators`
+
+Measures drawing speed: the window of `source/test/valuators.fl`, about 40
+valuators, buttons and a terminal at 620x640, repainted from scratch N
+times. FLTK's own `test/valuators.fl` builds the same window, so the same
+loop in both programs gives a one-to-one comparison. A widget's label is
+sometimes a little different in the two (`Slider` against `Fl_Slider`);
+the widgets, sizes and colours are the same.
+
+`--benchmark=N` makes either program show its window, wait until it is on
+the screen, then N times mark the whole window for redrawing and draw it
+(`win.redraw(); fl.flush();`, in FLTK `win->redraw(); Fl::flush();`), and
+quit without entering the event loop. During the loop the `ValueOutput`
+box is titled "Benchmark" and shows the number of the pass, so the window
+visibly changes. The window is a `DoubleWindow`, so
+every pass draws all widgets into the back buffer and copies it to the
+screen. The FLTK program is `benchmarks/valuators-fltk.fl`, a copy of
+FLTK's `test/valuators.fl` with the same switch added in C++; the
+changes are listed in full under "Changes to FLTK's `test/valuators.fl`"
+below.
+
+`--benchmark=N` is a permanent option of fldtk's `valuators` program, so
+the benchmark can be repeated after any change to the drawing code.
+Without the option the program is the ordinary demo.
+
+Building both, from the fldtk root:
+
+```
+rdmd buildsamples.d test valuators
+
+FLTK=~/Repositories/fltk/build
+(cd build && $FLTK/bin/fluid -c -o valuators-fltk.cxx -h valuators-fltk.h ../benchmarks/valuators-fltk.fl)
+g++ -O2 -o build/valuators-fltk build/valuators-fltk.cxx $($FLTK/fltk-config --cxxflags --ldflags)
+```
+
+`build/valuators-fltk` draws with Cairo and Pango, as
+`~/Repositories/fltk/build` does. For FLTK's Xlib/Xft drawing, link the
+same `.cxx` against `~/Repositories/fltk/buildnocairo`, configured with
+`-DFLTK_GRAPHICS_CAIRO=OFF -DFLTK_USE_PANGO=OFF -DFLTK_BACKEND_WAYLAND=OFF`
+(with Wayland on, FLTK's CMake turns Cairo back on):
+
+```
+FLTK=~/Repositories/fltk/buildnocairo
+g++ -O2 -o build/valuators-fltk-nocairo build/valuators-fltk.cxx $($FLTK/fltk-config --cxxflags --ldflags)
+```
+
+Running:
+
+```
+time FLDTK_BACKEND=x11 FLDTK_GRAPHICS=cairo build/valuators --benchmark=1000
+time FLTK_BACKEND=x11 build/valuators-fltk --benchmark=1000
+```
+
+Things that decide whether the two numbers compare:
+
+- **One backend for both.** Both run on X11 here (`FLDTK_BACKEND`,
+  `FLTK_BACKEND`). Under Wayland a window draws a new frame only when the
+  compositor asks for one, so the loop would measure the screen's refresh
+  rate, not drawing.
+- **One graphics driver for both.** Compare `build/valuators-fltk` with
+  fldtk under `FLDTK_GRAPHICS=cairo`, and `build/valuators-fltk-nocairo`
+  with fldtk under any other value of `FLDTK_GRAPHICS` (Xlib/Xft). The
+  `Graphics` preference of `fldtk-options` applies when the variable is
+  not set.
+- **One optimization level for both.** `~/Repositories/fltk/build` is a
+  `Debug` build and `buildnocairo` has no build type, so neither library
+  is optimized (only the small program is `-O2`); a dmd-built
+  `libfldtk.so` is not optimized either. An optimized fldtk, built with
+  LDC into `build/release/` against `build/release/libfldtk-release.so`
+  (`BUILDING.md`, "Choosing the compiler"):
+
+  ```
+  DC=ldc2 rdmd buildsamples.d --release test valuators
+  time FLDTK_BACKEND=x11 FLDTK_GRAPHICS=cairo build/release/valuators --benchmark=10000
+  ```
+
+  The optimized FLTK libraries are `~/Repositories/fltk/buildrelease`
+  (configured as `build`) and `buildreleasenocairo` (as `buildnocairo`),
+  both with `-DCMAKE_BUILD_TYPE=Release`; only the `fltk` target is
+  needed (`make -C buildrelease fltk`):
+
+  ```
+  FLTK=~/Repositories/fltk/buildrelease
+  g++ -O2 -o build/valuators-fltk-release build/valuators-fltk.cxx $($FLTK/fltk-config --cxxflags --ldflags)
+  FLTK=~/Repositories/fltk/buildreleasenocairo
+  g++ -O2 -o build/valuators-fltk-release-nocairo build/valuators-fltk.cxx $($FLTK/fltk-config --cxxflags --ldflags)
+  ```
+- **Start small.** Try `--benchmark=1000` first and scale N from that
+  time; at a few milliseconds a pass, 100,000 passes take minutes and
+  1,000,000 hours.
+- `time`'s `real` counts the X server's work as well as the program's: the
+  program waits whenever its queue of drawing requests to the server is
+  full. `user` and `sys` count the program alone.
+
+### Test machine
+
+| | |
+|---|---|
+| Computer | Dell desktop, 16 GB RAM |
+| CPU | Intel Core i7-11700 (Rocket Lake), 8 cores, 16 threads, 2.5 GHz base, 4.9 GHz boost; `powersave` governor, `balanced` platform profile |
+| Graphics | Intel UHD Graphics 750 (Rocket Lake GT1, on the CPU), kernel driver `i915` |
+| Screen | one 1920x1080 monitor at 60 Hz, DisplayPort |
+| System | Ubuntu 26.04 LTS, Linux 7.0.0-38-generic |
+| X server | Xorg 21.1.22 (`xserver-xorg-core`), started with `startx`; `modesetting` driver with glamor acceleration (OpenGL 4.6, Mesa 26.0.3, `iris`) |
+| Desktop | fvwm 2.7.0, no compositor |
+| Libraries | Cairo 1.18.4, Pango 1.57.0, HarfBuzz 12.3.2, pixman 0.46.4, libX11 1.8.13, Xft 2.3.6 |
+| Compilers | dmd 2.112.0, LDC 1.41.0, g++ 15.2.0 |
+| FLTK | 1.5.0, `master` at commit `3a049d826` |
+
+The X server draws with the GPU through glamor, so the graphics driver
+and Mesa version matter as much as the CPU: with another GPU or driver
+the X server's share of the time changes, and with it `real`. A pass
+takes well under a frame at 60 Hz (10,000 passes in about 6 s are some
+1,700 passes a second): on X11 drawing requests do not wait for the
+screen's refresh.
+
+### Results
+
+10,000 passes, timed with `time`, on Linux (Xorg) in the real
+desktop session, on the machine above. Rows without "LDC" or "Release"
+are not optimized: fldtk is a plain dmd debug build (no `-O`, `-release`
+or `-inline`, with bounds checks and asserts on), and FLTK's libraries
+are its `Debug` and untyped builds, though FLTK's benchmark program
+itself is always built with `-O2` (see above). The two FLTK Xlib/Xft rows are the mean
+of four runs, alternating the two programs; the others are single runs.
+Repeated runs of one program differ by less than 1%.
+
+| Program | Drawing | real | user | sys |
+|---|---|---|---|---|
+| fldtk, `FLDTK_BACKEND=x11 FLDTK_GRAPHICS=xlib` | Xlib/Xft | 5.8 s | 2.6 s | 0.12 s |
+| FLTK, `valuators-fltk-nocairo` | Xlib/Xft | 6.9 s | 2.4 s | 0.11 s |
+| fldtk, `FLDTK_BACKEND=x11 FLDTK_GRAPHICS=cairo` | Cairo/Pango | 21.7 s | 18.7 s | 0.35 s |
+| FLTK, `FLTK_BACKEND=x11 valuators-fltk` | Cairo/Pango | 20.1 s | 17.5 s | 0.14 s |
+| fldtk, LDC optimized, `FLDTK_GRAPHICS=xlib` | Xlib/Xft | 5.7 s | 1.5 s | 0.12 s |
+| fldtk, LDC optimized, `FLDTK_GRAPHICS=cairo` | Cairo/Pango | 20.0 s | 16.1 s | 0.27 s |
+| FLTK Release, `valuators-fltk-release-nocairo` | Xlib/Xft | 6.8 s | 1.4 s | 0.19 s |
+| FLTK Release, `FLTK_BACKEND=x11 valuators-fltk-release` | Cairo/Pango | 19.7 s | 16.3 s | 0.31 s |
+
+With either renderer fldtk's own CPU time (`user`) is within about 10% of
+FLTK's, with fldtk a dmd debug build. With Xlib/Xft fldtk finishes first,
+as FLTK spends more of its run waiting for the X server; with Cairo/Pango
+fldtk takes about 8% longer. In both toolkits the program draws the next
+frame while the X server is still drawing the last one, so `real` is
+less than `user` plus the server's time. Either toolkit is three to four
+times faster with Xlib/Xft than with Cairo/Pango.
+
+Optimizing fldtk (the LDC rows) cuts its own CPU time but hardly the
+elapsed time. With Xlib/Xft the X server sets the pace: the program
+already waits for it more than half of each pass. With Cairo/Pango most
+of the CPU time is spent inside Cairo, Pango and HarfBuzz, which are
+already optimized C libraries; fldtk's own code was about 14% of it in
+`perf`. The same holds for FLTK: its Release rows lower its CPU time,
+not its elapsed time. Optimized, the two toolkits use the same CPU time
+with either renderer and take the same time with Cairo/Pango. With
+Xlib/Xft fldtk finishes about 15% sooner: for the same window, the X
+server spends about 25% more CPU cycles on FLTK's requests than on
+fldtk's (`perf record -p $(pidof Xorg)` during each run). The server's
+profile has the same shape for both, two thirds of it in Mesa's
+glamor rendering, so FLTK sends more of the same kind of work rather
+than more expensive requests.
+
+### Where the time goes
+
+Profiles of both programs and of the X server, taken with `perf` during
+10,000-pass runs:
+
+- **The X server sets the pace with Xlib/Xft.** The program waits for
+  it more than half of every pass; two thirds of the server's time goes
+  to Mesa (glamor), the rest to Xorg itself.
+- **Cairo, Pango and HarfBuzz set the pace with Cairo/Pango.** Measuring
+  and drawing label text takes most of it, in both toolkits.
+  fldtk's own code is about 14% of the program's CPU time.
+- **The garbage collector costs next to nothing.** A 10,000-pass run
+  does 163 collections taking 29 ms in all
+  (`--DRT-gcopt=profile:1`), and turning parallel marking or collection
+  off does not change the time.
+- **No reply waits per pass.** A request that waits for the X server's
+  answer (such as `XGetGeometry`) stops the program until the server has
+  drawn everything before it, so the two no longer work at the same
+  time. fldtk's repaint path waits for no more replies than FLTK's
+  (counted with `strace -c`).
+
+Running `perf` as an ordinary user needs
+`sudo sysctl kernel.perf_event_paranoid=1` (set it back afterwards);
+under `sudo perf` the program does not find `libphobos2.so`, because
+`sudo` drops `LD_LIBRARY_PATH`. For example:
+
+```
+perf record -g -o build/perf-fldtk-xlib.data -- env FLDTK_BACKEND=x11 FLDTK_GRAPHICS=xlib build/valuators --benchmark=10000
+perf record -g -o build/perf-xorg-fldtk-xlib.data -p $(pidof Xorg) &   # stop with kill -INT after the run
+perf report -i build/perf-fldtk-xlib.data --no-children --sort dso,sym
+```
+
+### Changes to FLTK's `test/valuators.fl`
+
+`benchmarks/valuators-fltk.fl` is FLTK's `test/valuators.fl` (last
+changed in FLTK commit `86b9df01e`) with these changes: a comment with the build
+commands, two `#include`s, names for the window, the `Fl_Value_Output`
+group and the `Fl_Value_Output`, a code
+block before the window reads and removes `--benchmark=N` from the
+arguments (otherwise `Fl::args` would reject it), and a code block after
+the window runs the loop. Without `--benchmark` the program is FLTK's
+demo unchanged. Apply it in an FLTK checkout with `patch -p0` from the
+`test` directory's parent, or compare the two files with
+`diff -u test/valuators.fl .../benchmarks/valuators-fltk.fl`:
+
+```diff
+--- test/valuators.fl
++++ benchmarks/valuators-fltk.fl
+@@ -3,9 +3,31 @@
+ header_name {.h}
+ code_name {.cxx}
+ include_guard {}
++comment {FLTK's test/valuators.fl with a --benchmark=N switch, the FLTK side of
++fldtk's repaint benchmark (docs/BENCHMARKS.md). Build from the fldtk root:
++
++  FLTK=~/Repositories/fltk/build
++  (cd build && $FLTK/bin/fluid -c -o valuators-fltk.cxx -h valuators-fltk.h ../benchmarks/valuators-fltk.fl)
++  g++ -O2 -o build/valuators-fltk build/valuators-fltk.cxx $($FLTK/fltk-config --cxxflags --ldflags)
++
++Run: time FLTK_BACKEND=x11 build/valuators-fltk --benchmark=1000} {in_source not_in_header
++}
++decl {\#include <string.h>} {private local
++}
++decl {\#include <stdlib.h>} {private local
++}
+ Function {} {open
+ } {
+-  Fl_Window {} {
++  code {// --benchmark=N: repaint the whole window N times, then quit.
++int benchmark_loops = 0;
++for (int i = 1; i < argc; i++)
++  if (!strncmp(argv[i], "--benchmark=", 12)) {
++    benchmark_loops = atoi(argv[i] + 12);
++    for (int j = i; j < argc; j++) argv[j] = argv[j + 1];
++    argc--;
++    break;
++  }} {}
++  Fl_Window win {
+     label {Valuator classes, showing values for type()} open
+     xywh {454 295 620 640} type Double color 43 selection_color 43
+     code0 {\#include <stdio.h>} visible
+@@ -145,12 +167,12 @@
+         tooltip {Value Input} xywh {30 470 125 25} labelsize 8 maximum 100 step 0.1
+       }
+     }
+-    Fl_Group {} {
++    Fl_Group value_output_group {
+       label Fl_Value_Output
+       user_data {"Fl_Value_Output"}
+       xywh {175 450 155 50} box ENGRAVED_BOX labelfont 1 align 17
+     } {
+-      Fl_Value_Output {} {
++      Fl_Value_Output value_output {
+         label 0
+         callback callback
+         tooltip {Value Output} xywh {190 470 125 25} labelsize 8 maximum 100 step 0.1
+@@ -276,6 +298,18 @@
+       code0 {o->ansi(true);}
+     }
+   }
++  code {if (benchmark_loops > 0) {
++  win->show(argc, argv);
++  value_output_group->label("Benchmark");
++  value_output->step(1);
++  win->wait_for_expose();
++  for (int i = 0; i < benchmark_loops; i++) {
++    value_output->value(i + 1);
++    win->redraw();
++    Fl::flush();
++  }
++  return 0;
++}} {}
+ }
+ 
+ Function {callback(Fl_Widget* o, void*)} {open return_type void
+```
+
 ## Future work
+
+- **Repeat the repaint benchmark when the drawing primitives for theming
+  land**, against the numbers above, on the same machine, with the same
+  builds and the same 10,000 passes.
 
 - **Re-run with this file's own methodology against a release build
   (LDC or GDC -- see `BUILDING.md`'s "Choosing the compiler"
