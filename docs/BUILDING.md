@@ -802,11 +802,12 @@ What differs from Linux:
   CJK input methods), cursors, screens, Retina displays, fullscreen,
   maximize and iconize, the clipboard (text, and TIFF images for
   pasting), the system menu bar (`SysMenuBar` in the native menu bar,
-  the Window menu, `MacAppMenu`, Cmd+Q), and drawing, text and images through Quartz
-  and CoreText, offscreens and `ImageSurface` included.
-- **Not yet**: OpenGL windows (the OpenGL demos are skipped), drag and
-  drop, window icons and
-  shapes, printing, pen and touch input, the native file chooser, and
+  the Window menu, `MacAppMenu`, Cmd+Q), drag and drop (text and files
+  dropped on widgets, text dragged with `dnd()`), and drawing, text and
+  images through Quartz and CoreText, offscreens and `ImageSurface`
+  included.
+- **Not yet**: OpenGL windows (the OpenGL demos are skipped), window
+  icons and shapes, printing, pen and touch input, the native file chooser, and
   Cairo. Fluid isn't built on macOS yet either.
 - **Shortcuts use Command**: `stateCommand` is the Command key and
   `stateControl` the Control key, as in FLTK on macOS, and shortcut labels

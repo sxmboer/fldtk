@@ -1112,6 +1112,11 @@ Deviations from FLTK:
   `id` slot of `fl.draw.drawBitmapFixed()`.
 - Line dash lengths are doubles: FLTK keeps them in a `char`, which wraps
   for line widths of 43 and more.
+- Drag and drop: dropped files are read from each pasteboard item's file
+  URL string, not as `NSURL` objects; the drag image is always the
+  default one (`imageFromText()` isn't ported); `dnd(true)` refuses drops
+  outside the program. `dnd()` returns before the drag ends, as FLTK's
+  does on macOS.
 
 ### `FL/Fl_Sys_Menu_Bar.H`
 

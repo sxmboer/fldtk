@@ -5784,7 +5784,10 @@ bool visual(Mode flags)
  * Windows, forwards to `fl.platform_win32.dnd()` instead -- real COM
  * drag-and-drop (`DoDragDrop()`), also blocking until the drag
  * completes, just via a single OS call rather than a hand-built poll
- * loop. `0` on any other platform
+ * loop. On macOS, forwards to `fl.platform_macos.dnd()`, which returns
+ * at once, as FLTK's does: AppKit runs the drag within the next event
+ * wait, and the dragging widget gets `Event.release` when it ends.
+ * `0` on any other platform
  * (matches FLTK's own base `Fl_Screen_Driver::dnd()`, which does
  * nothing and returns `0` too).
  *
@@ -5792,7 +5795,8 @@ bool visual(Mode flags)
  * own windows: other applications never see it on X11, and releasing
  * over another application's window cancels the drop on Windows (that
  * application may still show its own drag feedback while the pointer
- * is over it), and on Wayland the drag is offered only as a data type
+ * is over it), on macOS the drag offers other applications no operation,
+ * so they can't accept it, and on Wayland the drag is offered only as a data type
  * no other program takes. FLTK has no such option; Fluid's widget bin uses it,
  * since its payload (a widget type name) means nothing outside Fluid.
  */

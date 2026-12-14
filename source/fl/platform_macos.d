@@ -25,8 +25,8 @@
  * through `makeCurrent()`, which points the Quartz driver
  * (`fl.quartz_graphics_driver`) at the bitmap.
  *
- * Milestone 1 of the port leaves out, compared with FLTK: drag and drop,
- * the system menu bar's application items beyond the Apple menu,
+ * Milestone 1 of the port left out, compared with FLTK: drag and drop
+ * and the system menu bar (both ported since),
  * enabling/disabling input methods (`enable_im()`), window icons and
  * shapes, OpenGL windows, printing, pen and touch input, window capture,
  * and the `add_fd()` select() thread (file descriptors are polled
@@ -54,6 +54,7 @@ import fl.enumerations : Event, Keysym, EventState, stateShift, stateCtrl, state
     Beep, CursorShape = Cursor, damageAll, damageOverlay, fdRead;
 import fl.image : RGBImage;
 import fl.rect : Rect;
+import fl.widget : Widget;
 import fl.overlay_window : OverlayWindow;
 import fl.graphics_driver : currentDriver;
 import fldraw = fl.draw;
@@ -784,7 +785,7 @@ private void checkSubwindowFrame(FLWindow self)
 /// content view of every FLTK window, which draws it and receives its
 /// mouse, keyboard and text input events. See `Fl_cocoa.mm`'s "How FLTK
 /// handles Mac OS text input" for the text input part.
-extern (Objective-C) class FLView : NSView, NSTextInputClient
+extern (Objective-C) class FLView : NSView, NSTextInputClient, NSDraggingSource
 {
     /// YES means keypress is being processed by handleEvent
     BOOL inKeyEvent;
@@ -958,6 +959,75 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
     void otherMouseDragged(NSEvent e) @selector("otherMouseDragged:") { cocoaMouseHandler(e); }
     void scrollWheel(NSEvent e) @selector("scrollWheel:") { cocoaMouseWheelHandler(e); }
     void magnifyWithEvent(NSEvent e) @selector("magnifyWithEvent:") { cocoaMagnifyHandler(e); }
+
+    // -- drag and drop: the destination (NSDraggingDestination) --------------
+
+    NSDragOperation draggingEntered(NSDraggingInfo sender) @selector("draggingEntered:")
+    {
+        bool accepted;
+        guarded({ accepted = dragEnterOrUpdate(this, Event.dndEnter); });
+        return accepted ? NSDragOperationCopy : NSDragOperationNone;
+    }
+
+    NSDragOperation draggingUpdated(NSDraggingInfo sender) @selector("draggingUpdated:")
+    {
+        bool accepted;
+        guarded({ accepted = dragEnterOrUpdate(this, Event.dndDrag); });
+        return accepted ? NSDragOperationCopy : NSDragOperationNone;
+    }
+
+    BOOL performDragOperation(NSDraggingInfo sender) @selector("performDragOperation:")
+    {
+        bool done;
+        guarded({ done = performDrop(this, sender.draggingPasteboard()); });
+        return done;
+    }
+
+    void draggingExited(NSDraggingInfo sender) @selector("draggingExited:")
+    {
+        guarded({
+            if (dndTargetWindow_ !is null)
+            {
+                dispatch(Event.dndLeave, dndTargetWindow_);
+                dndTargetWindow_ = null;
+            }
+        });
+    }
+
+    NSDragOperation draggingSourceOperationMaskForLocal(BOOL isLocal)
+        @selector("draggingSourceOperationMaskForLocal:")
+    {
+        return NSDragOperationGeneric;
+    }
+
+    // -- drag and drop: the source (NSDraggingSource) ----------------------
+
+    /// What a drag started by `dnd()` allows: a copy, or nothing outside
+    /// this program for a `dnd(true)` drag.
+    NSDragOperation draggingSession(NSObject session, NSDraggingContext context)
+        @selector("draggingSession:sourceOperationMaskForDraggingContext:")
+    {
+        if (dndLocalOnly_ && context == NSDraggingContextOutsideApplication) return NSDragOperationNone;
+        return NSDragOperationCopy;
+    }
+
+    /// The end of a drag started by `dnd()`: the widget that started it
+    /// gets the release of the mouse button, which AppKit kept.
+    void draggingSession(NSObject session, NSPoint screenPoint, NSDragOperation operation)
+        @selector("draggingSession:endedAtPoint:operation:")
+    {
+        guarded({
+            Widget w = pushed();
+            if (w !is null)
+            {
+                auto oldEvent = eNumber_;
+                eNumber_ = Event.release;
+                w.handle(Event.release);
+                eNumber_ = oldEvent;
+                pushed(null);
+            }
+        });
+    }
 
     override void updateTrackingAreas() @selector("updateTrackingAreas")
     {
@@ -2184,6 +2254,10 @@ void createWindow(FlWindow w)
     if (w.parent() is null)
         w.rawScreenNum(fl.core.screenNum(w.x(), w.y(), w.w(), w.h()));
 
+    // Install DnD handlers
+    NSString[2] dragTypes = [NSPasteboardTypeString, NSPasteboardTypeFileURL];
+    myview.registerForDraggedTypes(NSArray.arrayWithObjects(cast(const(NSObject)*) dragTypes.ptr, 2));
+
     if (w.getSizeRange()) sizeRangeChanged(w);
 
     if (w.modal()) fl.core.modal(w);
@@ -3201,8 +3275,147 @@ package(fl) void clipboardNotifyChange()
 {
 }
 
-/// Drag and drop isn't ported yet.
+// ---------------------------------------------------------------------
+// Drag and drop (FLView's dragging methods, Fl_Cocoa_Screen_Driver::dnd())
+// ---------------------------------------------------------------------
+
+/// The window under a drag, between `draggingEntered:` and the drop or
+/// `draggingExited:` (`fl_dnd_target_window`).
+private FlWindow dndTargetWindow_;
+/// Set by `dnd(true)`: the drag can't be dropped on another program.
+private bool dndLocalOnly_;
+
+/// Ported from `-[FLView draggingEntered:]` and `draggingUpdated:`: sends
+/// `event` (`Event.dndEnter` or `Event.dndDrag`) to the view's window;
+/// returns whether a widget accepts the drag there.
+private bool dragEnterOrUpdate(NSView view, Event event)
+{
+    auto nsw = cast(FLWindow) view.window();
+    FlWindow target = nsw !is null ? nsw.w : null;
+    if (target is null) return false;
+    updateEventXY(nsw);
+    dndTargetWindow_ = target;
+    bool accepted = dispatch(event, target) != 0;
+    breakMacEventLoop();
+    // if the drag started in this program, AppKit runs it without
+    // returning to the event loop: draw the drop indicator now
+    flush();
+    return accepted;
+}
+
+/**
+ * Ported from `-[FLView performDragOperation:]`: sends `Event.dndRelease`
+ * to the view's window, then, if a widget accepts the drop, `Event.paste`
+ * to the widget below the mouse with the dropped text: the paths of
+ * dropped files, one per line, or a text.
+ */
+private bool performDrop(NSView view, NSPasteboard pboard)
+{
+    auto nsw = cast(FLWindow) view.window();
+    FlWindow target = nsw !is null ? nsw.w : null;
+    scope (exit) breakMacEventLoop();
+    if (target is null || !dispatch(Event.dndRelease, target)) return false;
+    updateEventXY(nsw);
+    string text;
+    if (pboard.types().containsObject(NSPasteboardTypeFileURL))
+    {
+        auto paths = droppedFiles(pboard);
+        foreach (i, path; paths) text ~= (i ? "\n" : "") ~ path;
+    }
+    else if (pboard.types().containsObject(NSPasteboardTypeString))
+    {
+        import std.array : replace;
+        // turn all \r characters into \n (Fl_Screen_Driver::convert_crlf())
+        text = dString(pboard.stringForType(NSPasteboardTypeString)).replace("\r\n", "\n").replace("\r", "\n");
+    }
+    else
+        return false;
+    setPendingPasteReceiver(belowmouse());
+    deliverPaste(text);
+    dndTargetWindow_ = null;
+    return true;
+}
+
+/// The paths of the files dropped on `pboard`. FLTK reads them as
+/// `NSURL` objects (`readObjectsForClasses:options:`); here each item's
+/// file URL is read as a string.
+private string[] droppedFiles(NSPasteboard pboard)
+{
+    string[] paths;
+    NSArray items = pboard.pasteboardItems();
+    foreach (i; 0 .. items.count())
+    {
+        auto item = cast(NSPasteboardItem) items.objectAtIndex(i);
+        NSString address = item.stringForType(NSPasteboardTypeFileURL);
+        if (address is null) continue;
+        NSURL url = NSURL.URLWithString(address);
+        if (url is null || !url.isFileURL()) continue;
+        const(char)* p = url.fileSystemRepresentation();
+        if (p !is null) paths ~= fromStringz(p).idup;
+    }
+    return paths;
+}
+
+/// Ported from `defaultDragImage()`: the image shown under the mouse
+/// during a drag, the "Delivery truck" emoji (U+1F69A). FLTK's
+/// `imageFromText()`, the dragged text as the image, isn't ported:
+/// `Fl::dnd()` never asks for it.
+private NSImage defaultDragImage(out int width, out int height)
+{
+    import fl.image_surface : ImageSurface, SurfaceDevice;
+    import fl.enumerations : helvetica, black;
+
+    width = 50;
+    height = 40;
+    auto off = new ImageSurface(width, height, 1);
+    scope (exit) destroy(off);
+    SurfaceDevice.pushCurrent(off);
+    fldraw.fl_font(helvetica, 20);
+    fldraw.fl_color(black);
+    fldraw.fl_draw("\U0001F69A", 1, 16);
+    SurfaceDevice.popCurrent();
+    CGImageRef cgimg = CGBitmapContextCreateImage(off.offscreen());
+    if (!cgimg) return null;
+    scope (exit) CGImageRelease(cgimg);
+    auto image = NSImage.alloc().initWithCGImage(cgimg, NSMakeSize(width, height));
+    image.autorelease();
+    return image;
+}
+
+/**
+ * Ported from `Fl_Cocoa_Screen_Driver::dnd()`: starts dragging the
+ * selection (what `copy(..., 0)` put there) from the widget that has the
+ * mouse button down. Unlike on Linux and Windows, it returns at once, as
+ * FLTK's does: AppKit then runs the drag within the next event wait,
+ * which returns once the drag ends, and the widget gets `Event.release`
+ * (`draggingSession:endedAtPoint:operation:`). With `localOnly`, only
+ * this program's windows accept the drop.
+ */
 package(fl) int dnd(bool localOnly)
 {
-    return 0;
+    Widget w = pushed();
+    if (w is null) return 0;
+    FLWindow xid = xidOf(w.topWindow());
+    if (xid is null) return 0;
+    auto pool = NSAutoreleasePool.alloc().init();
+    scope (exit) pool.drain();
+    auto myview = cast(FLView) xid.contentView();
+    NSEvent theEvent = NSApp.currentEvent();
+    if (myview is null || theEvent is null) return 0;
+    dndLocalOnly_ = localOnly;
+
+    int width, height;
+    NSImage image = defaultDragImage(width, height);
+
+    NSPoint pt = theEvent.locationInWindow();
+    pt.x -= width / 2;
+    pt.y -= height / 2;
+    auto pbItem = NSPasteboardItem.alloc().init();
+    pbItem.autorelease();
+    pbItem.setString(nsString(clipboardContents(0)), NSPasteboardTypeString);
+    auto dragItem = NSDraggingItem.alloc().initWithPasteboardWriter(pbItem);
+    dragItem.autorelease();
+    dragItem.setDraggingFrame(NSRect(pt, NSSize(width, height)), image);
+    myview.beginDraggingSessionWithItems(NSArray.arrayWithObject(dragItem), theEvent, myview);
+    return 1;
 }

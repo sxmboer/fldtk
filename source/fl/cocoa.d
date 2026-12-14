@@ -173,6 +173,21 @@ enum : NSInteger
 }
 enum NSUInteger NSWindowCollectionBehaviorFullScreenNone = 1 << 9;
 
+alias NSDragOperation = NSUInteger;
+enum : NSDragOperation
+{
+    NSDragOperationNone = 0,
+    NSDragOperationCopy = 1,
+    NSDragOperationGeneric = 4,
+}
+
+alias NSDraggingContext = NSInteger;
+enum : NSDraggingContext
+{
+    NSDraggingContextOutsideApplication = 0,
+    NSDraggingContextWithinApplication = 1,
+}
+
 extern (C) extern __gshared
 {
     NSString NSDefaultRunLoopMode;
@@ -238,6 +253,13 @@ extern class NSArray : NSObject
     NSUInteger count() @selector("count");
     NSObject objectAtIndex(NSUInteger i) @selector("objectAtIndex:");
     BOOL containsObject(NSObject o) @selector("containsObject:");
+}
+
+extern class NSURL : NSObject
+{
+    static NSURL URLWithString(NSString s) @selector("URLWithString:");
+    BOOL isFileURL() @selector("isFileURL");
+    const(char)* fileSystemRepresentation() @selector("fileSystemRepresentation");
 }
 
 extern class NSData : NSObject
@@ -480,6 +502,10 @@ extern class NSView : NSResponder
     BOOL acceptsFirstResponder() @selector("acceptsFirstResponder");
     BOOL performKeyEquivalent(NSEvent e) @selector("performKeyEquivalent:");
     void keyUp(NSEvent e) @selector("keyUp:");
+    void registerForDraggedTypes(NSArray types) @selector("registerForDraggedTypes:");
+    /// Returns the `NSDraggingSession`.
+    NSObject beginDraggingSessionWithItems(NSArray items, NSEvent event, NSObject source)
+        @selector("beginDraggingSessionWithItems:event:source:");
 }
 
 extern class NSWindow : NSResponder
@@ -565,6 +591,42 @@ extern class NSPasteboard : NSObject
     NSString availableTypeFromArray(NSArray types) @selector("availableTypeFromArray:");
     NSData dataForType(NSString type) @selector("dataForType:");
     NSInteger changeCount() @selector("changeCount");
+    NSArray types() @selector("types");
+    /// `NSPasteboardItem`s.
+    NSArray pasteboardItems() @selector("pasteboardItems");
+    static NSPasteboard pasteboardWithUniqueName() @selector("pasteboardWithUniqueName");
+    BOOL writeObjects(NSArray objects) @selector("writeObjects:");
+    void releaseGlobally() @selector("releaseGlobally");
+}
+
+extern class NSPasteboardItem : NSObject
+{
+    override static NSPasteboardItem alloc() @selector("alloc");
+    override NSPasteboardItem init() @selector("init");
+    BOOL setString(NSString s, NSString type) @selector("setString:forType:");
+    NSString stringForType(NSString type) @selector("stringForType:");
+}
+
+extern class NSDraggingItem : NSObject
+{
+    override static NSDraggingItem alloc() @selector("alloc");
+    NSDraggingItem initWithPasteboardWriter(NSObject writer) @selector("initWithPasteboardWriter:");
+    void setDraggingFrame(NSRect frame, NSObject contents) @selector("setDraggingFrame:contents:");
+}
+
+/// The information a drag destination gets about a drag
+/// (the `NSDraggingInfo` protocol).
+interface NSDraggingInfo
+{
+    NSPasteboard draggingPasteboard() @selector("draggingPasteboard");
+    NSPoint draggingLocation() @selector("draggingLocation");
+}
+
+/// The protocol of a drag source, which `FLView` implements.
+interface NSDraggingSource
+{
+    NSDragOperation draggingSession(NSObject session, NSDraggingContext context)
+        @selector("draggingSession:sourceOperationMaskForDraggingContext:");
 }
 
 extern class NSBitmapImageRep : NSObject
