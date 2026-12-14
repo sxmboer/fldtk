@@ -794,7 +794,8 @@ What differs from Linux:
 
 - **The library is static** (dub.sdl's `macos-default` configuration),
   as on Windows, and programs carry their own D runtime.
-- **What the backend does so far**: windows and subwindows, the event
+- **What the backend does so far** (ported from FLTK; `MACOS_PORT.md`
+  says which parts were tried, and how): windows and subwindows, the event
   loop with timeouts, idle callbacks, `awake()` and `addFd()` (polled
   between events), mouse, wheel and trackpad zoom, the keyboard and the
   text input system (dead keys, the accent menu, the character palette,
