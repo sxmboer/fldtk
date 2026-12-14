@@ -8,7 +8,7 @@ for the deviations from FLTK alongside every other module's, see
 `PORTING.md`'s `FL/mac.H` entry.
 
 The work was done on the `macos` branch, with Kiro (Auto model
-selection), in two steps:
+selection), in these steps:
 
 1. **Milestone 1, a near-mechanical port** (commit `b3c9734`): FLTK's
    C++ and Objective-C++ translated to D that compiles and runs, keeping
@@ -16,35 +16,56 @@ selection), in two steps:
 2. **The idiomatic pass**: the same code in fldtk's style (naming,
    `scope (exit)`, GC arrays), with image caching added. Behavior is
    unchanged; the checks below give identical results before and after.
+3. **Milestone 2, system integration**, in progress: trying what was
+   ported, then the system menu bar (`SysMenuBar`, `MacAppMenu`, the
+   Window menu).
 
 ## Status
 
 Verified on macOS 26.7 (Apple silicon, a Retina display and a second
-screen), built with LDC 1.43 and dub 1.42 (see "Verification" below for
-how):
+screen, Dvorak keyboard layout), built with LDC 1.43 and dub 1.42 (see
+"Verification" below for how):
 
-- windows, the event loop, mouse clicks, keyboard input through the text
-  input system (including a non-ASCII character and Backspace), focus,
-  screens, and the Retina display;
+- windows, the event loop, timeouts, `awake()` from another thread and
+  `addFd()`, mouse clicks and the mouse wheel, keyboard input through the
+  text input system (a non-ASCII character, Backspace, a dead key),
+  Cmd+A, Cmd+C and Cmd+V, focus, screens, and the Retina display;
+- window states: maximize, fullscreen and iconize, through the API and
+  through the title bar's buttons (the full-screen and minimize ones);
+- the text clipboard, both ways with another program (`pbcopy`,
+  `pbpaste`);
+- the system menu bar: a `SysMenuBar`'s menus in the native menu bar
+  (titles, separators, key equivalents, disabled and invisible items),
+  items run from the native menu (plain, toggle and radio, with their
+  check marks), shortcuts typed in a window, changes to the menu array,
+  the Window menu following windows as they open, get renamed and close,
+  `SysMenuBar.about()`, `MacAppMenu.customApplicationMenuItems()`, and
+  Cmd+Q (synthesized, and typed through System Events);
 - drawing through Quartz: shapes, lines and line styles, clipping, text
   through CoreText (fonts, sizes, rotation, accented characters), images
   (RGB with alpha), offscreens and `ImageSurface`, composite widgets
   (text editor, tree, browser), and window capture (`captureWindow()`);
-- `rdmd buildsamples.d` builds 151 of the 167 demo and test programs,
-  which all start and keep running; the other 16 are skipped with their
-  reason (14 use OpenGL, `menubar` uses the system menu bar,
-  `list_visuals` is X11-only).
+- `rdmd buildsamples.d` builds 152 of the 167 demo and test programs;
+  the other 15 are skipped with their reason (14 use OpenGL,
+  `list_visuals` is X11-only). Before the system menu bar, the 151 built
+  then all started, kept running, and closed without crashing with their
+  title bar's close button; `menubar` and `sudoku`, which use a
+  `SysMenuBar`, were started again after it.
 
-Ported but not tried yet: subwindows, timeouts and idle callbacks beyond
-what the demos exercise at startup, `awake()` from other threads,
-`addFd()`, the mouse wheel and trackpad zoom, dead keys and input
-methods (the accent menu, the character palette, CJK input), image
-cursors, fullscreen, maximize, iconize, the clipboard, the Apple menu's
-items, bitmaps and pixmaps, and the overlay rectangle.
+Ported but not tried yet: the trackpad zoom gesture; the accent menu
+(holding a key), the character palette and CJK input methods; how the
+cursors look (the checks only set them); pasting images; the application
+menu's Hide, Hide Others and Show All items, and the Services menu; the
+Window menu's tab items (Show Previous Tab, Show Next Tab, Move Tab To
+New Window, Merge All Windows) and window tabbing;
+`SysMenuBar.playMenu()` (it needs the Accessibility permission);
+localizing the application menu through `MacAppMenu`'s texts; idle callbacks
+and checks beyond the demos' startup; modal windows, popup menus and
+tooltips; subwindows being moved or resized; several windows stacking;
+windows moving between screens, or between screens of different scales;
+bitmaps, pixmaps and the overlay rectangle in isolation.
 
-Not ported yet: OpenGL windows, the system menu bar beyond the Apple
-menu (`Fl_MacOS_Sys_Menu_Bar`, `MacAppMenu`), drag and drop, window
-icons and shapes, enabling or disabling input methods (`enable_im()`),
+Not ported yet: OpenGL windows, drag and drop, window icons and shapes, enabling or disabling input methods (`enable_im()`),
 printing and PDF output through Quartz, pen and touch input, the native
 file chooser, Cairo, and Fluid on macOS.
 
@@ -55,6 +76,7 @@ file chooser, Cairo, and Fluid on macOS.
 | `src/Fl_cocoa.mm` (event loop, `FLWindow`, `FLView`, `FLWindowDelegate`, `FLAppDelegate`, the Apple menu, clipboard, cursors, window management) | `fl.platform_macos` |
 | `src/drivers/Cocoa/Fl_Cocoa_Window_Driver.cxx`, `Fl_Cocoa_Screen_Driver.cxx` (screens, key names, compose, input method spot) | `fl.platform_macos` |
 | `src/Fl_get_key_mac.cxx` (the key code table, `Fl::get_key()`) | `fl.platform_macos` |
+| `src/Fl_MacOS_Sys_Menu_Bar.mm`, `src/drivers/Cocoa/Fl_MacOS_Sys_Menu_Bar_Driver.H`, `FL/mac.H`'s `Fl_Mac_App_Menu` (the system menu bar, the Window menu, the application menu's customization) | `fl.macos_sys_menu_bar`, with the `version (OSX)` overrides of `fl.sys_menu_bar`; `FLMenuItem` is in `fl.platform_macos` |
 | `src/drivers/Quartz/Fl_Quartz_Graphics_Driver*.cxx`, `Fl_Font.H` | `fl.quartz_graphics_driver` |
 | `src/drivers/Quartz/Fl_Quartz_Image_Surface_Driver.cxx` | the `version (OSX)` offscreen block of `fl.draw` |
 | AppKit and Foundation headers | `fl.cocoa` (`extern (Objective-C)` declarations) |
@@ -71,8 +93,31 @@ merged in one `WindowRecord` per shown window.
 The Objective-C classes of `Fl_cocoa.mm` are D classes with
 `extern (Objective-C)` linkage (https://dlang.org/spec/objc_interface.html),
 keeping FLTK's class names: `FLWindow : NSWindow`, `FLView : NSView,
-NSTextInputClient`, `FLWindowDelegate`, `FLAppDelegate` and
-`FLaboutItemTarget`.
+NSTextInputClient`, `FLWindowDelegate`, `FLAppDelegate`,
+`FLaboutItemTarget` and `FLMenuItem : NSMenuItem`.
+
+### The system menu bar
+
+`fl.macos_sys_menu_bar` holds what FLTK's `Fl_MacOS_Sys_Menu_Bar_Driver`
+does, as module state and functions; `SysMenuBar`'s `version (OSX)`
+overrides call it after each change to the menu array, as FLTK's
+`Fl_Sys_Menu_Bar` calls its driver. As in FLTK, a `SysMenuBar` leaves
+its parent group and replaces the previous global bar (`sysMenuBar()`),
+and a shortcut handler installed with the application menu sends the
+shortcuts no widget took to the native menus: that is how Cmd+Q, Cmd+H
+and Cmd+Option+H work.
+
+A native item finds its `MenuItem` through its tag: 0 or more is an
+index in the bar's own array, as in FLTK; a negative tag indexes a list
+of the other items (those of submenu pointers, of the application menu,
+of About), or, from `-0x4000_0000` down, the Window menu's array. FLTK
+keeps those items' addresses in the native item's `representedObject`,
+memory the garbage collector doesn't scan.
+
+The Window menu's entries are a D array of `MenuItem`s, a window's own
+`show()` being the callback of its entry. Changes to it are applied to
+the native menu by one `addCheck()` callback, so that a burst of windows
+opening or closing rebuilds it once.
 
 ### How drawing works
 
@@ -120,6 +165,20 @@ invocation. Consequences:
   classes (fldtk prints an error naming the class);
 - a class the runtime already knows is left alone, so the workaround
   does nothing once LDC emits the class list itself.
+
+A second LDC 1.43 bug: the compiler crashes when one module defines an
+Objective-C class in D and another module uses it (calls
+`FLMenuItem.alloc()`, for example), if both are compiled in the same run
+with one object file per module, as `dub build` does (`-lib -oq`). The
+crash is a segmentation fault in LLVM's `AsmPrinter`, while it emits a
+global constant. The same modules build when compiled into a single
+object file (`-singleobj`), or each in its own run. A two-module program
+reproduces it. So all the Objective-C classes defined in D stay in
+`fl.platform_macos`: `FLMenuItem`'s methods call functions of
+`fl.macos_sys_menu_bar`, which creates items through `newFLMenuItem()`
+and only sees them as `NSMenuItem`s. Classes that are only declared
+(`extern`, such as `NSObject` or `NSMenuItem`) can be used from any
+module.
 
 ## Changes to code shared with Linux and Windows
 
@@ -209,6 +268,22 @@ On macOS, `stateCommand` is the Command key (`stateMeta`) and
 Elsewhere they are unchanged; the unit test checks both mappings. The two
 constants moved out of the anonymous enum into `version` blocks.
 
+### `sys_menu_bar.d`
+
+The `version (OSX)` part is new: the global bar (`sysMenuBar()`), the
+Window menu style, and overrides of `update()`, `menu()`, `insert()`,
+`replace()`, `remove()`, `clear()`, `clearSubmenu()`, `mode()`,
+`shortcut()`, `setonly()`, `picked()`, `draw()`, `playMenu()`,
+`isGlobal()`, `about()`, `windowMenuStyle()` and `createWindowMenu()`;
+it re-exports `MacAppMenu`. On Linux and Windows the class is the plain
+`MenuBar` subclass it was, with the same inert `about()`, `isGlobal()`
+and Window menu members.
+
+`picked()` marks the time it runs, during which `setonly()` doesn't
+rebuild the native menu: the native item being chosen must survive its
+own callback, which updates its check mark afterwards (FLTK, which keeps
+the item alive, rebuilds the menu there).
+
 ### `widget.d`, `widget_surface.d`, `image_surface.d`
 
 - `Widget.asGlWindow()` only exists on GL platforms: there is no
@@ -231,7 +306,7 @@ constants moved out of the anonymous enum into `version` blocks.
 - `source/examples/pen_test.d`: a macOS message for "no pen driver".
 - `source/test/menubar.d`: its macOS-only code had never been compiled;
   it now slices the menu items it passes to `SysMenuBar.menu()`/`copy()`.
-  The program is still skipped: it needs `MacAppMenu`.
+  It is built on macOS since the system menu bar was ported.
 
 ## Bugs found after the idiomatic pass
 
@@ -245,6 +320,15 @@ constants moved out of the anonymous enum into `version` blocks.
   The automated checks hadn't caught it: they hid their window and exited
   without running the event loop again. `docs/macos-checks/closing.d`
   covers it.
+- **Cmd+Q didn't quit.** FLTK installs, when it creates the application
+  menu (`Fl_MacOS_Sys_Menu_Bar_Driver::driver()`, called last by
+  `createAppleMenu()`), a handler that sends the shortcuts no widget took
+  to the application menu; milestone 1 had left it out with the rest of
+  the system menu bar, so Cmd+Q, Cmd+H and Cmd+Option+H did nothing. They
+  now reach the menu: Cmd+Q closes every window, and the program ends
+  with its last one, as with the Quit item. Until it was found, this had
+  been recorded as behavior kept from FLTK. `docs/macos-checks/menubar.d`
+  and `interaction.d` cover it.
 
 ## Deviations from FLTK
 
@@ -256,8 +340,14 @@ Listed in `PORTING.md`'s `FL/mac.H` entry too:
   `DataReady` select() thread.
 - One clip rectangle per level, not `flCocoaRegion` rectangle lists
   (fldtk's clip stack holds single rectangles).
-- No Window menu: windows are created with tabbing disallowed until the
-  system menu bar is ported.
+- System menu items find their `MenuItem` through their tag, not through
+  an address kept in the native item (see "The system menu bar").
+- The Window menu's entries are `MenuItem`s whose callback shows their
+  window, in a D array; its native menu is rebuilt by one `addCheck()`
+  callback after windows open, close or are renamed.
+- `FLMenuItem`'s shortcut conversion never adds Shift for an uppercase
+  key, as FLTK's test of the modifier bits never does: AppKit adds it
+  for an uppercase key equivalent.
 - An unbundled program becomes a regular application with
   `setActivationPolicy:` instead of the deprecated Carbon
   `TransformProcessType()`.
@@ -274,6 +364,26 @@ FLTK bugs fixed along the way:
   in FLTK; milestone 1 had kept one copy for all windows (fixed in the
   idiomatic pass).
 
+## Behavior kept from FLTK
+
+Observed on macOS and, as far as is known, the same in FLTK's own macOS
+driver, so left as it is:
+
+- **A new window opens on the main screen**, not on the screen that has
+  the focus or the mouse cursor: `createWindow()` cascades it from the
+  main screen, as `Fl_Cocoa_Window_Driver::makeWindow()` does.
+- **A fullscreen window is sized by AppKit.** On a MacBook with a notch,
+  a fullscreen window is 1728 x 1084 points on a 1728 x 1117 screen,
+  below the camera housing; fldtk reports the size AppKit gave, as
+  FLTK's view-resize handling does. The checks don't compare it with the
+  screen's size.
+- **Cmd+Q closes the windows one by one**, as the Quit item does: a
+  window whose callback doesn't hide it stops the quitting, and the
+  program goes on. (This entry said, before the system menu bar was
+  ported, that Cmd+Q didn't quit; that was a bug of the port, see "Bugs
+  found after the idiomatic pass". FLTK 1.4 may behave differently: only
+  FLTK 1.5's source was compared.)
+
 ## Verification
 
 What was checked, and how:
@@ -282,48 +392,66 @@ What was checked, and how:
 |---|---|
 | `dub build` (`macos-default`) | builds `libfldtk.a` |
 | A dub project depending on fldtk by path | links and runs |
-| `rdmd buildsamples.d` | 151 built, 16 skipped, 0 failed |
+| `rdmd buildsamples.d` | 152 built, 15 skipped, 0 failed (151 and 16 before the system menu bar) |
 | Every built program run for 2 seconds | all keep running, except two that exit printing their usage (they need a file argument) |
+| Every built program closed with its title bar's close button (System Events) | no crash among the 152 (before the system menu bar) |
+| `menubar` and `sudoku` (they use a `SysMenuBar`) run for 3 seconds | both keep running |
 | `docs/macos-checks/widgets.d` | the window, captured, shows every widget correctly; font and screen metrics are sensible |
 | `docs/macos-checks/drawing.d` | the capture shows every primitive, image and widget correctly |
 | `docs/macos-checks/input.d` | a click reaches a button's callback; a click focuses an input; typed `H`, `é`, `1`, `2`, Backspace leave `Hé1` |
 | `docs/macos-checks/closing.d` | closing the window as its close button does (`performClose:`) ends `run()` normally |
-| Every built program closed with its title bar's close button (System Events) | no crash among the 152 |
+| `docs/macos-checks/features.d` | 20 checks pass: maximize, unmaximize, fullscreen, fullscreen off, iconize and show (fldtk's state and AppKit's agree, and the size comes back to 400 x 300); the text clipboard both ways with `pbcopy` and `pbpaste`; `awake()` from another thread; `addFd()` on a pipe; cursors set; a subwindow's red box seen in `captureWindow()` |
+| `docs/macos-checks/interaction.d` | 10 checks pass, driven through System Events: the full-screen and minimize buttons, typing, Option+E then E typing `é`, Cmd+A, Cmd+C and Cmd+V, a scroll wheel event scrolling a `Scroll`, Cmd+Q closing the window |
+| `docs/macos-checks/menubar.d` | 34 checks pass, reading the native menus through AppKit: the menus and their items, separators, key equivalents, disabled and invisible items; Open, Toggle and Radio B run from the native menu, with the `MenuItem` values and check marks following; a synthesized Cmd+O typed in the window; `add()`, `replace()` and `remove()` reaching the native menu; the Window menu's entries for an opened, renamed, chosen and hidden window; About's callback; a custom application menu item; a synthesized Cmd+Q closing every window |
 | Linux and Windows, semantic check with `-unittest` | 0 errors, as on `v1.1.3` |
 
 Not tried: the features listed under "Status" as ported but not tried.
-The clipboard was left alone so as not to overwrite the clipboard of the
-machine. `dub test` wasn't run on macOS.
+`dub test` wasn't run on macOS.
 
 The screen couldn't be captured from the terminal (no Screen Recording
 permission), hence the capture through the windows' own view bitmaps.
+The checks that use System Events need the Accessibility permission.
 
 ## Checks
 
-`docs/macos-checks/` holds the three check programs. Build and run them
-from the fldtk folder, after `dub build`:
+`docs/macos-checks/` holds seven check programs. Build and run each from
+the fldtk folder, after `dub build`; for example:
 
     mkdir -p build
     ldc2 -Isource docs/macos-checks/widgets.d libfldtk.a -L-framework -LCocoa \
         -L-framework -LCoreText -L-lz -of=build/check_widgets && build/check_widgets
 
-and the same for `drawing`, `input` and `closing`. `widgets` and
-`drawing` save `build/check_widgets.png` and `build/check_drawing.png`;
-`input` prints what the widgets received; `closing` closes its window as
-the close button does and prints that `run()` returned. `input` moves the real mouse cursor to each
-click, since FLTK reads the pointer position from the cursor rather than
-from the event: don't move the mouse while it runs.
+The same command, with another name for `widgets`, runs the others (each
+program's header has it):
+
+| Program | What it does | Care |
+|---|---|---|
+| `widgets` | shows a few widgets, saves the window to `build/check_widgets.png`, prints font and screen metrics | |
+| `drawing` | draws every kind of primitive, text, images and composite widgets, saves the window to `build/check_drawing.png` | |
+| `input` | posts mouse and key events to the window, prints what the widgets received | moves the real mouse cursor to each click, since FLTK reads the pointer position from the cursor: don't move the mouse |
+| `closing` | closes its window as the close button does, prints that `run()` returned | |
+| `features` | window states, the clipboard, `awake()`, `addFd()`, cursors, a subwindow in a capture; prints PASS or FAIL for each | overwrites the clipboard; takes about 20 seconds, during which its window goes fullscreen and is minimized |
+| `interaction` | drives the program through System Events: title bar buttons, typing, a dead key, Cmd+A, Cmd+C, Cmd+V, the wheel, and Cmd+Q last | needs the Accessibility permission; overwrites the clipboard; types into its own window: don't touch the keyboard or mouse; a tool that focuses the window under the cursor (AutoRaise, for example) must be stopped; types Cmd+Q only if it is the active program, so that it can't quit another |
+| `menubar` | builds a `SysMenuBar`, reads and runs the native menus through AppKit (not System Events), the Window menu, About, a custom application menu item, synthesized Cmd+O and Cmd+Q; prints PASS or FAIL for each | replaces the menu bar while it runs; ends by closing its windows with Cmd+Q |
+
+Before `features` or `interaction`, save the clipboard, and restore it
+afterwards (text only: anything else on the clipboard is lost):
+
+    pbpaste > /tmp/clip_backup.txt
+    ... run the check ...
+    pbcopy < /tmp/clip_backup.txt
 
 They are kept while the backend is new; they can go once fldtk's own
 tests cover the same ground on macOS.
 
 ## Next steps
 
-- **Milestone 2, system integration:** the system menu bar
-  (`Fl_MacOS_Sys_Menu_Bar.mm`, `MacAppMenu`, which the `menubar` test
-  needs), drag and drop, the native file chooser
-  (`Fl_Native_File_Chooser_MAC.mm`), `enable_im()`/`disable_im()`, window
-  icons and shapes, and trying the features listed above as not tried.
+- **Milestone 2, system integration.** Its first steps are done:
+  trying what was ported (the items listed under "Verification"; the
+  rest of the "ported but not tried" list under "Status" remains), and
+  the system menu bar. Still to port: the native file chooser
+  (`Fl_Native_File_Chooser_MAC.mm`), drag and drop, `enable_im()`/
+  `disable_im()`, window icons and shapes.
 - **Milestone 3:** OpenGL windows (`Fl_Cocoa_Gl_Window_Driver.mm`, the
   14 skipped GL programs), printing and PDF through Quartz
   (`Fl_Cocoa_Printer_Driver.mm`), pen and touch input

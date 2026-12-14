@@ -131,7 +131,6 @@ enum string[string] skipWindows = [
 /// of the port (no OpenGL, no system menu bar yet).
 enum string[string] skipMacOS = [
     "list_visuals": "dumps real X11 Visuals (Xlib-only, no macOS equivalent)",
-    "menubar": "uses MacAppMenu (the system menu bar), not ported yet",
     "cube": "uses OpenGL, not ported to macOS yet",
     "fullscreen": "uses OpenGL, not ported to macOS yet",
     "fractals": "uses OpenGL, not ported to macOS yet",

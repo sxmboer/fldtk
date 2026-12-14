@@ -240,6 +240,7 @@ and which are OpenGL itself.
 | `fl_set_spot` | `setSpot` |
 | `fl_shadow_label_draw` | `shadowLabelDraw` |
 | `fl_show_colormap` | `showColormap` |
+| `fl_sys_menu_bar` | `sysMenuBar()` (macOS; a function, the variable being `package(fl)`) |
 | `fl_text_extents` | `textExtents` |
 | `fl_transform_dx` | `transformDx` |
 | `fl_transform_dy` | `transformDy` |

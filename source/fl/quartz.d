@@ -308,3 +308,19 @@ void CTLineDraw(CTLineRef line, CGContextRef context);
 
 CTFontCollectionRef CTFontCollectionCreateFromAvailableFonts(CFDictionaryRef options);
 CFArrayRef CTFontCollectionCreateMatchingFontDescriptors(CTFontCollectionRef collection);
+
+// ---------------------------------------------------------------------
+// ApplicationServices: the Accessibility API
+// ---------------------------------------------------------------------
+
+struct __AXUIElement;
+alias AXUIElementRef = const(__AXUIElement)*;
+alias AXError = int;
+enum AXError kAXErrorSuccess = 0;
+
+AXUIElementRef AXUIElementCreateApplication(int pid);
+AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef* value);
+AXError AXUIElementGetAttributeValueCount(AXUIElementRef element, CFStringRef attribute, CFIndex* count);
+AXError AXUIElementCopyAttributeValues(AXUIElementRef element, CFStringRef attribute, CFIndex index,
+    CFIndex maxValues, CFArrayRef* values);
+AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action);

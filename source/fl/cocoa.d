@@ -136,6 +136,26 @@ enum : NSInteger
 
 enum : NSInteger { NSWindowBelow = -1, NSWindowOut = 0, NSWindowAbove = 1 }
 
+enum : NSInteger { NSControlStateValueOff = 0, NSControlStateValueOn = 1 }
+
+/// `NSMenuItem` key equivalents for the keys that have no character
+/// (`NSEvent.h`, `NSText.h`).
+enum : ushort
+{
+    NSTabCharacter = 0x0009,
+    NSBackspaceCharacter = 0x0008,
+    NSDeleteCharacter = 0x007f,
+    NSUpArrowFunctionKey = 0xF700,
+    NSDownArrowFunctionKey = 0xF701,
+    NSLeftArrowFunctionKey = 0xF702,
+    NSRightArrowFunctionKey = 0xF703,
+    NSF1FunctionKey = 0xF704,
+    NSHomeFunctionKey = 0xF729,
+    NSEndFunctionKey = 0xF72B,
+    NSPageUpFunctionKey = 0xF72C,
+    NSPageDownFunctionKey = 0xF72D,
+}
+
 enum : NSUInteger
 {
     NSTrackingMouseEnteredAndExited = 0x01,
@@ -162,6 +182,7 @@ extern (C) extern __gshared
     NSString NSPasteboardTypeFileURL;
     NSString NSWindowWillCloseNotification;
     NSString NSViewFrameDidChangeNotification;
+    NSString NSFontAttributeName;
 }
 
 // ---------------------------------------------------------------------
@@ -186,6 +207,7 @@ extern class NSObject
 extern class NSString : NSObject
 {
     static NSString stringWithUTF8String(const(char)* s) @selector("stringWithUTF8String:");
+    static NSString stringWithCharacters(const(ushort)* chars, NSUInteger length) @selector("stringWithCharacters:length:");
     const(char)* UTF8String() @selector("UTF8String");
     NSUInteger length() @selector("length");
     BOOL isEqualToString(NSString s) @selector("isEqualToString:");
@@ -199,7 +221,14 @@ extern class NSString : NSObject
 
 extern class NSAttributedString : NSObject
 {
+    override static NSAttributedString alloc() @selector("alloc");
+    NSAttributedString initWithString(NSString s, NSDictionary attributes) @selector("initWithString:attributes:");
     NSString string() @selector("string");
+}
+
+extern class NSDictionary : NSObject
+{
+    static NSDictionary dictionaryWithObject(NSObject object, NSObject key) @selector("dictionaryWithObject:forKey:");
 }
 
 extern class NSArray : NSObject
@@ -255,6 +284,8 @@ extern class NSBundle : NSObject
     NSString executablePath() @selector("executablePath");
     NSString bundlePath() @selector("bundlePath");
     NSObject objectForInfoDictionaryKey(NSString key) @selector("objectForInfoDictionaryKey:");
+    NSString localizedStringForKey(NSString key, NSString value, NSString table)
+        @selector("localizedStringForKey:value:table:");
 }
 
 extern class NSThread : NSObject
@@ -290,6 +321,10 @@ extern class NSEvent : NSObject
     static NSEvent otherEventWithType(NSEventType type, NSPoint location, NSUInteger flags,
         NSTimeInterval time, NSInteger wNum, NSObject context, short subtype, NSInteger d1, NSInteger d2)
         @selector("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:");
+    static NSEvent keyEventWithType(NSEventType type, NSPoint location, NSUInteger flags,
+        NSTimeInterval time, NSInteger wNum, NSObject context, NSString characters,
+        NSString charactersIgnoringModifiers, BOOL isARepeat, ushort keyCode)
+        @selector("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:");
 }
 
 extern class NSResponder : NSObject
@@ -300,10 +335,20 @@ extern class NSMenu : NSObject
 {
     override static NSMenu alloc() @selector("alloc");
     NSMenu initWithTitle(NSString title) @selector("initWithTitle:");
+    NSInteger numberOfItems() @selector("numberOfItems");
+    NSMenuItem itemAtIndex(NSInteger i) @selector("itemAtIndex:");
+    NSMenuItem itemWithTitle(NSString title) @selector("itemWithTitle:");
+    NSInteger indexOfItem(NSMenuItem item) @selector("indexOfItem:");
     void addItem(NSMenuItem item) @selector("addItem:");
+    void insertItem(NSMenuItem item, NSInteger index) @selector("insertItem:atIndex:");
+    void removeItem(NSMenuItem item) @selector("removeItem:");
+    void removeItemAtIndex(NSInteger index) @selector("removeItemAtIndex:");
     NSMenuItem addItemWithTitle(NSString title, SEL action, NSString key)
         @selector("addItemWithTitle:action:keyEquivalent:");
     void setSubmenu(NSMenu menu, NSMenuItem item) @selector("setSubmenu:forItem:");
+    void setAutoenablesItems(BOOL b) @selector("setAutoenablesItems:");
+    BOOL performKeyEquivalent(NSEvent e) @selector("performKeyEquivalent:");
+    void performActionForItemAtIndex(NSInteger i) @selector("performActionForItemAtIndex:");
 }
 
 extern class NSMenuItem : NSObject
@@ -312,10 +357,32 @@ extern class NSMenuItem : NSObject
     static NSMenuItem separatorItem() @selector("separatorItem");
     NSMenuItem initWithTitle(NSString title, SEL action, NSString key)
         @selector("initWithTitle:action:keyEquivalent:");
+    NSString title() @selector("title");
+    void setAttributedTitle(NSAttributedString title) @selector("setAttributedTitle:");
+    NSInteger tag() @selector("tag");
+    void setTag(NSInteger tag) @selector("setTag:");
+    NSInteger state() @selector("state");
+    void setState(NSInteger state) @selector("setState:");
+    BOOL isEnabled() @selector("isEnabled");
+    void setEnabled(BOOL b) @selector("setEnabled:");
     void setTarget(NSObject target) @selector("setTarget:");
-    void setSubmenu(NSMenu menu) @selector("setSubmenu:");
-    void setKeyEquivalentModifierMask(NSUInteger mask) @selector("setKeyEquivalentModifierMask:");
     SEL action() @selector("action");
+    NSString keyEquivalent() @selector("keyEquivalent");
+    void setKeyEquivalent(NSString key) @selector("setKeyEquivalent:");
+    NSUInteger keyEquivalentModifierMask() @selector("keyEquivalentModifierMask");
+    void setKeyEquivalentModifierMask(NSUInteger mask) @selector("setKeyEquivalentModifierMask:");
+    NSMenu menu() @selector("menu");
+    NSMenu submenu() @selector("submenu");
+    void setSubmenu(NSMenu menu) @selector("setSubmenu:");
+    BOOL hasSubmenu() @selector("hasSubmenu");
+    NSMenuItem parentItem() @selector("parentItem");
+    BOOL isSeparatorItem() @selector("isSeparatorItem");
+}
+
+extern class NSFont : NSObject
+{
+    static NSFont boldSystemFontOfSize(CGFloat size) @selector("boldSystemFontOfSize:");
+    static CGFloat systemFontSize() @selector("systemFontSize");
 }
 
 extern class NSApplication : NSResponder
@@ -334,8 +401,11 @@ extern class NSApplication : NSResponder
     void sendEvent(NSEvent e) @selector("sendEvent:");
     void postEvent(NSEvent e, BOOL atStart) @selector("postEvent:atStart:");
     NSWindow keyWindow() @selector("keyWindow");
+    NSWindow windowWithWindowNumber(NSInteger n) @selector("windowWithWindowNumber:");
     NSEvent currentEvent() @selector("currentEvent");
     void setMainMenu(NSMenu m) @selector("setMainMenu:");
+    NSMenu mainMenu() @selector("mainMenu");
+    NSWindow mainWindow() @selector("mainWindow");
     NSMenu servicesMenu() @selector("servicesMenu");
     void setServicesMenu(NSMenu m) @selector("setServicesMenu:");
     void updateWindows() @selector("updateWindows");
@@ -451,6 +521,12 @@ extern class NSWindow : NSResponder
     void setRestorable(BOOL b) @selector("setRestorable:");
     void setTabbingMode(NSInteger m) @selector("setTabbingMode:");
     void invalidateCursorRectsForView(NSView v) @selector("invalidateCursorRectsForView:");
+    NSArray tabbedWindows() @selector("tabbedWindows");
+    NSInteger tabbingMode() @selector("tabbingMode");
+    void selectPreviousTab(NSObject sender) @selector("selectPreviousTab:");
+    void selectNextTab(NSObject sender) @selector("selectNextTab:");
+    void moveTabToNewWindow(NSObject sender) @selector("moveTabToNewWindow:");
+    void mergeAllWindows(NSObject sender) @selector("mergeAllWindows:");
     NSWindow parentWindow() @selector("parentWindow");
     NSArray childWindows() @selector("childWindows");
     void addChildWindow(NSWindow w, NSInteger ordered) @selector("addChildWindow:ordered:");

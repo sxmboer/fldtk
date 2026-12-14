@@ -1087,7 +1087,11 @@ The Cocoa backend, a fourth platform module next to the other three:
 milestone 1 of a port of `src/Fl_cocoa.mm`, `src/drivers/Cocoa/` and
 `src/drivers/Quartz/`, close to the C++ (same names, same order). The
 Objective-C classes (`FLWindow`, `FLView`, `FLWindowDelegate`,
-`FLAppDelegate`) are D classes with `extern (Objective-C)` linkage.
+`FLAppDelegate`, `FLaboutItemTarget`, `FLMenuItem`) are D classes with
+`extern (Objective-C)` linkage, all in `fl.platform_macos` (LDC 1.43
+crashes compiling a module that uses a class another module defines).
+`Fl_Mac_App_Menu` is `fl.macos_sys_menu_bar.MacAppMenu`, re-exported by
+`fl.sys_menu_bar`; the system menu bar is under `FL/Fl_Sys_Menu_Bar.H`.
 See `docs/BUILDING.md`'s "macOS" section for what works and what
 doesn't yet.
 
@@ -1111,13 +1115,32 @@ Deviations from FLTK:
 
 ### `FL/Fl_Sys_Menu_Bar.H`
 
-**Status:** Complete (minimal) — `fl.sys_menu_bar`
+**Status:** Complete — `fl.sys_menu_bar` + `fl.macos_sys_menu_bar`
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Sys_Menu_Bar.H))
 
-A `MenuBar` subclass. Without a macOS driver it behaves as a plain
-`MenuBar`. The macOS-only members exist: `about(Callback)` does nothing,
-`isGlobal()` is `false`, and `windowMenuStyle()` reads `noWindowMenu`
-while `windowMenuStyle(...)`/`createWindowMenu()` do nothing.
+A `MenuBar` subclass. On Linux and Windows, which have no system menu
+bar, it behaves as a plain `MenuBar`, as FLTK does without a driver:
+`about(Callback)` does nothing, `isGlobal()` is `false`, and
+`windowMenuStyle()` reads `noWindowMenu` while `windowMenuStyle(...)`/
+`createWindowMenu()` do nothing.
+
+On macOS it is the native menu bar (`src/Fl_MacOS_Sys_Menu_Bar.mm`): the
+`version (OSX)` overrides update the native menus after each change,
+and `fl.macos_sys_menu_bar` holds the driver's state and functions, the
+Window menu and `MacAppMenu`. `sysMenuBar()` is FLTK's `fl_sys_menu_bar`.
+
+Deviations from FLTK:
+- No `Fl_Sys_Menu_Bar_Driver` class: module state and functions.
+- A native item finds its `MenuItem` through its tag (an index in the
+  bar's array, in a list of other items, or in the Window menu's array),
+  not through an address the garbage collector wouldn't see.
+- The Window menu's entries are `MenuItem`s of a D array, a window's
+  `show()` being its entry's callback; one `addCheck()` callback applies
+  changes to the native menu.
+- `picked()` keeps `setonly()` from rebuilding the native menu while the
+  chosen item's callback runs.
+- The application menu has no Print Front Window items (printing isn't
+  ported); `MacAppMenu`'s texts for them exist, unused.
 
 ## Printing / off-screen surfaces
 

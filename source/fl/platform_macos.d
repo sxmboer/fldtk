@@ -58,6 +58,10 @@ import fl.overlay_window : OverlayWindow;
 import fl.graphics_driver : currentDriver;
 import fldraw = fl.draw;
 import fl.core;
+import fl.sys_menu_bar : SysMenuBar, sysMenuBar_, MacAppMenu;
+import fl.macos_sys_menu_bar : localizedWithName, initSysMenuBar, newWindow, removeWindow, renameWindow, selectWindow,
+    menuItemDoCallback, menuItemCustomCallback, menuItemDirectCallback;
+static import fl.macos_sys_menu_bar;
 
 // ---------------------------------------------------------------------
 // State (the file-scope variables of Fl_cocoa.mm)
@@ -144,7 +148,7 @@ private WindowRecord* recordFor(const(FlWindow) win)
 }
 
 /// `fl_xid()`: the `FLWindow` of a shown window.
-private FLWindow xidOf(const(FlWindow) win)
+package(fl) FLWindow xidOf(const(FlWindow) win)
 {
     auto rec = recordFor(win);
     return rec !is null ? rec.xid : null;
@@ -180,7 +184,7 @@ void makeWindowFirst(FlWindow window)
 /// Runs `dg`, reporting any D exception instead of letting it unwind
 /// through AppKit's Objective-C frames, as `fl.platform_win32.wndProc()`
 /// does through Win32's.
-private void guarded(scope void delegate() dg) nothrow
+package(fl) void guarded(scope void delegate() dg) nothrow
 {
     try dg();
     catch (Throwable t)
@@ -196,12 +200,12 @@ private void guarded(scope void delegate() dg) nothrow
 }
 
 /// An autoreleased NSString with `s`'s text.
-private NSString nsString(const(char)[] s)
+package(fl) NSString nsString(const(char)[] s)
 {
     return NSString.stringWithUTF8String(toStringz(s));
 }
 
-private string dString(NSString s)
+package(fl) string dString(NSString s)
 {
     if (s is null) return "";
     auto p = s.UTF8String();
@@ -247,8 +251,8 @@ private extern (C) nothrow @nogc
 private enum void* RTLD_DEFAULT = cast(void*) -2;
 
 /// The Objective-C classes this module defines.
-private immutable string[5] objcClasses =
-    ["FLWindow", "FLView", "FLWindowDelegate", "FLAppDelegate", "FLaboutItemTarget"];
+private immutable string[6] objcClasses =
+    ["FLWindow", "FLView", "FLWindowDelegate", "FLAppDelegate", "FLaboutItemTarget", "FLMenuItem"];
 
 /**
  * Registers this module's Objective-C classes with the runtime. LDC
@@ -529,7 +533,7 @@ extern (Objective-C) class FLaboutItemTarget : NSObject
 }
 
 /// Ported from `createAppleMenu()`, without the Print Front Window items
-/// (printing isn't ported yet). Labels are `Fl_Mac_App_Menu`'s defaults.
+/// (printing isn't ported yet). Labels are those of `MacAppMenu`.
 private void createAppleMenu()
 {
     static bool created = false;
@@ -540,26 +544,26 @@ private void createAppleMenu()
     string appname = nsappname !is null ? dString(nsappname) : dString(NSProcessInfo.processInfo().processName());
     NSMenu appleMenu = NSMenu.alloc().initWithTitle(nsString(""));
     auto about = FLaboutItemTarget.alloc().init();
-    NSMenuItem menuItem = appleMenu.addItemWithTitle(nsString("About " ~ appname),
+    NSMenuItem menuItem = appleMenu.addItemWithTitle(localizedWithName(MacAppMenu.about, appname),
         sel_registerName("showPanel"), nsString(""));
     menuItem.setTarget(about);
     appleMenu.addItem(NSMenuItem.separatorItem());
     // Services Menu
     NSMenu services = NSMenu.alloc().initWithTitle(nsString(""));
-    menuItem = appleMenu.addItemWithTitle(nsString("Services"), null, nsString(""));
+    menuItem = appleMenu.addItemWithTitle(localizedWithName(MacAppMenu.services, appname), null, nsString(""));
     appleMenu.setSubmenu(services, menuItem);
     appleMenu.addItem(NSMenuItem.separatorItem());
     // Hide AppName
-    appleMenu.addItemWithTitle(nsString("Hide " ~ appname), sel_registerName("hide:"), nsString("h"));
+    appleMenu.addItemWithTitle(localizedWithName(MacAppMenu.hide, appname), sel_registerName("hide:"), nsString("h"));
     // Hide Others
-    menuItem = appleMenu.addItemWithTitle(nsString("Hide Others"),
+    menuItem = appleMenu.addItemWithTitle(localizedWithName(MacAppMenu.hideOthers, appname),
         sel_registerName("hideOtherApplications:"), nsString("h"));
     menuItem.setKeyEquivalentModifierMask(NSEventModifierFlagOption | NSEventModifierFlagCommand);
     // Show All
-    appleMenu.addItemWithTitle(nsString("Show All"), sel_registerName("unhideAllApplications:"), nsString(""));
+    appleMenu.addItemWithTitle(localizedWithName(MacAppMenu.show, appname), sel_registerName("unhideAllApplications:"), nsString(""));
     appleMenu.addItem(NSMenuItem.separatorItem());
     // Quit AppName
-    menuItem = appleMenu.addItemWithTitle(nsString("Quit " ~ appname), sel_registerName("terminate:"),
+    menuItem = appleMenu.addItemWithTitle(localizedWithName(MacAppMenu.quit, appname), sel_registerName("terminate:"),
         nsString("q"));
     menuItem.setTarget(about);
 
@@ -574,6 +578,60 @@ private void createAppleMenu()
     mainmenu.release();
     appleMenu.release();
     menuItem.release();
+    initSysMenuBar(); // the handler of the shortcuts of the application menu
+}
+
+// ---------------------------------------------------------------------
+// FLMenuItem
+// ---------------------------------------------------------------------
+
+/**
+ * Ported from `FLMenuItem`, the `NSMenuItem` of an `Fl_Menu_Item` of the
+ * system menu bar, which is its own target, so that choosing it runs the
+ * `MenuItem`'s callback. The work is done by `fl.macos_sys_menu_bar`.
+ *
+ * Other modules create one with `newFLMenuItem()` and never name the
+ * class. The reason is an LDC 1.43 bug: the compiler crashes when one
+ * module defines an Objective-C class in D and another module uses it,
+ * if both are compiled in the same run with one object file per module,
+ * as `dub build` does.
+ */
+extern (Objective-C) class FLMenuItem : NSMenuItem
+{
+    override static FLMenuItem alloc() @selector("alloc");
+    override FLMenuItem initWithTitle(NSString title, SEL action, NSString key)
+        @selector("initWithTitle:action:keyEquivalent:");
+
+    /// The action of the items of the system menu bar.
+    void doCallback() @selector("doCallback")
+    {
+        guarded({ menuItemDoCallback(this); });
+    }
+
+    /// The action of the items added by `MacAppMenu.customApplicationMenuItems()`.
+    void customCallback() @selector("customCallback")
+    {
+        guarded({ menuItemCustomCallback(this); });
+    }
+
+    /// The action of the "About" item that `SysMenuBar.about()` sets.
+    void directCallback() @selector("directCallback")
+    {
+        guarded({ menuItemDirectCallback(this); });
+    }
+
+    BOOL validateMenuItem(NSMenuItem item) @selector("validateMenuItem:")
+    {
+        bool valid = true;
+        guarded({ valid = fl.macos_sys_menu_bar.validateMenuItem(item); });
+        return valid;
+    }
+}
+
+/// A new `FLMenuItem`, retained (see `FLMenuItem` on why the type is hidden).
+package(fl) NSMenuItem newFLMenuItem(NSString title, SEL action)
+{
+    return FLMenuItem.alloc().initWithTitle(title, action, nsString(""));
 }
 
 // ---------------------------------------------------------------------
@@ -1315,6 +1373,7 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             if (window is null) return;
             firstWindow(window);
             if (window.parent() is null) nsw.orderFront(null);
+            selectWindow(window);
         });
     }
 
@@ -1998,6 +2057,7 @@ void createWindow(FlWindow w)
     auto pool = NSAutoreleasePool.alloc().init();
     scope (exit) pool.drain();
     openDisplay();
+    SysMenuBar.createWindowMenu(); // effective once at most
     NSInteger level = NSNormalWindowLevel;
     NSUInteger style;
     if (w.parent() !is null)
@@ -2071,7 +2131,15 @@ void createWindow(FlWindow w)
     cw.setRestorable(false);
     cw.setFrameOrigin(crect.origin);
     if (macOSVersion() >= 101200)
-        cw.setTabbingMode(NSWindowTabbingModeDisallowed); // no Window menu yet (Fl_Sys_Menu_Bar)
+    {
+        auto menuStyle = SysMenuBar.windowMenuStyle();
+        if (!w.parent() && (style & NSWindowStyleMaskTitled) && (style & NSWindowStyleMaskResizable)
+            && !w.modal() && !w.nonModal() && menuStyle > SysMenuBar.WindowMenuStyle.tabbingModeNone)
+            cw.setTabbingMode(menuStyle == SysMenuBar.WindowMenuStyle.tabbingModePreferred
+                ? NSWindowTabbingModePreferred : NSWindowTabbingModeAutomatic);
+        else
+            cw.setTabbingMode(NSWindowTabbingModeDisallowed);
+    }
     if (w.parent() is null)
     {
         cw.setHasShadow(true);
@@ -2149,6 +2217,8 @@ void createWindow(FlWindow w)
         else cw.orderFront(null);
         if (w.fullscreenActive()) fullscreenOn(w);
     }
+    if (sysMenuBar_ !is null && SysMenuBar.windowMenuStyle() && !w.parent() && w.border() && !w.modal() && !w.nonModal())
+        newWindow(w);
     if (!showIconic) w.handle(Event.show);
     if (w.parent() is null) myview.didViewResolutionChange(); // to set mappedToRetina to its current state
 }
@@ -2238,6 +2308,7 @@ void destroyWindow(FlWindow win)
     pp = &first_;
     while (*pp !is null && *pp !is ip) pp = &(*pp).next;
     if (*pp !is null) *pp = ip.next;
+    removeWindow(win);
 
     if (fl.core.modal() is win)
     {
@@ -2320,7 +2391,11 @@ package(fl) void sizeRangeChanged(FlWindow win)
 /// Ported from `Fl_Cocoa_Window_Driver::label()`.
 package(fl) void updateWindowLabel(FlWindow win)
 {
-    if (auto xid = xidOf(win)) setWindowTitle(xid, win.label(), win.iconlabel());
+    if (auto xid = xidOf(win))
+    {
+        setWindowTitle(xid, win.label(), win.iconlabel());
+        renameWindow(win);
+    }
 }
 
 /// Window icons aren't ported yet (FLTK puts them in the title bar's
