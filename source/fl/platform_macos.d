@@ -25,9 +25,9 @@
  * through `makeCurrent()`, which points the Quartz driver
  * (`fl.quartz_graphics_driver`) at the bitmap.
  *
- * Milestone 1 of the port left out, compared with FLTK: drag and drop
- * and the system menu bar (both ported since),
- * enabling/disabling input methods (`enable_im()`), window icons and
+ * Milestone 1 of the port left out, compared with FLTK: drag and drop,
+ * the system menu bar and enabling/disabling input methods
+ * (`enable_im()`), all ported since, window icons and
  * shapes, OpenGL windows, printing, pen and touch input, window capture,
  * and the `add_fd()` select() thread (file descriptors are polled
  * between events instead, as on Windows).
@@ -248,8 +248,10 @@ private extern (C) nothrow @nogc
     struct objc_image_info { uint version_; uint flags; }
     Class objc_readClassPair(Class cls, const(objc_image_info)* info);
     void* dlsym(void* handle, const(char)* symbol);
+    void* dlopen(const(char)* path, int mode);
 }
 private enum void* RTLD_DEFAULT = cast(void*) -2;
+private enum int RTLD_LAZY = 1;
 
 /// The Objective-C classes fldtk defines.
 private immutable string[9] objcClasses =
@@ -456,6 +458,11 @@ extern (Objective-C) class FLAppDelegate : NSObject
             fixupWindowLevels();
             dispatch(Event.appActivate, null);
         });
+    }
+
+    void applicationDidUpdate(NSNotification aNotification) @selector("applicationDidUpdate:")
+    {
+        guarded({ syncInputSources(); });
     }
 
     void applicationDidChangeScreenParameters(NSNotification unused)
@@ -1541,7 +1548,8 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             }
             // Situations such as opening a character palette produce windowDidResignKey but
             // [NSApp keyWindow] remains set to the resigning window. In that case, don't send FL_UNFOCUS
-            if (NSApp.keyWindow() !is nsw) dispatch(Event.unfocus, window);
+            // Fl::handle(FL_UNFOCUS, window) is `fl_xfocus = 0; fl_fix_focus();`
+            if (NSApp.keyWindow() !is nsw) fixFocus(null);
         });
     }
 
@@ -1557,7 +1565,8 @@ extern (Objective-C) class FLWindowDelegate : NSObject
                 nsw.setLevel(NSStatusWindowLevel);
                 fixupWindowLevels();
             }
-            dispatch(Event.focus, w);
+            // Fl::handle(FL_FOCUS, w) is `fl_xfocus = w; fl_fix_focus();`
+            fixFocus(w);
         });
     }
 
@@ -2390,7 +2399,7 @@ void createWindow(FlWindow w)
 
     w.markShown(cast(void*) cw);
     if (w.border() || (!w.modal() && !w.tooltipWindow() && !w.output()))
-        dispatch(Event.focus, w);
+        fixFocus(w); // Fl::handle(FL_FOCUS, w)
     cw.setDelegate(windowDelegateInstance());
     if (showIconic)
     {
@@ -3399,6 +3408,130 @@ package(fl) bool clipboardContains(string type)
 /// (`applicationDidBecomeActive:`), whatever the handlers are.
 package(fl) void clipboardNotifyChange()
 {
+}
+
+// ---------------------------------------------------------------------
+// Input methods (Fl_Cocoa_Screen_Driver::enable_im()/disable_im())
+// ---------------------------------------------------------------------
+
+// Force a "Roman" or "ASCII" keyboard, which both the Mozilla and
+// Safari people seem to think implies turning off advanced IME stuff
+// (see nsTSMManager::SyncKeyScript in Mozilla and enableSecureTextInput
+// in Safari/Webcore). Should be good enough for us then...
+
+/// 1 after `enableIm()`, 0 after `disableIm()`, -1 before either
+/// (`im_enabled`).
+private int imEnabled_ = -1;
+/// The text input document whose input sources were set last
+/// (`FLAppDelegate`'s `currentDoc` in FLTK).
+private void* currentDoc_;
+
+private enum uint kTSMDocumentEnabledInputSourcesPropertyTag = 0x656e6973; // 'enis', from Carbon/TextServices.h
+
+private extern (C) nothrow @nogc
+{
+    alias TSMGetActiveDocumentType = void* function();
+    alias TSMSetDocumentPropertyType = int function(void* doc, uint tag, uint size, void* value);
+    alias TSMRemoveDocumentPropertyType = int function(void* doc, uint tag);
+    alias TISCreateInputSourceListType = CFArrayRef function(CFDictionaryRef properties, ubyte includeAllInstalled);
+}
+
+// Carbon functions and definitions, found at run time
+private __gshared TSMGetActiveDocumentType tsmGetActiveDocument_;
+private __gshared TSMSetDocumentPropertyType tsmSetDocumentProperty_;
+private __gshared TSMRemoveDocumentPropertyType tsmRemoveDocumentProperty_;
+private __gshared TISCreateInputSourceListType tisCreateInputSourceList_;
+/// The addresses of the `CFStringRef` constants, each an array of one.
+private __gshared const(void*)* kTISTypeKeyboardLayout_;
+private __gshared const(void*)* kTISPropertyInputSourceType_;
+
+/// Ported from `Fl_Darwin_System_Driver::get_carbon_function()`.
+private void* carbonFunction(string name)
+{
+    static void* carbon;
+    static bool opened;
+    if (!opened)
+    {
+        opened = true;
+        carbon = dlopen("/System/Library/Frameworks/Carbon.framework/Carbon", RTLD_LAZY);
+    }
+    return carbon !is null ? dlsym(carbon, name.toStringz) : null;
+}
+
+/// Ported from `input_method_startup()`: whether the Carbon functions
+/// were found.
+private bool inputMethodStartup()
+{
+    static int retval = -1; // -1: not initialized, 0: not usable, 1: ready for use
+    if (retval == -1)
+    {
+        openDisplay();
+        // These symbols require 10.5. They are no longer visible in Apple doc.
+        // They do exist in Carbon.framework --> HIToolbox.framework --> TextServices.h
+        tsmGetActiveDocument_ = cast(TSMGetActiveDocumentType) carbonFunction("TSMGetActiveDocument");
+        tsmSetDocumentProperty_ = cast(TSMSetDocumentPropertyType) carbonFunction("TSMSetDocumentProperty");
+        tsmRemoveDocumentProperty_ = cast(TSMRemoveDocumentPropertyType) carbonFunction("TSMRemoveDocumentProperty");
+        // These symbols are no longer visible in Apple doc.
+        // They do exist in Carbon.framework --> HIToolbox.framework --> TextInputSources.h
+        tisCreateInputSourceList_ = cast(TISCreateInputSourceListType) carbonFunction("TISCreateInputSourceList");
+        kTISTypeKeyboardLayout_ = cast(const(void*)*) carbonFunction("kTISTypeKeyboardLayout");
+        kTISPropertyInputSourceType_ = cast(const(void*)*) carbonFunction("kTISPropertyInputSourceType");
+        retval = tsmGetActiveDocument_ && tsmSetDocumentProperty_ && tsmRemoveDocumentProperty_
+            && tisCreateInputSourceList_ && kTISTypeKeyboardLayout_ && kTISPropertyInputSourceType_ ? 1 : 0;
+    }
+    return retval == 1;
+}
+
+/**
+ * Ported from `-[FLAppDelegate applicationDidUpdate:]`: once
+ * `enableIm()` or `disableIm()` was called, gives the active text input
+ * document all input sources, or only the keyboard layouts (no input
+ * methods), when that document changed.
+ */
+private void syncInputSources()
+{
+    if (imEnabled_ == -1) return;
+    // It is extremely unclear when Cocoa decides to create/update
+    // the input context, but debugging reveals that it is done
+    // by NSApplication:updateWindows. So check if the input context
+    // has shifted after each such run so that we can update our
+    // input methods status.
+    void* newDoc = tsmGetActiveDocument_();
+    if (newDoc is currentDoc_) return;
+    if (imEnabled_)
+        tsmRemoveDocumentProperty_(newDoc, kTSMDocumentEnabledInputSourcesPropertyTag);
+    else
+    {
+        // FLTK previously used TISCreateASCIICapableInputSourceList(),
+        // which mostly hits the mark. But it excludes things like Greek
+        // and Cyrillic keyboards. So let's be more explicit.
+        CFDictionaryRef filter = CFDictionaryCreate(null, kTISPropertyInputSourceType_,
+            kTISTypeKeyboardLayout_, 1, null, null);
+        CFArrayRef inputSources = tisCreateInputSourceList_(filter, false);
+        CFRelease(filter);
+        tsmSetDocumentProperty_(newDoc, kTSMDocumentEnabledInputSourcesPropertyTag,
+            cast(uint) CFArrayRef.sizeof, &inputSources);
+        CFRelease(inputSources);
+    }
+    currentDoc_ = newDoc;
+}
+
+/// Ported from `Fl_Cocoa_Screen_Driver::enable_im()`.
+package(fl) void enableIm()
+{
+    if (!inputMethodStartup()) return;
+    imEnabled_ = 1;
+    currentDoc_ = null;
+    NSApp.updateWindows(); // triggers [FLAppDelegate applicationDidUpdate]
+}
+
+/// Ported from `Fl_Cocoa_Screen_Driver::disable_im()`.
+package(fl) void disableIm()
+{
+    if (!inputMethodStartup()) return;
+    imEnabled_ = 0;
+    currentDoc_ = null;
+    NSApp.updateWindows(); // triggers [FLAppDelegate applicationDidUpdate]
 }
 
 // ---------------------------------------------------------------------

@@ -799,7 +799,7 @@ What differs from Linux:
   loop with timeouts, idle callbacks, `awake()` and `addFd()` (polled
   between events), mouse, wheel and trackpad zoom, the keyboard and the
   text input system (dead keys, the accent menu, the character palette,
-  CJK input methods), cursors, screens, Retina displays, fullscreen,
+  CJK input methods, and `enableIm()`/`disableIm()`), cursors, screens, Retina displays, fullscreen,
   maximize and iconize, the clipboard (text, and TIFF images for
   pasting), the system menu bar (`SysMenuBar` in the native menu bar,
   the Window menu, `MacAppMenu`, Cmd+Q), drag and drop (text and files

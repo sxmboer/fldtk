@@ -692,19 +692,22 @@ void resetSpot()
  * Driver::enable_im()`/`disable_im()` are empty no-ops and X11 doesn't
  * override either, so there is nothing for this port to forward to
  * there; `Fl_WinAPI_Screen_Driver`
- * *does* override both for real (`ImmAssociateContextEx()`), so these
- * are real on Windows, still a
+ * *does* override both for real (`ImmAssociateContextEx()`), and so
+ * does `Fl_Cocoa_Screen_Driver` (disabling allows only keyboard layouts
+ * as input sources), so these are real on Windows and macOS, still a
  * no-op on Linux, matching FLTK's own per-platform split exactly.
  */
 void enableIm()
 {
     version (Windows) platformWin32.enableIm();
+    else version (OSX) platformMac.enableIm();
 }
 
 /// ditto (the disabling half).
 void disableIm()
 {
     version (Windows) platformWin32.disableIm();
+    else version (OSX) platformMac.disableIm();
 }
 
 /// Text associated with the current event (FL_KEYBOARD, FL_PASTE, ...).

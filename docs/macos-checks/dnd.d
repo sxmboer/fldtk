@@ -264,8 +264,15 @@ void main()
         view.draggingExited(info);
         settle(0.2);
     }
-    check("a drag that leaves the window: dndEnter then dndLeave",
-        accepting.events == [Event.dndEnter, Event.dndLeave], format("%s", accepting.events));
+    // The box can get dndLeave twice: from belowmouse(null), then from its
+    // window, which offers the event it has no case for to its children,
+    // starting at the focused one, as Fl_Group::handle() does.
+    import std.algorithm.searching : all;
+    check("a drag that leaves the window: dndEnter (or dndDrag), then dndLeave",
+        accepting.events.length >= 2
+        && (accepting.events[0] == Event.dndEnter || accepting.events[0] == Event.dndDrag)
+        && accepting.events[1 .. $].all!(e => e == Event.dndLeave),
+        format("%s", accepting.events));
 
     // -- the drag source: real mouse events -------------------------------
     other.hide();

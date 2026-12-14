@@ -1114,6 +1114,13 @@ Deviations from FLTK:
   `id` slot of `fl.draw.drawBitmapFixed()`.
 - Line dash lengths are doubles: FLTK keeps them in a `char`, which wraps
   for line widths of 43 and more.
+- `enableIm()`/`disableIm()` keep their state (`im_enabled`, the text
+  input document last set) as module state, not in the application
+  delegate; the Carbon text input functions are found at run time with
+  `dlsym()`, as in FLTK.
+- Window focus changes go through `fl.core.fixFocus()`, as FLTK's
+  `Fl::handle(FL_FOCUS/FL_UNFOCUS, window)` does, not as events sent to
+  the window.
 - Drag and drop: dropped files are read from each pasteboard item's file
   URL string, not as `NSURL` objects; the drag image is always the
   default one (`imageFromText()` isn't ported); `dnd(true)` refuses drops

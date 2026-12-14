@@ -18,7 +18,8 @@ selection), in these steps:
    unchanged; the checks below give identical results before and after.
 3. **Milestone 2, system integration**, in progress: trying what was
    ported, then the system menu bar (`SysMenuBar`, `MacAppMenu`, the
-   Window menu), drag and drop, then the native file chooser.
+   Window menu), drag and drop, the native file chooser, then enabling
+   and disabling input methods.
 
 ## Status
 
@@ -51,6 +52,10 @@ screen, Dvorak keyboard layout), built with LDC 1.43 and dub 1.42 (see
   name, the filter popup and its filtering, "Show hidden files", OK and
   Cancel, multiple selection, choosing a folder, a save panel's filter
   and `useFilterExt`;
+- `enableIm()` and `disableIm()`: disabling limits the active text input
+  document's input sources to keyboard layouts (no input methods), for
+  windows focused later too, while typing still works; enabling removes
+  the limit;
 - drawing through Quartz: shapes, lines and line styles, clipping, text
   through CoreText (fonts, sizes, rotation, accented characters), images
   (RGB with alpha), offscreens and `ImageSurface`, composite widgets
@@ -79,9 +84,9 @@ other programs (Finder, a text editor) and drags to them, `dnd(true)`
 chooser without a main window (`runModal`), choosing several files,
 `browseSaveDirectory`, and the dimming of subwindows while a panel is up.
 
-Not ported yet: OpenGL windows, window icons and shapes, enabling or
-disabling input methods (`enable_im()`), printing and PDF output through
-Quartz, pen and touch input, Cairo, and Fluid on macOS.
+Not ported yet: OpenGL windows, window icons and shapes, printing and
+PDF output through Quartz, pen and touch input, Cairo, and Fluid on
+macOS.
 
 ## What was ported, and where
 
@@ -352,6 +357,21 @@ they were, now in the `version (OSX) else` branch.
   The automated checks hadn't caught it: they hid their window and exited
   without running the event loop again. `docs/macos-checks/closing.d`
   covers it.
+- **Focus changes could crash a program (stack overflow).** When a
+  window became key or lost key status, and when a window was shown,
+  the backend sent `Event.focus` or `Event.unfocus` straight to the
+  window. FLTK's `Fl::handle(FL_FOCUS/FL_UNFOCUS, window)` doesn't: it
+  records the focused window and calls `fl_fix_focus()`, which moves the
+  focus through `Fl::focus()`. Sent straight to the window, `Event.unfocus`
+  made the window record the old focus, possibly the window itself, as
+  the widget to focus next, and the next `Event.focus` then called the
+  window's own `takeFocus()` until the stack overflowed. It showed, about
+  three runs in four, in a program with two windows holding inputs,
+  focused one after the other. fldtk's Windows backend had met the same
+  bug (see `platform_win32.d`'s `WM_SETFOCUS`), and the macOS backend now
+  calls `fl.core.fixFocus()` as the Windows and X11 ones do. Found while
+  writing `docs/macos-checks/input_methods.d`; the other checks pass
+  after the fix, and every sample still starts.
 - **Cmd+Q didn't quit.** FLTK installs, when it creates the application
   menu (`Fl_MacOS_Sys_Menu_Bar_Driver::driver()`, called last by
   `createAppleMenu()`), a handler that sends the shortcuts no widget took
@@ -390,6 +410,9 @@ Listed in `PORTING.md`'s `FL/mac.H` entry too:
 - The drag image is always FLTK's default one (the "Delivery truck"
   emoji): FLTK's `imageFromText()`, which shows the dragged text, isn't
   ported, since `Fl::dnd()` never asks for it.
+- The state of `enableIm()`/`disableIm()` (`im_enabled`, and the text
+  input document last set, which FLTK keeps in its application
+  delegate's `currentDoc`) is module state.
 - The file panel's sheet completion handler is a block literal made by
   hand (`fl.macos_native_file_chooser.sheetDone_`, following clang's
   block ABI), since D can't write Objective-C blocks; FLTK writes
@@ -468,7 +491,8 @@ What was checked, and how:
 | `docs/macos-checks/interaction.d` | 10 checks pass, driven through System Events: the full-screen and minimize buttons, typing, Option+E then E typing `é`, Cmd+A, Cmd+C and Cmd+V, a scroll wheel event scrolling a `Scroll`, Cmd+Q closing the window |
 | `docs/macos-checks/file_chooser.d` | 27 checks pass, on real panels shown as sheets, pressed with Return and Escape through System Events: an open panel's title (its message), the filter popup's items, its delegate showing `.txt` files and folders, then `.c` files, then all files, "Show hidden files", OK choosing the preset file, the chosen filter kept, Cancel; `browseMultiFile`'s multiple selection; `browseDirectory` choosing the preset folder; a save panel's preset name and folder, its filter popup on `filterValue()`, `useFilterExt` changing `notes.md` to `notes.txt`, the saved path; the save delegate's answer for an existing file, with and without `saveasConfirm` |
 | `docs/macos-checks/dnd.d` | 11 checks pass: through the window view's dragging methods, with a stand-in `NSDraggingInfo`: a text drop (`\r\n` turned into `\n`), a drop of two files (paths, one per line, `%20` decoded), a refusing widget (None, no drop), a drag leaving the window (`dndLeave`); with mouse events posted from another thread: selected text dragged from one `Input` to another, the source getting the release, `dnd()` returning before the drag ends |
-| `docs/macos-checks/menubar.d` | 34 checks pass, reading the native menus through AppKit: the menus and their items, separators, key equivalents, disabled and invisible items; Open, Toggle and Radio B run from the native menu, with the `MenuItem` values and check marks following; a synthesized Cmd+O typed in the window; `add()`, `replace()` and `remove()` reaching the native menu; the Window menu's entries for an opened, renamed, chosen and hidden window; About's callback; a custom application menu item; a synthesized Cmd+Q closing every window |
+| `docs/macos-checks/input_methods.d` | 7 checks pass, asking Carbon's text input functions about the active document: its input sources aren't limited at first; `disableIm()` leaves only keyboard layouts, also for a second window focused afterwards; typed `abc` arrives; `enableIm()` removes the limit |
+| `docs/macos-checks/menubar.d` | 33 checks pass, reading the native menus through AppKit: the menus and their items, separators, key equivalents, disabled and invisible items; Open, Toggle and Radio B run from the native menu, with the `MenuItem` values and check marks following; a synthesized Cmd+O typed in the window; `add()`, `replace()` and `remove()` reaching the native menu; the Window menu's entries for an opened, renamed, chosen and hidden window; About's callback; a custom application menu item; a synthesized Cmd+Q closing every window |
 | Linux and Windows, semantic check with `-unittest` | 0 errors, as on `v1.1.3` |
 
 Not tried: the features listed under "Status" as ported but not tried.
@@ -480,7 +504,7 @@ The checks that use System Events need the Accessibility permission.
 
 ## Checks
 
-`docs/macos-checks/` holds nine check programs. Build and run each from
+`docs/macos-checks/` holds ten check programs. Build and run each from
 the fldtk folder, after `dub build`; for example:
 
     mkdir -p build
@@ -498,6 +522,7 @@ program's header has it):
 | `closing` | closes its window as the close button does, prints that `run()` returned | |
 | `features` | window states, the clipboard, `awake()`, `addFd()`, cursors, a subwindow in a capture; prints PASS or FAIL for each | overwrites the clipboard; takes about 20 seconds, during which its window goes fullscreen and is minimized |
 | `interaction` | drives the program through System Events: title bar buttons, typing, a dead key, Cmd+A, Cmd+C, Cmd+V, the wheel, and Cmd+Q last | needs the Accessibility permission; overwrites the clipboard; types into its own window: don't touch the keyboard or mouse; a tool that focuses the window under the cursor (AutoRaise, for example) must be stopped; types Cmd+Q only if it is the active program, so that it can't quit another |
+| `input_methods` | calls `disableIm()` and `enableIm()` and asks the text input system what they changed; types `abc`; prints PASS or FAIL for each | needs the Accessibility permission; types into its own window (only while it is the active program): don't touch the keyboard |
 | `file_chooser` | shows file panels as sheets, checks how they were set up, presses Return or Escape in them; prints PASS or FAIL for each | needs the Accessibility permission; types into the panels (only while it is the active program) for about 20 seconds: don't touch the keyboard; creates and removes `/tmp/fldtk_fnfc_check` |
 | `dnd` | drops a text and files on widgets through the view's dragging methods, then drags text between two `Input`s with posted mouse events; prints PASS or FAIL for each | needs the Accessibility permission; moves the mouse cursor and drags with it for about 5 seconds: don't touch the mouse |
 | `menubar` | builds a `SysMenuBar`, reads and runs the native menus through AppKit (not System Events), the Window menu, About, a custom application menu item, synthesized Cmd+O and Cmd+Q; prints PASS or FAIL for each | replaces the menu bar while it runs; ends by closing its windows with Cmd+Q |
@@ -517,8 +542,8 @@ tests cover the same ground on macOS.
 - **Milestone 2, system integration.** Its first steps are done:
   trying what was ported (the items listed under "Verification"; the
   rest of the "ported but not tried" list under "Status" remains), and
-  the system menu bar, drag and drop, and the native file chooser. Still
-  to port: `enable_im()`/`disable_im()`, window icons and shapes.
+  the system menu bar, drag and drop, the native file chooser, and
+  `enable_im()`/`disable_im()`. Still to port: window icons and shapes.
 - **Milestone 3:** OpenGL windows (`Fl_Cocoa_Gl_Window_Driver.mm`, the
   14 skipped GL programs), printing and PDF through Quartz
   (`Fl_Cocoa_Printer_Driver.mm`), pen and touch input
