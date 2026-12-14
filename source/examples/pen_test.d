@@ -349,6 +349,8 @@ string noDriverReason()
 {
     version (Windows)
         return "No pen driver here (Windows before 8): the pen acts as a mouse.";
+    else version (OSX)
+        return "No pen driver on macOS yet: the pen acts as a mouse.";
     else
     {
         import platform = fl.platform;

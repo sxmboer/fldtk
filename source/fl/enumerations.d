@@ -716,10 +716,21 @@ enum : EventState
     /// FL_CTRL and FL_CONTROL is FL_META; only macOS swaps them. Linux
     /// X11/Wayland is this port's primary target (see CONVENTIONS.md), so
     /// that's the only mapping ported.
-    stateCommand = stateCtrl,
-    stateControl = stateMeta,
 
     keyMask = 0x0000ffff,
+}
+
+version (OSX)
+{
+    /// On macOS, FL_COMMAND is the Command key (FL_META) and FL_CONTROL
+    /// the Control key (FL_CTRL), as in FLTK.
+    enum EventState stateCommand = stateMeta;
+    enum EventState stateControl = stateCtrl; /// ditto
+}
+else
+{
+    enum EventState stateCommand = stateCtrl;
+    enum EventState stateControl = stateMeta; /// ditto
 }
 
 /// The FL_COMMAND modifier bit, as a function. Ported from
@@ -867,6 +878,14 @@ alias ContrastFunction = Color delegate(Color fg, Color bg, int context, int siz
 
 unittest
 {
-    assert(commandModifier() == stateCtrl);
-    assert(controlModifier() == stateMeta);
+    version (OSX)
+    {
+        assert(commandModifier() == stateMeta);
+        assert(controlModifier() == stateCtrl);
+    }
+    else
+    {
+        assert(commandModifier() == stateCtrl);
+        assert(controlModifier() == stateMeta);
+    }
 }

@@ -205,12 +205,13 @@ version (OSX)
             menubar.hide();
             auto menu = menubar.menu();
             smenubar = new SysMenuBar(0, 0, 0, 30);
-            smenubar.menu(menu);
+            // shares the menu bar items, as FLTK does
+            smenubar.menu(cast(MenuItem[]) menu[0 .. menubar.size()]);
             smenubar.callback((w2) { testCb(w2); });
         }
         else
         { // switch to window menu bar
-            menubar.copy(smenubar.menu());
+            menubar.copy(cast(MenuItem[]) smenubar.menu()[0 .. smenubar.size()]);
             destroy(smenubar);
             menubar.show();
         }

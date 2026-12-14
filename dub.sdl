@@ -144,6 +144,18 @@ configuration "windows-cairo" {
         "-lldmingw" "/IGNORE:4217" "/IMPLIB:NUL"
 }
 
+// macOS configuration: the Cocoa backend (fl.platform_macos) drawing
+// through Quartz (fl.quartz_graphics_driver). A static library, as on
+// Windows; the frameworks are passed on to every program linking it.
+// LDC is the compiler to use: its Objective-C support
+// (extern (Objective-C)) is what the backend is written with.
+configuration "macos-default" {
+    platforms "osx"
+    targetType "staticLibrary"
+    libs "z"
+    lflags "-framework" "Cocoa" "-framework" "CoreText" "-framework" "CoreGraphics" "-framework" "CoreFoundation"
+}
+
 // For a dub project that uses fldtk, selected with
 // `subConfiguration "fldtk" "program"` (see docs/TUTORIAL02.md). Nothing is
 // compiled here: the program links the library already in this folder,

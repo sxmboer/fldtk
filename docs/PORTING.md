@@ -1079,11 +1079,29 @@ Missing:
 
 ### `FL/mac.H`
 
-**Status:** Not started
+**Status:** Partial — `fl.platform_macos` + `fl.quartz_graphics_driver`
+(+ the bindings `fl.cocoa`, `fl.quartz`)
 ([header](https://github.com/fltk/fltk/blob/master/FL/mac.H))
 
-macOS is out of scope for testing (no hardware). A Cocoa backend would be
-a fourth platform module next to the other three.
+The Cocoa backend, a fourth platform module next to the other three:
+milestone 1 of a port of `src/Fl_cocoa.mm`, `src/drivers/Cocoa/` and
+`src/drivers/Quartz/`, close to the C++ (same names, same order). The
+Objective-C classes (`FLWindow`, `FLView`, `FLWindowDelegate`,
+`FLAppDelegate`) are D classes with `extern (Objective-C)` linkage.
+See `docs/BUILDING.md`'s "macOS" section for what works and what
+doesn't yet.
+
+Deviations from FLTK:
+- Drawing always goes through each view's own bitmap (`aux_bitmap`),
+  FLTK's layer-backed mode of macOS 10.14 and later.
+- `addFd()` file descriptors are polled between events, as on Windows,
+  instead of FLTK's `DataReady` select() thread.
+- `fltk2mac()` searches its whole key table: FLTK binary-searches a
+  table that isn't sorted by keysym, so some keys were never found by
+  `Fl::get_key()`.
+- LDC 1.43 emits no `__objc_classlist` entries for classes defined in D,
+  so the backend registers them itself (`registerClasses()`), with
+  `objc_readClassPair()`.
 
 ### `FL/Fl_Sys_Menu_Bar.H`
 
@@ -3131,7 +3149,7 @@ done by the modules below; most are described in rows above.
 | `src/drivers/Cairo/` | `fl.cairo_graphics_driver` (+ the Cairo mode in `fl.draw`) | Complete — see below |
 | `src/drivers/Wayland/` | `fl.platform_wayland` (+ `fl.wayland_decoration`, the bindings and protocol modules) | See `FL/wayland.H` |
 | `src/drivers/WinAPI/`, `src/drivers/GDI/` | `fl.platform_win32` + `fl.gdi_graphics_driver`/`fl.gdiplus_graphics_driver` | See `FL/win32.H` |
-| `src/drivers/Cocoa/`, `src/drivers/Quartz/`, `src/drivers/Darwin/` | — | Not started (no macOS hardware) |
+| `src/drivers/Cocoa/`, `src/drivers/Quartz/`, `src/drivers/Darwin/` | `fl.platform_macos` + `fl.quartz_graphics_driver` | Partial (milestone 1) — see `FL/mac.H` |
 
 ### `src/drivers/Cairo/` — `Fl_Cairo_Graphics_Driver` / `Fl_X11_Cairo_Graphics_Driver`
 

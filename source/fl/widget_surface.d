@@ -34,6 +34,9 @@
  */
 module fl.widget_surface;
 
+version (linux) version = FldtkGl;
+version (Windows) version = FldtkGl; // no OpenGL on macOS yet
+
 import fl.image_surface : SurfaceDevice, ImageSurface;
 import fl.graphics_driver : GraphicsDriver;
 import fl.widget : Widget;
@@ -167,8 +170,8 @@ class WidgetSurface : SurfaceDevice
             fldraw.pushClip(0, 0, widget.w(), widget.h());
 
         bool drawnAsImage = false;
-        auto glw = widget.asGlWindow();
-        if (glw !is null && glw.shown())
+        version (FldtkGl) auto glw = widget.asGlWindow();
+        version (FldtkGl) if (glw !is null && glw.shown())
         {
             // Capturing redraws the GL window, which makes it the current
             // window (`Window.makeCurrent()` moves the drawing target and

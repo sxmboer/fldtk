@@ -1536,6 +1536,125 @@ version (Windows)
 
 }
 
+/*
+ * macOS offscreens: CoreGraphics bitmap contexts, ported from
+ * `Fl_Quartz_Image_Surface_Driver` (`src/drivers/Quartz/
+ * Fl_Quartz_Image_Surface_Driver.cxx`) and `Fl_Quartz_Graphics_Driver::
+ * copy_offscreen()`. While one is current (`beginOffscreen()`), the
+ * Quartz driver draws into it with the same transformation as into a
+ * window (`fl.platform_macos.makeCurrent()`): FLTK units at the current
+ * scale, origin at the top left.
+ */
+version (OSX)
+{
+    import fl.quartz;
+    import fl.quartz_graphics_driver : QuartzGraphicsDriver, ClipLevel;
+
+    alias Offscreen = CGContextRef;
+
+    private QuartzGraphicsDriver quartzDriver()
+    {
+        import fl.platform_macos : plainGraphicsDriver;
+        return plainGraphicsDriver();
+    }
+
+    /// A `w` x `h` device-pixel RGBA bitmap context, cleared to
+    /// transparent, as `Fl_Quartz_Image_Surface_Driver`'s constructor
+    /// makes it.
+    package(fl) Offscreen createOffscreenPixels(int w, int h)
+    {
+        import core.stdc.stdlib : calloc;
+
+        if (w <= 0 || h <= 0) return null;
+        CGColorSpaceRef lut = CGColorSpaceCreateDeviceRGB();
+        auto off = CGBitmapContextCreate(calloc(cast(size_t) w * h, 4), w, h, 8, w * 4, lut,
+            kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(lut);
+        return off;
+    }
+
+    /// Ported from `~Fl_Quartz_Image_Surface_Driver()`.
+    void deleteOffscreen(Offscreen ctx)
+    {
+        import core.stdc.stdlib : free;
+
+        scaledOffscreens_.remove(ctx);
+        if (ctx is null) return;
+        void* data = CGBitmapContextGetData(ctx);
+        CGContextRelease(ctx);
+        free(data);
+    }
+
+    /// A new offscreen of `nw` x `nh` device pixels holding `old`'s
+    /// pixels scaled to fit -- the copy half of `fl_rescale_offscreen()`.
+    package(fl) Offscreen rescaleOffscreenPixels(Offscreen old, int ow, int oh, int nw, int nh)
+    {
+        Offscreen neu = createOffscreenPixels(nw, nh);
+        if (neu is null || old is null) return neu;
+        CGImageRef img = CGBitmapContextCreateImage(old);
+        CGContextDrawImage(neu, CGRectMake(0, 0, nw, nh), img);
+        CGImageRelease(img);
+        return neu;
+    }
+
+    /// What `beginOffscreen()` replaced, put back by `endOffscreen()`.
+    private struct OffscreenFrame
+    {
+        CGContextRef ctx, savedGc;
+        ClipLevel[] savedClips;
+        bool savedHighRes;
+    }
+    private OffscreenFrame[] offscreenStack_;
+
+    /// Ported from `Fl_Quartz_Image_Surface_Driver::set_current()` and
+    /// its constructor's transformation: drawing goes to `ctx` until the
+    /// matching `endOffscreen()`.
+    void beginOffscreen(Offscreen ctx)
+    {
+        auto driver = quartzDriver();
+        if (ctx is null) return;
+        offscreenScaleBegin(ctx);
+        offscreenStack_ ~= OffscreenFrame(ctx, driver.gc(), driver.saveClipStack(), driver.high_resolution());
+        float s = currentScale();
+        auto H = CGBitmapContextGetHeight(ctx);
+        CGContextSaveGState(ctx);
+        CGContextTranslateCTM(ctx, 0.5f * s, H - 0.5f * s); // as when drawing to a window
+        CGContextScaleCTM(ctx, 1.0f, -1.0f);
+        CGContextScaleCTM(ctx, s, s);
+        CGContextSetShouldAntialias(ctx, false);
+        CGContextSaveGState(ctx);
+        driver.gc(ctx);
+        driver.high_resolution(s > 1);
+        driver.restore_clip();
+    }
+
+    /// Ported from `Fl_Quartz_Image_Surface_Driver::end_current()`.
+    void endOffscreen()
+    {
+        if (offscreenStack_.length == 0) return;
+        auto frame = offscreenStack_[$ - 1];
+        offscreenStack_.length -= 1;
+        CGContextRestoreGState(frame.ctx);
+        CGContextRestoreGState(frame.ctx);
+        CGContextFlush(frame.ctx);
+        auto driver = quartzDriver();
+        driver.gc(frame.savedGc);
+        driver.restoreClipStack(frame.savedClips);
+        driver.high_resolution(frame.savedHighRes);
+        offscreenScaleEnd();
+        if (frame.savedGc) driver.restore_clip();
+    }
+
+    /// Copies `(w, h)` device pixels of `src` from `(srcX, srcY)` to
+    /// `(destX, destY)` of where drawing goes.
+    void copyOffscreen(Offscreen src, int srcX, int srcY, int w, int h, int destX, int destY)
+    {
+        float s = currentScale();
+        quartzDriver().copy_offscreen(cast(int)(destX / s), cast(int)(destY / s), cast(int)(w / s),
+            cast(int)(h / s), src, cast(int)(srcX / s), cast(int)(srcY / s), s);
+    }
+}
+
 // ---- offscreens in FLTK units (fl_create_offscreen() and friends),
 // shared by every platform
 
@@ -1591,6 +1710,16 @@ Offscreen createOffscreen(int w, int h)
 void copyOffscreen(int x, int y, int w, int h, Offscreen pixmap, int srcx, int srcy)
 {
     auto info = pixmap in scaledOffscreens_;
+    version (OSX)
+    {
+        // Quartz draws in FLTK units: hand the buffer's own scale over
+        // (Fl_Quartz_Graphics_Driver::copy_offscreen()).
+        quartzDriver().copy_offscreen(x, y, w, h, pixmap, srcx, srcy,
+            info !is null ? info.scale : currentScale());
+        return;
+    }
+    else
+    {
     if (info is null)
     {
         copyOffscreen(pixmap, srcx, srcy, w, h, x, y);
@@ -1601,6 +1730,7 @@ void copyOffscreen(int x, int y, int w, int h, Offscreen pixmap, int srcx, int s
     float bs = info.scale;
     int sx = sf(srcx, bs), sy = sf(srcy, bs);
     copyOffscreen(pixmap, sx, sy, sf(srcx + w, bs) - sx, sf(srcy + h, bs) - sy, scaledFloor(x), scaledFloor(y));
+    }
 }
 
 /**
@@ -3719,6 +3849,22 @@ else version (Windows)
         fl_color(old);
     }
 }
+else version (OSX)
+{
+    /// Draws a checkmark filling bb through the Quartz driver, in FLTK
+    /// units (the driver's matrix does the scaling).
+    void drawCheck(Rect bb, Color col)
+    {
+        if (currentDriver is null) return;
+        auto q = computeCheckPoints(bb);
+        Point[6] dp = [Point(q.x0, q.y0), Point(q.x1, q.y1), Point(q.x2, q.y2),
+            Point(q.x3, q.y3), Point(q.x4, q.y4), Point(q.x5, q.y5)];
+        Color prev = fl_color();
+        fl_color(col);
+        currentDriver.endPolygon(dp[]);
+        fl_color(prev);
+    }
+}
 else
 {
     /// Fallback for platforms without a backend: draws a checkmark filling bb, forwarding to the graphics
@@ -4870,6 +5016,16 @@ string getFont(Font fnum)
         static immutable string[12] names = standardFontNames(["Microsoft Sans Serif", "Courier New", "Times New Roman"]);
         return names[((fnum % 12) + 12) % 12]; // defensively handle negative/out-of-range faces
     }
+    else version (OSX)
+    {
+        // Fl_Quartz_Graphics_Driver_font.cxx's built_in_table_PS[]:
+        // PostScript names, the style being part of the name
+        import fl.quartz_graphics_driver : QuartzGraphicsDriver;
+
+        if (fnum >= 0 && fnum < QuartzGraphicsDriver.builtInFonts.length)
+            return " " ~ QuartzGraphicsDriver.builtInFonts[fnum];
+        return " " ~ QuartzGraphicsDriver.builtInFonts[0];
+    }
     else
     {
         if (fnum == symbol) return " symbol";
@@ -4907,6 +5063,11 @@ void setFont(Font fnum, string name)
     {
         if (auto gdi = cast(GdiGraphicsDriver) currentDriver)
             gdi.invalidateFontCache(fnum);
+    }
+    else version (OSX)
+    {
+        import fl.platform_macos : plainGraphicsDriver;
+        plainGraphicsDriver().invalidateFontCache(fnum);
     }
 }
 
@@ -6386,6 +6547,81 @@ else
             return cast(int) sizes.length;
         }
     }
+    else version (OSX)
+    {
+        // The text leaves on macOS, forwarding to the Quartz driver's
+        // port of `Fl_Quartz_Graphics_Driver_font.cxx` (see
+        // `fl.quartz_graphics_driver`).
+        import fl.quartz_graphics_driver : QuartzGraphicsDriver;
+
+        private Font currentFontFace_ = 0;
+        private Fontsize currentFontSize_ = 14;
+
+        /// The driver measuring text: the current one when it is the
+        /// Quartz driver, otherwise (an SVG or PostScript surface is
+        /// current) the screen's, whose metrics those surfaces use.
+        private QuartzGraphicsDriver fontDriver()
+        {
+            import fl.platform_macos : plainGraphicsDriver;
+
+            if (auto q = cast(QuartzGraphicsDriver) currentDriver) return q;
+            auto surface = currentDriver;
+            auto q = plainGraphicsDriver();
+            if (surface !is null) currentDriver = surface;
+            return q;
+        }
+
+        void fl_font(Font face, Fontsize size)
+        {
+            currentFontFace_ = face;
+            currentFontSize_ = size;
+            fontDriver().selectFont(face, size);
+        }
+
+        int height(Font face, Fontsize size)
+        {
+            return fontDriver().heightFor(face, size);
+        }
+
+        int height()
+        {
+            return fontDriver().fontHeight();
+        }
+
+        int descent()
+        {
+            return fontDriver().fontDescent();
+        }
+
+        double width(const(char)[] str, int nChars)
+        {
+            return fontDriver().textWidth(str, nChars);
+        }
+
+        void textExtents(const(char)[] str, int nChars, out int dx, out int dy, out int w, out int h)
+        {
+            fontDriver().textExtents(str, nChars, dx, dy, w, h);
+        }
+
+        /// Ported from `Fl_Quartz_Graphics_Driver::set_fonts()`: adds
+        /// every installed font after the built-in ones, under its
+        /// PostScript name.
+        Font setFonts(string pattern = "*")
+        {
+            if (nextFreeFont_ > freeFont) return nextFreeFont_; // if already called
+            foreach (name; QuartzGraphicsDriver.installedFontNames())
+                setFont(nextFreeFont_++, " " ~ name);
+            return nextFreeFont_;
+        }
+
+        /// Ported from `Fl_Quartz_Graphics_Driver::get_font_sizes()`:
+        /// CoreText fonts are scalable to any size.
+        int getFontSizes(Font fnum, out int[] sizes)
+        {
+            sizes = [0];
+            return 1;
+        }
+    }
     else
     {
         /// Fallback for platforms without a backend: sets the font/size used by subsequent fl_draw() text
@@ -6495,6 +6731,7 @@ Font fl_font()
 {
     version (linux) return currentFontFace_;
     else version (Windows) return currentFontFace_;
+    else version (OSX) return currentFontFace_;
     else return 0;
 }
 
@@ -6504,6 +6741,7 @@ Fontsize fl_size()
 {
     version (linux) return currentFontSize_;
     else version (Windows) return currentFontSize_;
+    else version (OSX) return currentFontSize_;
     else return 14;
 }
 
@@ -11026,8 +11264,8 @@ version (linux)
 }
 else
 {
-    import core.sys.windows.windows;
-    import fl.gdi_graphics_driver : GdiGraphicsDriver;
+    version (Windows) import core.sys.windows.windows;
+    version (Windows) import fl.gdi_graphics_driver : GdiGraphicsDriver;
 
     /// Real native on-screen GDI image/bitmap drawing:
     /// `fl.gdi_graphics_driver.GdiGraphicsDriver` overrides
@@ -11151,6 +11389,8 @@ else
         if (currentDriver !is null) currentDriver.drawBitmap(bits, dataW, dataH, X, Y, W, H, cx, cy);
     }
 
+    version (Windows)
+    {
     /**
      * Reads RGB(A) pixels back via GDI. Ported from the same
      * `fl_read_image()`/`read_win_rectangle()` contract the
@@ -11479,6 +11719,194 @@ else
         ovX_ = x; ovY_ = y; ovW_ = w; ovH_ = h;
 
         overlayDrawCurrentRect();
+    }
+    } // version (Windows)
+    else version (OSX)
+    {
+        import fl.quartz;
+
+        /**
+         * Reads RGB(A) pixels back from a CoreGraphics bitmap context:
+         * the offscreen `d`, or when `d` is 0 the context drawing goes
+         * to (a window's backing bitmap, see `fl.platform_macos`).
+         * `(x, y, w, h)` are bitmap pixels, from the top left. Ported
+         * from `Fl_Cocoa_Screen_Driver::read_win_rectangle()`'s
+         * offscreen branch and `Fl_Quartz_Image_Surface_Driver::image()`.
+         * The bitmap holds premultiplied RGBA (offscreens) or BGRA
+         * (window bitmaps, `kCGImageAlphaPremultipliedFirst`).
+         */
+        package(fl) ubyte[] readPixelsFromDrawable(size_t d, int x, int y, int w, int h, int alpha = 0)
+        {
+            if (w <= 0 || h <= 0) return null;
+            auto ctx = d != 0 ? cast(CGContextRef) d : quartzDriver().gc();
+            if (ctx is null) return null;
+            CGContextFlush(ctx);
+            auto base = cast(const(ubyte)*) CGBitmapContextGetData(ctx);
+            if (base is null) return null;
+            int sw = cast(int) CGBitmapContextGetWidth(ctx);
+            int sh = cast(int) CGBitmapContextGetHeight(ctx);
+            int bpr = cast(int) CGBitmapContextGetBytesPerRow(ctx);
+            int bpp = cast(int) CGBitmapContextGetBitsPerPixel(ctx) / 8;
+            auto info = CGBitmapContextGetAlphaInfo(ctx);
+            bool bgra = info == kCGImageAlphaPremultipliedFirst;
+            if (x < 0) { w += x; x = 0; }
+            if (y < 0) { h += y; y = 0; }
+            if (x + w > sw) w = sw - x;
+            if (y + h > sh) h = sh - y;
+            if (w <= 0 || h <= 0 || bpp < 4) return null;
+            int depth = alpha ? 4 : 3;
+            auto result = new ubyte[w * h * depth];
+            ubyte* pdst = result.ptr;
+            foreach (row; y .. y + h)
+            {
+                const(ubyte)* psrc = base + row * bpr + x * bpp;
+                foreach (col; 0 .. w)
+                {
+                    pdst[0] = psrc[bgra ? 2 : 0]; // R
+                    pdst[1] = psrc[1];            // G
+                    pdst[2] = psrc[bgra ? 0 : 2]; // B
+                    if (alpha) pdst[3] = cast(ubyte) alpha;
+                    pdst += depth;
+                    psrc += bpp;
+                }
+            }
+            return result;
+        }
+
+        ubyte[] readImage(int x, int y, int w, int h, int alpha = 0)
+        {
+            return readPixelsFromDrawable(0, x, y, w, h, alpha);
+        }
+
+        /// Writes `w` x `h` RGB pixels at the top left of the bitmap `d`
+        /// (or the current context's bitmap), opaque.
+        package(fl) void writePixelsToDrawable(size_t d, const(ubyte)[] rgb, int w, int h)
+        {
+            if (w <= 0 || h <= 0 || rgb.length < cast(size_t) w * h * 3) return;
+            auto ctx = d != 0 ? cast(CGContextRef) d : quartzDriver().gc();
+            if (ctx is null) return;
+            auto base = cast(ubyte*) CGBitmapContextGetData(ctx);
+            if (base is null) return;
+            int sw = cast(int) CGBitmapContextGetWidth(ctx);
+            int sh = cast(int) CGBitmapContextGetHeight(ctx);
+            int bpr = cast(int) CGBitmapContextGetBytesPerRow(ctx);
+            int bpp = cast(int) CGBitmapContextGetBitsPerPixel(ctx) / 8;
+            bool bgra = CGBitmapContextGetAlphaInfo(ctx) == kCGImageAlphaPremultipliedFirst;
+            if (bpp < 4) return;
+            foreach (row; 0 .. (h < sh ? h : sh))
+                foreach (col; 0 .. (w < sw ? w : sw))
+                {
+                    const(ubyte)* s = rgb.ptr + (row * w + col) * 3;
+                    ubyte* p = base + row * bpr + col * bpp;
+                    p[bgra ? 2 : 0] = s[0];
+                    p[1] = s[1];
+                    p[bgra ? 0 : 2] = s[2];
+                    p[3] = 255;
+                }
+        }
+
+        // ---------------------------------------------------------------
+        // overlayRect()/overlayClear(), ported from `src/fl_overlay.cxx`
+        // with the Quartz `overlay_rect()`: the pixels under the
+        // rectangle's edges are saved before drawing it and put back to
+        // erase it, as `fl_overlay.cxx`'s `bgN`..`bgW` images are.
+        // ---------------------------------------------------------------
+
+        private int ovX_, ovY_, ovW_, ovH_;
+
+        /// One saved strip of what sat under one edge of the overlay
+        /// rectangle, in FLTK units.
+        private struct OverlayStrip
+        {
+            CGImageRef img;
+            int x, y, w, h;
+        }
+        private OverlayStrip[4] ovStrips_;
+
+        private void overlaySaveStrip(ref OverlayStrip strip, int lx, int ly, int lw, int lh)
+        {
+            strip = OverlayStrip.init;
+            auto ctx = quartzDriver().gc();
+            if (ctx is null) return;
+            // FLTK units to bitmap pixels: the context's matrix maps the
+            // former to the latter, with y going up
+            auto m = CGContextGetCTM(ctx);
+            int sh = cast(int) CGBitmapContextGetHeight(ctx);
+            if (sh == 0) return;
+            float k = m.a;
+            int px = cast(int)((lx - 1) * k + m.tx), py = cast(int)(sh - (m.ty - (ly - 1) * k));
+            int pw = cast(int)((lw + 2) * k) + 1, ph = cast(int)((lh + 2) * k) + 1;
+            auto pixels = readPixelsFromDrawable(0, px, py, pw, ph, 0);
+            if (pixels is null) return;
+            CGImageRef img = QuartzGraphicsDriver.createCGImage(pixels.ptr, pw, ph, 3, 0);
+            strip = OverlayStrip(img, lx - 1, ly - 1, lw + 2, lh + 2);
+            strip.w = cast(int)(pw / k);
+            strip.h = cast(int)(ph / k);
+        }
+
+        private void overlayFreeStrips()
+        {
+            foreach (ref strip; ovStrips_)
+            {
+                if (strip.img !is null) CGImageRelease(strip.img);
+                strip = OverlayStrip.init;
+            }
+        }
+
+        private void overlayDrawCurrentRect()
+        {
+            overlayFreeStrips();
+            if (ovW_ > 0 && ovH_ > 0)
+            {
+                overlaySaveStrip(ovStrips_[0], ovX_, ovY_, ovW_, 1);            // N
+                overlaySaveStrip(ovStrips_[1], ovX_, ovY_ + ovH_ - 1, ovW_, 1); // S
+                overlaySaveStrip(ovStrips_[2], ovX_, ovY_, 1, ovH_);            // W
+                overlaySaveStrip(ovStrips_[3], ovX_ + ovW_ - 1, ovY_, 1, ovH_); // E
+            }
+            auto driver = quartzDriver();
+            fl_color(white);
+            driver.overlay_rect(ovX_, ovY_, ovW_, ovH_);
+            fl_color(black);
+            lineStyle(lineDot);
+            driver.overlay_rect(ovX_, ovY_, ovW_, ovH_);
+            lineStyle(lineSolid);
+        }
+
+        private void overlayEraseCurrentRect()
+        {
+            auto driver = quartzDriver();
+            foreach (ref strip; ovStrips_)
+                if (strip.img !is null)
+                    driver.draw_CGImage(strip.img, strip.x, strip.y, strip.w, strip.h, 0, 0, strip.w, strip.h);
+            overlayFreeStrips();
+        }
+
+        void overlayClear()
+        {
+            if (ovW_ > 0)
+            {
+                overlayEraseCurrentRect();
+                ovW_ = 0;
+            }
+        }
+
+        void overlayRect(int x, int y, int w, int h)
+        {
+            if (ovW_ > 0)
+            {
+                if (x == ovX_ && y == ovY_ && w == ovW_ && h == ovH_) return;
+                overlayEraseCurrentRect();
+            }
+
+            if (w < 0) { x += w; w = -w; }
+            if (h < 0) { y += h; h = -h; }
+            if (w < 1) w = 1;
+            if (h < 1) h = 1;
+
+            ovX_ = x; ovY_ = y; ovW_ = w; ovH_ = h;
+
+            overlayDrawCurrentRect();
+        }
     }
 }
 

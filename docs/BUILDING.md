@@ -777,6 +777,49 @@ program's object files. That is no burden for open-source programs; for
 closed-source ones, check what it means for you.
 
 
+## macOS
+
+The Cocoa backend (`fl.platform_macos`, drawing through Quartz with
+`fl.quartz_graphics_driver`) is a port of FLTK's `src/Fl_cocoa.mm` and
+`src/drivers/Cocoa|Quartz/`, written with D's Objective-C support
+(`extern (Objective-C)`). It needs LDC, which is what `dmd` is on a
+Homebrew install (`ldmd2`); macOS 10.13 or later, on Apple silicon or
+Intel. No Xcode project or SDK headers are involved: AppKit, CoreText,
+CoreGraphics and CoreFoundation are linked as system frameworks.
+
+    dub build              # the fl.* library -> ./libfldtk.a
+    rdmd buildsamples.d    # the demo programs -> ./build/
+
+What differs from Linux:
+
+- **The library is static** (dub.sdl's `macos-default` configuration),
+  as on Windows, and programs carry their own D runtime.
+- **What the backend does so far**: windows and subwindows, the event
+  loop with timeouts, idle callbacks, `awake()` and `addFd()` (polled
+  between events), mouse, wheel and trackpad zoom, the keyboard and the
+  text input system (dead keys, the accent menu, the character palette,
+  CJK input methods), cursors, screens, Retina displays, fullscreen,
+  maximize and iconize, the clipboard (text, and TIFF images for
+  pasting), the Apple menu, and drawing, text and images through Quartz
+  and CoreText, offscreens and `ImageSurface` included.
+- **Not yet**: OpenGL windows (the OpenGL demos are skipped), the
+  system menu bar beyond the Apple menu (`SysMenuBar` is a window menu
+  bar; the menubar demo is skipped), drag and drop, window icons and
+  shapes, printing, pen and touch input, the native file chooser, and
+  Cairo. Fluid isn't built on macOS yet either.
+- **Shortcuts use Command**: `stateCommand` is the Command key and
+  `stateControl` the Control key, as in FLTK on macOS, and shortcut labels
+  read ⌘, ⌥, ⇧ and ⌃.
+
+**Building your own program.** With libfldtk.a built, from the fldtk
+folder:
+
+    ldc2 -Isource example.d libfldtk.a -L-framework -LCocoa -L-framework -LCoreText -L-lz
+
+A program built this way runs from the terminal as a regular
+application, with a Dock icon and the Apple menu.
+
+
 ## Choosing the compiler
 
 fldtk builds with all three D compilers: dmd (the default), LDC and

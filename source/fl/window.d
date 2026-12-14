@@ -79,6 +79,8 @@ version (Windows)
     import platformWin32 = fl.platform_win32;
 }
 
+version (OSX) import platformMac = fl.platform_macos;
+
 /**
  * Mirrors FLTK's static `Fl_Window* resize_bug_fix` (`Fl_x.cxx`) --
  * see `Window.resize()`'s own doc comment for the full echo-prevention
@@ -94,6 +96,9 @@ class Window : FlGroup
 {
     version (linux) private XlibWindow xid_;
     version (Windows) private Win32Window xid_;
+    /// The `FLWindow` (an `NSWindow`) of a shown window, opaque here
+    /// (see `fl.platform_macos`).
+    version (OSX) private void* xid_;
     private bool shown_;
 
     private string xclass_;
@@ -248,6 +253,7 @@ class Window : FlGroup
         {
             version (linux) platform.setIcons(this);
             version (Windows) platformWin32.setIcons(this);
+            version (OSX) platformMac.setIcons(this);
         }
     }
 
@@ -294,6 +300,7 @@ class Window : FlGroup
         {
             version (linux) platform.updateWindowLabel(this);
             version (Windows) platformWin32.updateWindowLabel(this);
+            version (OSX) platformMac.updateWindowLabel(this);
         }
     }
 
@@ -605,6 +612,13 @@ class Window : FlGroup
             else
                 platformWin32.raiseWindow(this);
         }
+        version (OSX)
+        {
+            if (!shown_)
+                platformMac.createWindow(this);
+            else
+                platformMac.raiseWindow(this);
+        }
     }
 
     /// Set once command-line `-geometry`/scheme have been applied to
@@ -729,6 +743,11 @@ class Window : FlGroup
             if (shown_)
                 platformWin32.destroyWindow(this);
         }
+        version (OSX)
+        {
+            if (shown_)
+                platformMac.destroyWindow(this);
+        }
     }
 
     /**
@@ -781,6 +800,7 @@ class Window : FlGroup
                 {
                     version (linux) platform.raiseWindow(this);
                     version (Windows) platformWin32.raiseWindow(this);
+                    version (OSX) platformMac.raiseWindow(this);
                 }
             }
             else if (event == Event.hide)
@@ -800,6 +820,7 @@ class Window : FlGroup
                     {
                         version (linux) platform.unmapWindow(this);
                         version (Windows) platformWin32.unmapWindow(this);
+                        version (OSX) platformMac.unmapWindow(this);
                     }
                 }
             }
@@ -823,6 +844,7 @@ class Window : FlGroup
         // `fl.platform_x11.accumulateDamage()`'s own bounding-box-merge
         // algorithm, see that function's own doc comment.
         version (Windows) platformWin32.accumulateDamageRect(this, x, y, w, h);
+        version (OSX) platformMac.accumulateDamageRect(this, x, y, w, h);
     }
 
     /// Internal use only; called by `Widget.damage(Damage)` (whole-
@@ -836,6 +858,7 @@ class Window : FlGroup
     {
         version (linux) platform.clearDamageRegion(this);
         version (Windows) platformWin32.clearDamageRegion(this);
+        version (OSX) platformMac.clearDamageRegion(this);
     }
 
     version (linux)
@@ -953,6 +976,34 @@ class Window : FlGroup
         }
     }
 
+    version (OSX)
+    {
+        package(fl) void* xid() const { return cast(void*) xid_; }
+
+        /// Ported from `Fl_Window::make_current()`: drawing goes to
+        /// this window (`fl.platform_macos.makeCurrent()`).
+        void makeCurrent()
+        {
+            if (xid_ is null) return;
+            platformMac.makeCurrent(this);
+            current_ = this;
+        }
+
+        package(fl) void markShown(void* xid)
+        {
+            xid_ = xid;
+            shown_ = true;
+            setVisible();
+        }
+
+        package(fl) void markHidden()
+        {
+            xid_ = null;
+            shown_ = false;
+            clearVisible();
+        }
+    }
+
     /**
      * Sets the allowable range to which the user can resize this
      * window. Records the bookkeeping fields FLTK tracks
@@ -980,6 +1031,7 @@ class Window : FlGroup
         sizeRangeSet_ = true;
 
         version (linux) platform.sizeRangeChanged(this);
+        version (OSX) platformMac.sizeRangeChanged(this);
     }
 
     /// Gets the allowable resize range set by sizeRange(). Returns
@@ -1173,6 +1225,7 @@ class Window : FlGroup
 
         version (linux) platform.setCursor(this, c);
         version (Windows) platformWin32.setCursor(this, c);
+        version (OSX) platformMac.setCursor(this, c);
     }
 
     /**
@@ -1197,6 +1250,7 @@ class Window : FlGroup
         bool ok = false;
         version (linux) ok = platform.setCursorImage(this, image, hotx, hoty);
         version (Windows) ok = platformWin32.setCursorImage(this, image, hotx, hoty);
+        version (OSX) ok = platformMac.setCursorImage(this, image, hotx, hoty);
         if (!ok) cursor(Cursor.default_);
     }
 
@@ -1327,6 +1381,7 @@ class Window : FlGroup
 
         version (linux) platform.applyWindowShapeMask(this, scaledW, scaledH, resized.array);
         version (Windows) platformWin32.applyWindowShapeMask(this, scaledW, scaledH, resized.array);
+        version (OSX) platformMac.applyWindowShapeMask(this, scaledW, scaledH, resized.array);
     }
 
     /**
@@ -1661,6 +1716,7 @@ class Window : FlGroup
             version (Windows) platformWin32.resizeWindow(this, X, Y, W, H, isMove, isResize,
                 this is exactDeviceTarget_ ? exactDeviceX_ : int.min,
                 this is exactDeviceTarget_ ? exactDeviceY_ : int.min);
+            version (OSX) platformMac.resizeWindow(this, X, Y, W, H, isMove, isResize);
         }
     }
 
@@ -1851,6 +1907,7 @@ class Window : FlGroup
         }
 
         version (linux) platform.sizeRangeChanged(this);
+        version (OSX) platformMac.sizeRangeChanged(this);
 
         isARescale_ = true;
         if (!clamped)
@@ -1913,6 +1970,7 @@ class Window : FlGroup
             {
                 version (linux) platform.decorationSizes(this, top, left, right, bottom);
                 else version (Windows) platformWin32.decorationSizes(this, top, left, right, bottom);
+                else version (OSX) platformMac.decorationSizes(this, top, left, right, bottom);
             }
             // The contents matter more than the frame: those clamps come last.
             if (X + w() + right > scrW + scrX) X = scrW + scrX - right - w();
@@ -2105,6 +2163,7 @@ class Window : FlGroup
         {
             version (linux) platform.fullscreenOn(this);
             version (Windows) platformWin32.fullscreenOn(this);
+            version (OSX) platformMac.fullscreenOn(this);
         }
         else
             setFlag(Flag.fullscreen);
@@ -2124,6 +2183,7 @@ class Window : FlGroup
         {
             version (linux) platform.fullscreenOff(this, X, Y, W, H);
             version (Windows) platformWin32.fullscreenOff(this, X, Y, W, H);
+            version (OSX) platformMac.fullscreenOff(this, X, Y, W, H);
         }
         else
             clearFlag(Flag.fullscreen);
@@ -2191,6 +2251,7 @@ class Window : FlGroup
         {
             version (linux) platform.fullscreenOn(this);
             version (Windows) platformWin32.fullscreenOn(this);
+            version (OSX) platformMac.fullscreenOn(this);
         }
     }
 
@@ -2311,6 +2372,7 @@ class Window : FlGroup
         setFlag(Flag.maximized);
         version (linux) platform.maximizeOn(this);
         version (Windows) platformWin32.maximizeOn(this);
+        version (OSX) platformMac.maximizeOn(this);
     }
 
     /**
@@ -2326,6 +2388,7 @@ class Window : FlGroup
         clearFlag(Flag.maximized);
         version (linux) platform.maximizeOff(this);
         version (Windows) platformWin32.maximizeOff(this);
+        version (OSX) platformMac.maximizeOff(this);
     }
 
     /**
@@ -2365,6 +2428,7 @@ class Window : FlGroup
         {
             version (linux) platform.iconizeWindow(this);
             version (Windows) platformWin32.iconizeWindow(this);
+            version (OSX) platformMac.iconizeWindow(this);
         }
     }
 
@@ -2380,6 +2444,7 @@ class Window : FlGroup
     void waitForExpose()
     {
         version (linux) platform.waitForExpose(this);
+        version (OSX) platformMac.waitForExpose(this);
     }
 
     /// Whether this window is a popup/tooltip-style menu window (an
@@ -2462,6 +2527,7 @@ class Window : FlGroup
     {
         version (linux) return cast(size_t) xid();
         else version (Windows) return cast(size_t) xid();
+        else version (OSX) return platformMac.windowNumber(this);
         else return 0;
     }
 
