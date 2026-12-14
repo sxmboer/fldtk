@@ -233,6 +233,19 @@ constants moved out of the anonymous enum into `version` blocks.
   it now slices the menu items it passes to `SysMenuBar.menu()`/`copy()`.
   The program is still skipped: it needs `MacAppMenu`.
 
+## Bugs found after the idiomatic pass
+
+- **Closing a window crashed the program (SIGSEGV).** `destroyWindow()`
+  called `release()` after `close()`, but `close()` already releases a
+  window made with `alloc`/`init` (`releasedWhenClosed`), so the window
+  was freed while AppKit's autorelease pool still held it, and the crash
+  came when `wait()` drained that pool. Every closed or hidden window was
+  affected; it showed when a demo program's last window was closed with
+  its close button. FLTK only calls `[xid close]`, and so does fldtk now.
+  The automated checks hadn't caught it: they hid their window and exited
+  without running the event loop again. `docs/macos-checks/closing.d`
+  covers it.
+
 ## Deviations from FLTK
 
 Listed in `PORTING.md`'s `FL/mac.H` entry too:
@@ -274,6 +287,8 @@ What was checked, and how:
 | `docs/macos-checks/widgets.d` | the window, captured, shows every widget correctly; font and screen metrics are sensible |
 | `docs/macos-checks/drawing.d` | the capture shows every primitive, image and widget correctly |
 | `docs/macos-checks/input.d` | a click reaches a button's callback; a click focuses an input; typed `H`, `é`, `1`, `2`, Backspace leave `Hé1` |
+| `docs/macos-checks/closing.d` | closing the window as its close button does (`performClose:`) ends `run()` normally |
+| Every built program closed with its title bar's close button (System Events) | no crash among the 152 |
 | Linux and Windows, semantic check with `-unittest` | 0 errors, as on `v1.1.3` |
 
 Not tried: the features listed under "Status" as ported but not tried.
@@ -292,9 +307,10 @@ from the fldtk folder, after `dub build`:
     ldc2 -Isource docs/macos-checks/widgets.d libfldtk.a -L-framework -LCocoa \
         -L-framework -LCoreText -L-lz -of=build/check_widgets && build/check_widgets
 
-and the same for `drawing` and `input`. `widgets` and `drawing` save
-`build/check_widgets.png` and `build/check_drawing.png`; `input` prints
-what the widgets received. `input` moves the real mouse cursor to each
+and the same for `drawing`, `input` and `closing`. `widgets` and
+`drawing` save `build/check_widgets.png` and `build/check_drawing.png`;
+`input` prints what the widgets received; `closing` closes its window as
+the close button does and prints that `run()` returned. `input` moves the real mouse cursor to each
 click, since FLTK reads the pointer position from the cursor rather than
 from the event: don't move the mouse while it runs.
 

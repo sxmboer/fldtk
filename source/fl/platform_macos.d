@@ -2255,8 +2255,10 @@ void destroyWindow(FlWindow win)
     if (ip.cursor !is null) ip.cursor.release();
     FLWindow xid = ip.xid;
     if (xid.parentWindow() !is null) xid.parentWindow().removeChildWindow(xid); // necessary until 10.6 at least
+    // close releases the window too (releasedWhenClosed, YES for a window
+    // made with alloc/init): releasing it again here frees it while AppKit's
+    // autorelease pool still holds it, a crash when the pool drains.
     xid.close();
-    xid.release();
 }
 
 /// Ported from `Fl_Cocoa_Window_Driver::resize()`: the part after
