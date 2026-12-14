@@ -251,9 +251,11 @@ private extern (C) nothrow @nogc
 }
 private enum void* RTLD_DEFAULT = cast(void*) -2;
 
-/// The Objective-C classes this module defines.
-private immutable string[6] objcClasses =
-    ["FLWindow", "FLView", "FLWindowDelegate", "FLAppDelegate", "FLaboutItemTarget", "FLMenuItem"];
+/// The Objective-C classes fldtk defines.
+private immutable string[9] objcClasses =
+    ["FLWindow", "FLView", "FLWindowDelegate", "FLAppDelegate", "FLaboutItemTarget", "FLMenuItem",
+     // fl.macos_native_file_chooser's
+     "FLopenDelegate", "FLsaveDelegate", "FLHiddenFilesAction"];
 
 /**
  * Registers this module's Objective-C classes with the runtime. LDC
@@ -592,10 +594,11 @@ private void createAppleMenu()
  * `MenuItem`'s callback. The work is done by `fl.macos_sys_menu_bar`.
  *
  * Other modules create one with `newFLMenuItem()` and never name the
- * class. The reason is an LDC 1.43 bug: the compiler crashes when one
- * module defines an Objective-C class in D and another module uses it,
- * if both are compiled in the same run with one object file per module,
- * as `dub build` does.
+ * class. The reason is an LDC 1.43 bug: the compiler crashes when two
+ * modules define Objective-C classes in D, or one uses a class the other
+ * defines, if both are compiled in the same run with one object file per
+ * module, as `dub build` does. So all of fldtk's Objective-C classes are
+ * in this module.
  */
 extern (Objective-C) class FLMenuItem : NSMenuItem
 {
@@ -633,6 +636,129 @@ extern (Objective-C) class FLMenuItem : NSMenuItem
 package(fl) NSMenuItem newFLMenuItem(NSString title, SEL action)
 {
     return FLMenuItem.alloc().initWithTitle(title, action, nsString(""));
+}
+
+// ---------------------------------------------------------------------
+// The file panels' delegates (Fl_Native_File_Chooser_MAC.mm)
+// ---------------------------------------------------------------------
+
+// The bodies of these classes' methods are functions of
+// fl.macos_native_file_chooser, given to the functions that make them:
+// importing that module here would make a cycle of modules with module
+// constructors (through fl.file_chooser and fl.core).
+
+/// `fl.macos_native_file_chooser.openDelegateShows()`.
+package(fl) alias OpenDelegateShows = bool function(NSPopUpButton popup, Object patterns, NSString filename);
+/// `fl.macos_native_file_chooser.saveDelegateFilename()`.
+package(fl) alias SaveDelegateFilename = NSString function(bool saveasConfirm, NSString filename, bool okFlag);
+/// `fl.macos_native_file_chooser.saveDelegateChangedPopup()`.
+package(fl) alias SaveDelegateChangedPopup = void function(NSSavePanel dialog, NSPopUpButton sender);
+
+/// Ported from `FLopenDelegate`: shows only the files that match the
+/// pattern chosen in the open panel's popup, and folders.
+extern (Objective-C) class FLopenDelegate : NSObject
+{
+    NSPopUpButton nspopup;
+    /// The chooser keeps it alive while the panel is up.
+    Object filterPattern;
+    OpenDelegateShows shows;
+
+    override static FLopenDelegate alloc() @selector("alloc");
+    override FLopenDelegate init() @selector("init");
+
+    BOOL shouldShowFilename(NSObject sender, NSString filename) @selector("panel:shouldShowFilename:")
+    {
+        bool show = true;
+        guarded({ show = shows(nspopup, filterPattern, filename); });
+        return show;
+    }
+
+    BOOL shouldEnableURL(NSObject sender, NSURL url) @selector("panel:shouldEnableURL:")
+    {
+        bool show = true;
+        guarded({ show = shows(nspopup, filterPattern, url.path()); });
+        return show;
+    }
+}
+
+/// A new, autoreleased `FLopenDelegate` (`-[FLopenDelegate
+/// setPopup:filter_pattern:]`).
+package(fl) NSObject newOpenDelegate(NSPopUpButton popup, Object patterns, OpenDelegateShows shows)
+{
+    auto d = FLopenDelegate.alloc().init();
+    d.nspopup = popup;
+    d.filterPattern = patterns;
+    d.shows = shows;
+    d.autorelease();
+    return d;
+}
+
+/// Ported from `FLsaveDelegate`: lets the save panel replace a file
+/// without asking unless `saveasConfirm` is set, and changes the file
+/// name's extension to the type chosen in the popup (`useFilterExt`).
+extern (Objective-C) class FLsaveDelegate : NSObject
+{
+    NSSavePanel dialog;
+    BOOL saveasConfirm;
+    SaveDelegateFilename filenameOf;
+    SaveDelegateChangedPopup popupChanged;
+
+    override static FLsaveDelegate alloc() @selector("alloc");
+    override FLsaveDelegate init() @selector("init");
+
+    NSString userEnteredFilename(NSObject sender, NSString filename, BOOL okFlag)
+        @selector("panel:userEnteredFilename:confirmed:")
+    {
+        NSString name = filename;
+        guarded({ name = filenameOf(saveasConfirm, filename, okFlag); });
+        return name;
+    }
+
+    void changedPopup(NSObject sender) @selector("changedPopup:")
+    {
+        guarded({ popupChanged(dialog, cast(NSPopUpButton) cast(void*) sender); });
+    }
+}
+
+/// A new, autoreleased `FLsaveDelegate` for `panel` (`-[FLsaveDelegate
+/// panel:]` and `option:`).
+package(fl) NSObject newSaveDelegate(NSSavePanel panel, bool saveasConfirm, SaveDelegateFilename filenameOf,
+    SaveDelegateChangedPopup popupChanged)
+{
+    auto d = FLsaveDelegate.alloc().init();
+    d.dialog = panel;
+    d.saveasConfirm = saveasConfirm;
+    d.filenameOf = filenameOf;
+    d.popupChanged = popupChanged;
+    d.autorelease();
+    return d;
+}
+
+/// Ported from `FLHiddenFilesAction`: the "Show hidden files" button's
+/// target.
+extern (Objective-C) class FLHiddenFilesAction : NSObject
+{
+    NSSavePanel panel;
+    NSButton button;
+
+    override static FLHiddenFilesAction alloc() @selector("alloc");
+    override FLHiddenFilesAction init() @selector("init");
+
+    void action() @selector("action")
+    {
+        panel.setShowsHiddenFiles(button.intValue() != 0);
+    }
+}
+
+/// The target of `button`, which shows `panel`'s hidden files; one for
+/// the program, never released, as in FLTK.
+package(fl) NSObject hiddenFilesTarget(NSSavePanel panel, NSButton button)
+{
+    static FLHiddenFilesAction target;
+    if (target is null) target = FLHiddenFilesAction.alloc().init();
+    target.panel = panel;
+    target.button = button;
+    return target;
 }
 
 // ---------------------------------------------------------------------

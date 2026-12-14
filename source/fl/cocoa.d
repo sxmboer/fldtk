@@ -16,7 +16,7 @@ module fl.cocoa;
 version (OSX):
 
 import core.attribute : selector;
-public import fl.quartz : CGFloat, CGPoint, CGSize, CGRect, CGImageRef, CGContextRef, CFStringRef;
+public import fl.quartz : CGFloat, CGPoint, CGSize, CGRect, CGImageRef, CGContextRef, CFStringRef, CGColorRef;
 
 alias NSPoint = CGPoint;
 alias NSSize = CGSize;
@@ -181,6 +181,16 @@ enum : NSDragOperation
     NSDragOperationGeneric = 4,
 }
 
+enum NSInteger NSModalResponseOK = 1;
+enum NSInteger NSModalResponseCancel = 0;
+enum NSUInteger NSButtonTypeSwitch = 3;
+enum NSUInteger NSBelowTop = 3; // NSTitlePosition
+enum : NSUInteger
+{
+    NSViewWidthSizable = 1 << 1,
+    NSViewHeightSizable = 1 << 4,
+}
+
 alias NSDraggingContext = NSInteger;
 enum : NSDraggingContext
 {
@@ -198,6 +208,8 @@ extern (C) extern __gshared
     NSString NSWindowWillCloseNotification;
     NSString NSViewFrameDidChangeNotification;
     NSString NSFontAttributeName;
+    NSString NSAppearanceNameAqua;
+    NSString NSAppearanceNameDarkAqua;
 }
 
 // ---------------------------------------------------------------------
@@ -232,6 +244,8 @@ extern class NSString : NSObject
     NSString stringByAppendingString(NSString s) @selector("stringByAppendingString:");
     NSString stringByStandardizingPath() @selector("stringByStandardizingPath");
     NSString stringByDeletingLastPathComponent() @selector("stringByDeletingLastPathComponent");
+    NSString lastPathComponent() @selector("lastPathComponent");
+    NSString stringByDeletingPathExtension() @selector("stringByDeletingPathExtension");
 }
 
 extern class NSAttributedString : NSObject
@@ -255,9 +269,25 @@ extern class NSArray : NSObject
     BOOL containsObject(NSObject o) @selector("containsObject:");
 }
 
+extern class NSMutableArray : NSArray
+{
+    static NSMutableArray arrayWithCapacity(NSUInteger n) @selector("arrayWithCapacity:");
+    void addObject(NSObject o) @selector("addObject:");
+    void removeAllObjects() @selector("removeAllObjects");
+}
+
+extern class NSFileManager : NSObject
+{
+    static NSFileManager defaultManager() @selector("defaultManager");
+    BOOL fileExistsAtPath(NSString path) @selector("fileExistsAtPath:");
+    BOOL fileExistsAtPath(NSString path, BOOL* isDirectory) @selector("fileExistsAtPath:isDirectory:");
+}
+
 extern class NSURL : NSObject
 {
     static NSURL URLWithString(NSString s) @selector("URLWithString:");
+    static NSURL fileURLWithPath(NSString path) @selector("fileURLWithPath:");
+    NSString path() @selector("path");
     BOOL isFileURL() @selector("isFileURL");
     const(char)* fileSystemRepresentation() @selector("fileSystemRepresentation");
 }
@@ -403,6 +433,7 @@ extern class NSMenuItem : NSObject
 
 extern class NSFont : NSObject
 {
+    static NSFont systemFontOfSize(CGFloat size) @selector("systemFontOfSize:");
     static NSFont boldSystemFontOfSize(CGFloat size) @selector("boldSystemFontOfSize:");
     static CGFloat systemFontSize() @selector("systemFontSize");
 }
@@ -433,6 +464,12 @@ extern class NSApplication : NSResponder
     void updateWindows() @selector("updateWindows");
     void orderFrontCharacterPalette(NSObject sender) @selector("orderFrontCharacterPalette:");
     void orderFrontStandardAboutPanel(NSObject sender) @selector("orderFrontStandardAboutPanel:");
+    NSAppearance effectiveAppearance() @selector("effectiveAppearance");
+}
+
+extern class NSAppearance : NSObject
+{
+    NSString bestMatchFromAppearancesWithNames(NSArray names) @selector("bestMatchFromAppearancesWithNames:");
 }
 
 extern class NSGraphicsContext : NSObject
@@ -475,6 +512,14 @@ extern class NSCursor : NSObject
 extern class NSColor : NSObject
 {
     static NSColor clearColor() @selector("clearColor");
+    static NSColor blackColor() @selector("blackColor");
+    NSColor colorWithAlphaComponent(CGFloat alpha) @selector("colorWithAlphaComponent:");
+    CGColorRef CGColor() @selector("CGColor");
+}
+
+extern class CALayer : NSObject
+{
+    void setBackgroundColor(CGColorRef color) @selector("setBackgroundColor:");
 }
 
 extern class NSImage : NSObject
@@ -485,7 +530,17 @@ extern class NSImage : NSObject
 
 extern class NSView : NSResponder
 {
+    override static NSView alloc() @selector("alloc");
     NSView initWithFrame(NSRect frame) @selector("initWithFrame:");
+    void setFrame(NSRect frame) @selector("setFrame:");
+    void addSubview(NSView v) @selector("addSubview:");
+    NSArray subviews() @selector("subviews");
+    void removeFromSuperview() @selector("removeFromSuperview");
+    NSView superview() @selector("superview");
+    void setAutoresizingMask(NSUInteger mask) @selector("setAutoresizingMask:");
+    void setWantsLayer(BOOL b) @selector("setWantsLayer:");
+    CALayer layer() @selector("layer");
+    void setAlphaValue(CGFloat a) @selector("setAlphaValue:");
     NSRect frame() @selector("frame");
     NSRect bounds() @selector("bounds");
     NSWindow window() @selector("window");
@@ -510,6 +565,9 @@ extern class NSView : NSResponder
 
 extern class NSWindow : NSResponder
 {
+    /// The sheet shown on the window, or null.
+    NSWindow attachedSheet() @selector("attachedSheet");
+    void endSheet(NSWindow sheet, NSInteger returnCode) @selector("endSheet:returnCode:");
     static NSRect frameRectForContentRect(NSRect r, NSUInteger style) @selector("frameRectForContentRect:styleMask:");
     NSWindow initWithContentRect(NSRect r, NSUInteger style, NSUInteger backing, BOOL defer)
         @selector("initWithContentRect:styleMask:backing:defer:");
@@ -573,6 +631,111 @@ extern class NSWindow : NSResponder
     BOOL canBecomeMainWindow() @selector("canBecomeMainWindow");
     NSRect constrainFrameRect(NSRect r, NSScreen s) @selector("constrainFrameRect:toScreen:");
     void sendEvent(NSEvent e) @selector("sendEvent:");
+}
+
+// ---------------------------------------------------------------------
+// Controls and the file panels (Fl_Native_File_Chooser_MAC.mm)
+// ---------------------------------------------------------------------
+
+extern class NSControl : NSView
+{
+    void setAction(SEL action) @selector("setAction:");
+    void setTarget(NSObject target) @selector("setTarget:");
+    SEL action() @selector("action");
+    NSObject target() @selector("target");
+    BOOL sendAction(SEL action, NSObject target) @selector("sendAction:to:");
+    int intValue() @selector("intValue");
+    void setIntValue(int v) @selector("setIntValue:");
+    void sizeToFit() @selector("sizeToFit");
+}
+
+extern class NSButton : NSControl
+{
+    override static NSButton alloc() @selector("alloc");
+    override NSButton initWithFrame(NSRect frame) @selector("initWithFrame:");
+    void setButtonType(NSUInteger type) @selector("setButtonType:");
+    void performClick(NSObject sender) @selector("performClick:");
+    void setTitle(NSString title) @selector("setTitle:");
+    NSString title() @selector("title");
+}
+
+extern class NSPopUpButton : NSButton
+{
+    override static NSPopUpButton alloc() @selector("alloc");
+    NSPopUpButton initWithFrame(NSRect frame, BOOL pullsDown) @selector("initWithFrame:pullsDown:");
+    void addItemsWithTitles(NSArray titles) @selector("addItemsWithTitles:");
+    void addItemWithTitle(NSString title) @selector("addItemWithTitle:");
+    NSMenuItem itemWithTitle(NSString title) @selector("itemWithTitle:");
+    void removeItemWithTitle(NSString title) @selector("removeItemWithTitle:");
+    void selectItemAtIndex(NSInteger index) @selector("selectItemAtIndex:");
+    NSInteger indexOfSelectedItem() @selector("indexOfSelectedItem");
+    NSInteger numberOfItems() @selector("numberOfItems");
+    NSString titleOfSelectedItem() @selector("titleOfSelectedItem");
+    NSString itemTitleAtIndex(NSInteger index) @selector("itemTitleAtIndex:");
+    NSMenu menu() @selector("menu");
+}
+
+extern class NSBox : NSView
+{
+    override static NSBox alloc() @selector("alloc");
+    override NSBox initWithFrame(NSRect frame) @selector("initWithFrame:");
+    void setTitle(NSString title) @selector("setTitle:");
+    NSString title() @selector("title");
+    void setTitlePosition(NSUInteger position) @selector("setTitlePosition:");
+    void setTitleFont(NSFont font) @selector("setTitleFont:");
+    void sizeToFit() @selector("sizeToFit");
+}
+
+extern class NSSavePanel : NSWindow
+{
+    static NSSavePanel savePanel() @selector("savePanel");
+    void setMessage(NSString message) @selector("setMessage:");
+    NSString message() @selector("message");
+    void setCanCreateDirectories(BOOL b) @selector("setCanCreateDirectories:");
+    BOOL canCreateDirectories() @selector("canCreateDirectories");
+    void setAllowsOtherFileTypes(BOOL b) @selector("setAllowsOtherFileTypes:");
+    NSString nameFieldLabel() @selector("nameFieldLabel");
+    void setCanSelectHiddenExtension(BOOL b) @selector("setCanSelectHiddenExtension:");
+    void setExtensionHidden(BOOL b) @selector("setExtensionHidden:");
+    void setAccessoryView(NSView v) @selector("setAccessoryView:");
+    NSView accessoryView() @selector("accessoryView");
+    void setShowsHiddenFiles(BOOL b) @selector("setShowsHiddenFiles:");
+    BOOL showsHiddenFiles() @selector("showsHiddenFiles");
+    NSURL URL() @selector("URL");
+    void setDirectoryURL(NSURL url) @selector("setDirectoryURL:");
+    NSURL directoryURL() @selector("directoryURL");
+    void setNameFieldStringValue(NSString s) @selector("setNameFieldStringValue:");
+    NSString nameFieldStringValue() @selector("nameFieldStringValue");
+    /// `handler` is a block: `void (^)(NSModalResponse)`.
+    void beginSheetModalForWindow(NSWindow window, void* handler)
+        @selector("beginSheetModalForWindow:completionHandler:");
+    NSInteger runModal() @selector("runModal");
+    void setAllowedContentTypes(NSArray types) @selector("setAllowedContentTypes:");
+    NSArray allowedContentTypes() @selector("allowedContentTypes");
+    void setAllowedFileTypes(NSArray types) @selector("setAllowedFileTypes:");
+    void ok(NSObject sender) @selector("ok:");
+    void cancel(NSObject sender) @selector("cancel:");
+}
+
+extern class NSOpenPanel : NSSavePanel
+{
+    static NSOpenPanel openPanel() @selector("openPanel");
+    void setAllowsMultipleSelection(BOOL b) @selector("setAllowsMultipleSelection:");
+    BOOL allowsMultipleSelection() @selector("allowsMultipleSelection");
+    void setCanChooseDirectories(BOOL b) @selector("setCanChooseDirectories:");
+    BOOL canChooseDirectories() @selector("canChooseDirectories");
+    /// `NSURL`s.
+    NSArray URLs() @selector("URLs");
+}
+
+/// The `UTType` class object (UniformTypeIdentifiers, macOS 11), whose
+/// class methods are sent to it as to any object: get it with
+/// `objc_getClass("UTType")`. Declaring the class itself would make
+/// programs link the UniformTypeIdentifiers framework.
+extern class UTTypeClassObject : NSObject
+{
+    /// Returns a `UTType`.
+    NSObject typeWithFilenameExtension(NSString ext) @selector("typeWithFilenameExtension:");
 }
 
 extern class NSScreen : NSObject

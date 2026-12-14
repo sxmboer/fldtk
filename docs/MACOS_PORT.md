@@ -18,7 +18,7 @@ selection), in these steps:
    unchanged; the checks below give identical results before and after.
 3. **Milestone 2, system integration**, in progress: trying what was
    ported, then the system menu bar (`SysMenuBar`, `MacAppMenu`, the
-   Window menu), then drag and drop.
+   Window menu), drag and drop, then the native file chooser.
 
 ## Status
 
@@ -46,6 +46,11 @@ screen, Dvorak keyboard layout), built with LDC 1.43 and dub 1.42 (see
   paths one per line), a widget refusing a drag, a drag leaving the
   window, and selected text dragged with the mouse from one `Input` to
   another (`dnd()`);
+- the native file chooser (`NativeFileChooser` on `NSOpenPanel` and
+  `NSSavePanel`, shown as a sheet): the title, a preset file, folder and
+  name, the filter popup and its filtering, "Show hidden files", OK and
+  Cancel, multiple selection, choosing a folder, a save panel's filter
+  and `useFilterExt`;
 - drawing through Quartz: shapes, lines and line styles, clipping, text
   through CoreText (fonts, sizes, rotation, accented characters), images
   (RGB with alpha), offscreens and `ImageSurface`, composite widgets
@@ -70,12 +75,13 @@ tooltips; subwindows being moved or resized; several windows stacking;
 windows moving between screens, or between screens of different scales;
 bitmaps, pixmaps and the overlay rectangle in isolation; drops from
 other programs (Finder, a text editor) and drags to them, `dnd(true)`
-(local-only) drags, and dragging text out of a `TextDisplay`.
+(local-only) drags, and dragging text out of a `TextDisplay`; the file
+chooser without a main window (`runModal`), choosing several files,
+`browseSaveDirectory`, and the dimming of subwindows while a panel is up.
 
 Not ported yet: OpenGL windows, window icons and shapes, enabling or
-disabling input methods (`enable_im()`),
-printing and PDF output through Quartz, pen and touch input, the native
-file chooser, Cairo, and Fluid on macOS.
+disabling input methods (`enable_im()`), printing and PDF output through
+Quartz, pen and touch input, Cairo, and Fluid on macOS.
 
 ## What was ported, and where
 
@@ -85,6 +91,7 @@ file chooser, Cairo, and Fluid on macOS.
 | `src/drivers/Cocoa/Fl_Cocoa_Window_Driver.cxx`, `Fl_Cocoa_Screen_Driver.cxx` (screens, key names, compose, input method spot) | `fl.platform_macos` |
 | `src/Fl_get_key_mac.cxx` (the key code table, `Fl::get_key()`) | `fl.platform_macos` |
 | `src/Fl_MacOS_Sys_Menu_Bar.mm`, `src/drivers/Cocoa/Fl_MacOS_Sys_Menu_Bar_Driver.H`, `FL/mac.H`'s `Fl_Mac_App_Menu` (the system menu bar, the Window menu, the application menu's customization) | `fl.macos_sys_menu_bar`, with the `version (OSX)` overrides of `fl.sys_menu_bar`; `FLMenuItem` is in `fl.platform_macos` |
+| `src/Fl_Native_File_Chooser_MAC.mm` (`NSOpenPanel`, `NSSavePanel`) | `fl.macos_native_file_chooser`, which `fl.native_file_chooser.NativeFileChooser` forwards to on macOS; `FLopenDelegate`, `FLsaveDelegate` and `FLHiddenFilesAction` are in `fl.platform_macos` |
 | `src/drivers/Quartz/Fl_Quartz_Graphics_Driver*.cxx`, `Fl_Font.H` | `fl.quartz_graphics_driver` |
 | `src/drivers/Quartz/Fl_Quartz_Image_Surface_Driver.cxx` | the `version (OSX)` offscreen block of `fl.draw` |
 | AppKit and Foundation headers | `fl.cocoa` (`extern (Objective-C)` declarations) |
@@ -174,19 +181,29 @@ invocation. Consequences:
 - a class the runtime already knows is left alone, so the workaround
   does nothing once LDC emits the class list itself.
 
-A second LDC 1.43 bug: the compiler crashes when one module defines an
-Objective-C class in D and another module uses it (calls
-`FLMenuItem.alloc()`, for example), if both are compiled in the same run
-with one object file per module, as `dub build` does (`-lib -oq`). The
-crash is a segmentation fault in LLVM's `AsmPrinter`, while it emits a
-global constant. The same modules build when compiled into a single
-object file (`-singleobj`), or each in its own run. A two-module program
-reproduces it. So all the Objective-C classes defined in D stay in
-`fl.platform_macos`: `FLMenuItem`'s methods call functions of
-`fl.macos_sys_menu_bar`, which creates items through `newFLMenuItem()`
-and only sees them as `NSMenuItem`s. Classes that are only declared
-(`extern`, such as `NSObject` or `NSMenuItem`) can be used from any
-module.
+A second LDC 1.43 bug: the compiler crashes when two modules define
+Objective-C classes in D, or when one module uses a class another
+defines (calls `FLMenuItem.alloc()`, for example), if they are compiled
+in the same run with one object file per module, as `dub build` does
+(`-lib -oq`). The crash is a segmentation fault in LLVM's `AsmPrinter`,
+while it emits a global constant. The same modules build when compiled
+into a single object file (`-singleobj`), or each in its own run. A
+two-module program reproduces it. So all the Objective-C classes defined
+in D are in `fl.platform_macos`, as thin classes whose methods call the
+functions of the module they belong to:
+
+- `FLMenuItem`'s methods call functions of `fl.macos_sys_menu_bar`, which
+  creates items through `newFLMenuItem()` and only sees them as
+  `NSMenuItem`s;
+- the file panels' delegates and the "Show hidden files" target are made
+  by `newOpenDelegate()`, `newSaveDelegate()` and `hiddenFilesTarget()`,
+  which `fl.macos_native_file_chooser` gives the bodies of their methods
+  as function pointers: `fl.platform_macos` can't import that module,
+  which would make a cycle of modules with module constructors (through
+  `fl.file_chooser`), an error when the program starts.
+
+Classes that are only declared (`extern`, such as `NSObject` or
+`NSMenuItem`) can be used from any module.
 
 ## Changes to code shared with Linux and Windows
 
@@ -292,6 +309,13 @@ rebuild the native menu: the native item being chosen must survive its
 own callback, which updates its check mark afterwards (FLTK, which keeps
 the item alive, rebuilds the menu there).
 
+### `native_file_chooser.d`
+
+Under `version (OSX)`, `NativeFileChooser` holds a
+`QuartzNativeFileChooser` and forwards every member to it. On Linux and
+Windows the class, its FLTK-style dialog and its unit tests are the code
+they were, now in the `version (OSX) else` branch.
+
 ### `widget.d`, `widget_surface.d`, `image_surface.d`
 
 - `Widget.asGlWindow()` only exists on GL platforms: there is no
@@ -366,6 +390,13 @@ Listed in `PORTING.md`'s `FL/mac.H` entry too:
 - The drag image is always FLTK's default one (the "Delivery truck"
   emoji): FLTK's `imageFromText()`, which shows the dragged text, isn't
   ported, since `Fl::dnd()` never asks for it.
+- The file panel's sheet completion handler is a block literal made by
+  hand (`fl.macos_native_file_chooser.sheetDone_`, following clang's
+  block ABI), since D can't write Objective-C blocks; FLTK writes
+  `^(NSInteger returnCode) { ... }`.
+- The save panel's allowed file type (`useFilterExt`) is a `UTType`
+  reached through its class object at run time, so programs don't link
+  the UniformTypeIdentifiers framework.
 - `dnd(true)` refuses drops outside the program
   (`draggingSession:sourceOperationMaskForDraggingContext:` answers
   None for them); FLTK's `dnd()` has no such option (see `fl.core.dnd()`).
@@ -386,6 +417,14 @@ FLTK bugs fixed along the way:
 Observed on macOS and, as far as is known, the same in FLTK's own macOS
 driver, so left as it is:
 
+- **The save panel asks before replacing a file, even without
+  `saveasConfirm`.** FLTK's save delegate answers
+  `panel:userEnteredFilename:confirmed:` with the name behind a prefix,
+  so that the panel sees no existing file, and removes the prefix
+  afterwards. On macOS 26 the panel calls the delegate (a trace showed
+  `okFlag` YES and the prefixed answer) and asks anyway: the panel runs in
+  another process, and the delegate's answer no longer skips the
+  question. AppKit has no public option for it.
 - **`dnd()` returns before the drag ends**, unlike on Linux and Windows:
   `beginDraggingSessionWithItems:` returns at once, and AppKit runs the
   drag within the next event wait, which returns once the drag ends. The
@@ -427,6 +466,7 @@ What was checked, and how:
 | `docs/macos-checks/closing.d` | closing the window as its close button does (`performClose:`) ends `run()` normally |
 | `docs/macos-checks/features.d` | 20 checks pass: maximize, unmaximize, fullscreen, fullscreen off, iconize and show (fldtk's state and AppKit's agree, and the size comes back to 400 x 300); the text clipboard both ways with `pbcopy` and `pbpaste`; `awake()` from another thread; `addFd()` on a pipe; cursors set; a subwindow's red box seen in `captureWindow()` |
 | `docs/macos-checks/interaction.d` | 10 checks pass, driven through System Events: the full-screen and minimize buttons, typing, Option+E then E typing `é`, Cmd+A, Cmd+C and Cmd+V, a scroll wheel event scrolling a `Scroll`, Cmd+Q closing the window |
+| `docs/macos-checks/file_chooser.d` | 27 checks pass, on real panels shown as sheets, pressed with Return and Escape through System Events: an open panel's title (its message), the filter popup's items, its delegate showing `.txt` files and folders, then `.c` files, then all files, "Show hidden files", OK choosing the preset file, the chosen filter kept, Cancel; `browseMultiFile`'s multiple selection; `browseDirectory` choosing the preset folder; a save panel's preset name and folder, its filter popup on `filterValue()`, `useFilterExt` changing `notes.md` to `notes.txt`, the saved path; the save delegate's answer for an existing file, with and without `saveasConfirm` |
 | `docs/macos-checks/dnd.d` | 11 checks pass: through the window view's dragging methods, with a stand-in `NSDraggingInfo`: a text drop (`\r\n` turned into `\n`), a drop of two files (paths, one per line, `%20` decoded), a refusing widget (None, no drop), a drag leaving the window (`dndLeave`); with mouse events posted from another thread: selected text dragged from one `Input` to another, the source getting the release, `dnd()` returning before the drag ends |
 | `docs/macos-checks/menubar.d` | 34 checks pass, reading the native menus through AppKit: the menus and their items, separators, key equivalents, disabled and invisible items; Open, Toggle and Radio B run from the native menu, with the `MenuItem` values and check marks following; a synthesized Cmd+O typed in the window; `add()`, `replace()` and `remove()` reaching the native menu; the Window menu's entries for an opened, renamed, chosen and hidden window; About's callback; a custom application menu item; a synthesized Cmd+Q closing every window |
 | Linux and Windows, semantic check with `-unittest` | 0 errors, as on `v1.1.3` |
@@ -440,7 +480,7 @@ The checks that use System Events need the Accessibility permission.
 
 ## Checks
 
-`docs/macos-checks/` holds eight check programs. Build and run each from
+`docs/macos-checks/` holds nine check programs. Build and run each from
 the fldtk folder, after `dub build`; for example:
 
     mkdir -p build
@@ -458,6 +498,7 @@ program's header has it):
 | `closing` | closes its window as the close button does, prints that `run()` returned | |
 | `features` | window states, the clipboard, `awake()`, `addFd()`, cursors, a subwindow in a capture; prints PASS or FAIL for each | overwrites the clipboard; takes about 20 seconds, during which its window goes fullscreen and is minimized |
 | `interaction` | drives the program through System Events: title bar buttons, typing, a dead key, Cmd+A, Cmd+C, Cmd+V, the wheel, and Cmd+Q last | needs the Accessibility permission; overwrites the clipboard; types into its own window: don't touch the keyboard or mouse; a tool that focuses the window under the cursor (AutoRaise, for example) must be stopped; types Cmd+Q only if it is the active program, so that it can't quit another |
+| `file_chooser` | shows file panels as sheets, checks how they were set up, presses Return or Escape in them; prints PASS or FAIL for each | needs the Accessibility permission; types into the panels (only while it is the active program) for about 20 seconds: don't touch the keyboard; creates and removes `/tmp/fldtk_fnfc_check` |
 | `dnd` | drops a text and files on widgets through the view's dragging methods, then drags text between two `Input`s with posted mouse events; prints PASS or FAIL for each | needs the Accessibility permission; moves the mouse cursor and drags with it for about 5 seconds: don't touch the mouse |
 | `menubar` | builds a `SysMenuBar`, reads and runs the native menus through AppKit (not System Events), the Window menu, About, a custom application menu item, synthesized Cmd+O and Cmd+Q; prints PASS or FAIL for each | replaces the menu bar while it runs; ends by closing its windows with Cmd+Q |
 
@@ -476,9 +517,8 @@ tests cover the same ground on macOS.
 - **Milestone 2, system integration.** Its first steps are done:
   trying what was ported (the items listed under "Verification"; the
   rest of the "ported but not tried" list under "Status" remains), and
-  the system menu bar, and drag and drop. Still to port: the native file
-  chooser (`Fl_Native_File_Chooser_MAC.mm`), `enable_im()`/
-  `disable_im()`, window icons and shapes.
+  the system menu bar, drag and drop, and the native file chooser. Still
+  to port: `enable_im()`/`disable_im()`, window icons and shapes.
 - **Milestone 3:** OpenGL windows (`Fl_Cocoa_Gl_Window_Driver.mm`, the
   14 skipped GL programs), printing and PDF through Quartz
   (`Fl_Cocoa_Printer_Driver.mm`), pen and touch input

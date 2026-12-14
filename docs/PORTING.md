@@ -1087,9 +1087,11 @@ The Cocoa backend, a fourth platform module next to the other three:
 milestone 1 of a port of `src/Fl_cocoa.mm`, `src/drivers/Cocoa/` and
 `src/drivers/Quartz/`, close to the C++ (same names, same order). The
 Objective-C classes (`FLWindow`, `FLView`, `FLWindowDelegate`,
-`FLAppDelegate`, `FLaboutItemTarget`, `FLMenuItem`) are D classes with
-`extern (Objective-C)` linkage, all in `fl.platform_macos` (LDC 1.43
-crashes compiling a module that uses a class another module defines).
+`FLAppDelegate`, `FLaboutItemTarget`, `FLMenuItem`, and the file panels'
+`FLopenDelegate`, `FLsaveDelegate`, `FLHiddenFilesAction`) are D classes
+with `extern (Objective-C)` linkage, all in `fl.platform_macos` (LDC 1.43
+crashes compiling two modules that define such classes, or one that uses
+a class another defines).
 `Fl_Mac_App_Menu` is `fl.macos_sys_menu_bar.MacAppMenu`, re-exported by
 `fl.sys_menu_bar`; the system menu bar is under `FL/Fl_Sys_Menu_Bar.H`.
 See `docs/BUILDING.md`'s "macOS" section for what works and what
@@ -2424,10 +2426,20 @@ hidden files, and `fl_file_chooser()`/`fl_dir_chooser()`.
 **Status:** Complete — `fl.native_file_chooser`
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Native_File_Chooser.H))
 
-Shows the FLTK-style file chooser on every platform. There is no GTK,
-Kdialog or Zenity backend on Linux: no single desktop is native there,
-and fldtk loads neither GTK nor Qt. The Windows and macOS native dialogs
-are not used either.
+On macOS, shows the system's file panels (`NSOpenPanel`,
+`NSSavePanel`): `NativeFileChooser` forwards to
+`fl.macos_native_file_chooser.QuartzNativeFileChooser`, the port of
+`src/Fl_Native_File_Chooser_MAC.mm`, as FLTK forwards to its
+`platform_fnfc`. Deviations: the sheet's completion handler is a block
+literal made by hand (D can't write blocks); `UTType` is reached through
+its class object at run time; the panel delegates are defined in
+`fl.platform_macos` (see `FL/mac.H`). On macOS 26 the save panel asks
+before replacing a file even without `SAVEAS_CONFIRM`, as FLTK's code
+does there: the delegate's renaming trick no longer prevents it.
+
+Elsewhere, shows the FLTK-style file chooser. There is no GTK, Kdialog
+or Zenity backend on Linux: no single desktop is native there, and fldtk
+loads neither GTK nor Qt. The Windows native dialog isn't used either.
 
 ### `FL/Fl_Tree_Prefs.H`
 
