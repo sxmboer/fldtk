@@ -1114,6 +1114,9 @@ Deviations from FLTK:
   `id` slot of `fl.draw.drawBitmapFixed()`.
 - Line dash lengths are doubles: FLTK keeps them in a `char`, which wraps
   for line widths of 43 and more.
+- Window shapes: `Window.shape()` gives the image to the backend, which
+  makes FLTK's Core Graphics mask (8 bits for an image) and clips
+  `Window.draw()` to it, as `draw_begin()`/`draw_end()` do.
 - Window icons: the title bar's document icon is made from the window's
   icons each time they are applied (FLTK keeps one `NSImage` per
   window), so `icon()`/`freeIcons()` apply at once to a shown window.

@@ -19,7 +19,7 @@ selection), in these steps:
 3. **Milestone 2, system integration**, in progress: trying what was
    ported, then the system menu bar (`SysMenuBar`, `MacAppMenu`, the
    Window menu), drag and drop, the native file chooser, enabling and
-   disabling input methods, then window icons.
+   disabling input methods, window icons, then window shapes.
 
 ## Status
 
@@ -60,6 +60,10 @@ screen, Dvorak keyboard layout), built with LDC 1.43 and dub 1.42 (see
   icon (RGBA or RGB), the default icon (`Window.defaultIcon()`), none
   without a label or a border, `icon()` and `freeIcons()` on a shown
   window, the icon back after fullscreen;
+- window shapes (`Window.shape()`): from an RGBA image (opaque inside,
+  transparent outside, partly transparent where the image's alpha is),
+  a `Bitmap` and an RGB image, the window borderless and transparent,
+  the shape scaled with the window;
 - drawing through Quartz: shapes, lines and line styles, clipping, text
   through CoreText (fonts, sizes, rotation, accented characters), images
   (RGB with alpha), offscreens and `ImageSurface`, composite widgets
@@ -86,10 +90,12 @@ bitmaps, pixmaps and the overlay rectangle in isolation; drops from
 other programs (Finder, a text editor) and drags to them, `dnd(true)`
 (local-only) drags, and dragging text out of a `TextDisplay`; the file
 chooser without a main window (`runModal`), choosing several files,
-`browseSaveDirectory`, and the dimming of subwindows while a panel is up.
+`browseSaveDirectory`, and the dimming of subwindows while a panel is up;
+a shape from a `Pixmap`, clicks on a shaped window's transparent part
+(AppKit passes them to the window below), and a shaped window's shadow.
 
-Not ported yet: OpenGL windows, window shapes, changing a shown
-window's border (FLTK's `use_border()`), printing and PDF output through
+Not ported yet: OpenGL windows, changing a shown window's border
+(FLTK's `use_border()`), printing and PDF output through
 Quartz, pen and touch input, Cairo, and Fluid on macOS.
 
 ## What was ported, and where
@@ -283,6 +289,14 @@ opaque `void*`, the `FLWindow`), `makeCurrent()`, `markShown()`,
 (`sizeRangeChanged()`, `waitForExpose()`); `osId()` returns the window
 number, as FLTK's `os_id()`.
 
+Window shapes: on macOS, `shape()` hands the image to
+`fl.platform_macos.setWindowShape()`, which makes FLTK's Core Graphics
+mask of it, kept in a `version (OSX)` field (`shapeMask_`) that the
+destructor releases, and `draw()` calls the backend's `drawBegin()` and
+`drawEnd()` around the drawing, as `Fl_Window::draw()` calls
+`draw_begin()`/`draw_end()`. On Linux and Windows `shape()` builds the
+1-bit mask it built before, and `draw()` is unchanged.
+
 ### `draw.d`
 
 - A `version (OSX)` offscreen block (CoreGraphics bitmap contexts), and
@@ -414,6 +428,10 @@ Listed in `PORTING.md`'s `FL/mac.H` entry too:
 - The drag image is always FLTK's default one (the "Delivery truck"
   emoji): FLTK's `imageFromText()`, which shows the dragged text, isn't
   ported, since `Fl::dnd()` never asks for it.
+- A window shape's mask is 8 bits for an image, as in FLTK (soft
+  edges), not the 1-bit mask the X11 and Windows backends get from
+  `Window`; FLTK reads the image's pixels at its drawing size, fldtk at
+  its data size, and honors the image's row length (`ld()`).
 - A window's icon `NSImage` is made from the window's icons (or the
   default ones) each time it is shown, through a `CGImage`, as the
   Windows backend makes its `HICON`s; FLTK keeps one `NSImage` per
@@ -502,6 +520,7 @@ What was checked, and how:
 | `docs/macos-checks/interaction.d` | 10 checks pass, driven through System Events: the full-screen and minimize buttons, typing, Option+E then E typing `é`, Cmd+A, Cmd+C and Cmd+V, a scroll wheel event scrolling a `Scroll`, Cmd+Q closing the window |
 | `docs/macos-checks/file_chooser.d` | 27 checks pass, on real panels shown as sheets, pressed with Return and Escape through System Events: an open panel's title (its message), the filter popup's items, its delegate showing `.txt` files and folders, then `.c` files, then all files, "Show hidden files", OK choosing the preset file, the chosen filter kept, Cancel; `browseMultiFile`'s multiple selection; `browseDirectory` choosing the preset folder; a save panel's preset name and folder, its filter popup on `filterValue()`, `useFilterExt` changing `notes.md` to `notes.txt`, the saved path; the save delegate's answer for an existing file, with and without `saveasConfirm` |
 | `docs/macos-checks/dnd.d` | 11 checks pass: through the window view's dragging methods, with a stand-in `NSDraggingInfo`: a text drop (`\r\n` turned into `\n`), a drop of two files (paths, one per line, `%20` decoded), a refusing widget (None, no drop), a drag leaving the window (`dndLeave`); with mouse events posted from another thread: selected text dragged from one `Input` to another, the source getting the release, `dnd()` returning before the drag ends |
+| `docs/macos-checks/shapes.d` | 8 checks pass, reading what each shaped window's view draws (`cacheDisplayInRect:toBitmapImageRep:`): an RGBA disc shape removes the border, makes the window transparent, alpha 255 inside, 0 outside, partly transparent on the disc's soft edge; a `Bitmap` shape (left half); an RGB shape (white inside, black outside); the shape scaled when the window doubles in size |
 | `docs/macos-checks/icons.d` | 13 checks pass, reading the title bar's document icon button through AppKit and the color at the middle of its image: a window's own icon, `/<label>` represented, the icon at the button's size, the title unchanged; an RGB icon; the default icon for a window without one, not replacing a window's own; no icon without a label or a border; `icon()` and `freeIcons()` on a shown window, falling back to the default icon, then to none; the icon back after fullscreen |
 | `docs/macos-checks/input_methods.d` | 7 checks pass, asking Carbon's text input functions about the active document: its input sources aren't limited at first; `disableIm()` leaves only keyboard layouts, also for a second window focused afterwards; typed `abc` arrives; `enableIm()` removes the limit |
 | `docs/macos-checks/menubar.d` | 33 checks pass, reading the native menus through AppKit: the menus and their items, separators, key equivalents, disabled and invisible items; Open, Toggle and Radio B run from the native menu, with the `MenuItem` values and check marks following; a synthesized Cmd+O typed in the window; `add()`, `replace()` and `remove()` reaching the native menu; the Window menu's entries for an opened, renamed, chosen and hidden window; About's callback; a custom application menu item; a synthesized Cmd+Q closing every window |
@@ -516,7 +535,7 @@ The checks that use System Events need the Accessibility permission.
 
 ## Checks
 
-`docs/macos-checks/` holds eleven check programs. Build and run each from
+`docs/macos-checks/` holds twelve check programs. Build and run each from
 the fldtk folder, after `dub build`; for example:
 
     mkdir -p build
@@ -534,6 +553,7 @@ program's header has it):
 | `closing` | closes its window as the close button does, prints that `run()` returned | |
 | `features` | window states, the clipboard, `awake()`, `addFd()`, cursors, a subwindow in a capture; prints PASS or FAIL for each | overwrites the clipboard; takes about 20 seconds, during which its window goes fullscreen and is minimized |
 | `interaction` | drives the program through System Events: title bar buttons, typing, a dead key, Cmd+A, Cmd+C, Cmd+V, the wheel, and Cmd+Q last | needs the Accessibility permission; overwrites the clipboard; types into its own window: don't touch the keyboard or mouse; a tool that focuses the window under the cursor (AutoRaise, for example) must be stopped; types Cmd+Q only if it is the active program, so that it can't quit another |
+| `shapes` | shows windows shaped by an RGBA image, a `Bitmap` and an RGB image, reads the alpha of what their views draw; prints PASS or FAIL for each | |
 | `icons` | gives windows icons and default icons, reads the title bar's document icon through AppKit; prints PASS or FAIL for each | takes about 8 seconds, during which a window goes fullscreen |
 | `input_methods` | calls `disableIm()` and `enableIm()` and asks the text input system what they changed; types `abc`; prints PASS or FAIL for each | needs the Accessibility permission; types into its own window (only while it is the active program): don't touch the keyboard |
 | `file_chooser` | shows file panels as sheets, checks how they were set up, presses Return or Escape in them; prints PASS or FAIL for each | needs the Accessibility permission; types into the panels (only while it is the active program) for about 20 seconds: don't touch the keyboard; creates and removes `/tmp/fldtk_fnfc_check` |
@@ -556,8 +576,9 @@ tests cover the same ground on macOS.
   trying what was ported (the items listed under "Verification"; the
   rest of the "ported but not tried" list under "Status" remains), and
   the system menu bar, drag and drop, the native file chooser, and
-  `enable_im()`/`disable_im()`, and window icons. Still to port: window
-  shapes.
+  `enable_im()`/`disable_im()`, window icons and window shapes. What
+  remains is the rest of the "ported but not tried" list under "Status",
+  and changing a shown window's border (`use_border()`).
 - **Milestone 3:** OpenGL windows (`Fl_Cocoa_Gl_Window_Driver.mm`, the
   14 skipped GL programs), printing and PDF through Quartz
   (`Fl_Cocoa_Printer_Driver.mm`), pen and touch input

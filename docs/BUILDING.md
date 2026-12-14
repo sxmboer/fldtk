@@ -805,11 +805,11 @@ What differs from Linux:
   the Window menu, `MacAppMenu`, Cmd+Q), drag and drop (text and files
   dropped on widgets, text dragged with `dnd()`), the native file
   chooser (`NativeFileChooser` shows `NSOpenPanel`/`NSSavePanel`), window
-  icons (the title bar's document icon), and drawing, text and
+  icons (the title bar's document icon), window shapes, and drawing, text and
   images through Quartz and CoreText, offscreens and `ImageSurface`
   included.
-- **Not yet**: OpenGL windows (the OpenGL demos are skipped), window
-  shapes, printing, pen and touch input, and Cairo. Fluid isn't built on macOS yet either.
+- **Not yet**: OpenGL windows (the OpenGL demos are skipped), printing,
+  pen and touch input, and Cairo. Fluid isn't built on macOS yet either.
 - **Shortcuts use Command**: `stateCommand` is the Command key and
   `stateControl` the Control key, as in FLTK on macOS, and shortcut labels
   read ⌘, ⌥, ⇧ and ⌃.

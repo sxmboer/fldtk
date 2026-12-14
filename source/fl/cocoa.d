@@ -545,6 +545,8 @@ extern class NSView : NSResponder
     void setWantsLayer(BOOL b) @selector("setWantsLayer:");
     CALayer layer() @selector("layer");
     void setAlphaValue(CGFloat a) @selector("setAlphaValue:");
+    NSBitmapImageRep bitmapImageRepForCachingDisplayInRect(NSRect r) @selector("bitmapImageRepForCachingDisplayInRect:");
+    void cacheDisplayInRect(NSRect r, NSBitmapImageRep rep) @selector("cacheDisplayInRect:toBitmapImageRep:");
     NSRect frame() @selector("frame");
     NSRect bounds() @selector("bounds");
     NSWindow window() @selector("window");
@@ -571,6 +573,7 @@ extern class NSWindow : NSResponder
 {
     /// The sheet shown on the window, or null.
     NSWindow attachedSheet() @selector("attachedSheet");
+    BOOL isOpaque() @selector("isOpaque");
     NSButton standardWindowButton(NSUInteger button) @selector("standardWindowButton:");
     void setRepresentedFilename(NSString path) @selector("setRepresentedFilename:");
     NSString representedFilename() @selector("representedFilename");

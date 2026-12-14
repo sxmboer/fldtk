@@ -99,6 +99,9 @@ class Window : FlGroup
     /// The `FLWindow` (an `NSWindow`) of a shown window, opaque here
     /// (see `fl.platform_macos`).
     version (OSX) private void* xid_;
+    /// The Core Graphics mask of `shape()` (a `CGImageRef`, FLTK's
+    /// `shape_data_->mask`), made by `fl.platform_macos.setWindowShape()`.
+    version (OSX) package(fl) void* shapeMask_;
     private bool shown_;
 
     private string xclass_;
@@ -473,9 +476,11 @@ class Window : FlGroup
      * condition (`alignInside`, not `alignImageBackdrop`) and draws
      * through a full `Label` honoring the window's real `align()`
      * placement, not just centered. Also not ported:
-     * pWindowDriver->draw_begin()/draw_end() (Wayland-only buffer-swap
-     * hooks FLTK; X11's own driver overrides are empty, so this
-     * port has nothing to call), and the label draw FLTK
+     * pWindowDriver->draw_begin()/draw_end() on Linux and Windows
+     * (Wayland-only buffer-swap hooks in FLTK; X11's own driver
+     * overrides are empty, so this port has nothing to call there; on
+     * macOS they clip the drawing to the window's shape and are
+     * called), and the label draw FLTK
      * deliberately skips too (a top-level window's label goes in the
      * WM titlebar via XStoreName(), not as an in-window label -- this
      * port's constructor already sets labeltype(noLabel) so skipping
@@ -485,12 +490,14 @@ class Window : FlGroup
     override void draw()
     {
         applyShapeMaskIfNeeded();
+        version (OSX) platformMac.drawBegin(this); // pWindowDriver->draw_begin()
         if (damage() & ~damageChild)
         {
             drawBox(box(), 0, 0, w(), h(), color());
             drawBackdrop();
         }
         drawChildren();
+        version (OSX) platformMac.drawEnd(this); // pWindowDriver->draw_end()
     }
 
     /**
@@ -723,6 +730,8 @@ class Window : FlGroup
     {
         if (!GC.inFinalizer())
             hide();
+        // releasing a Core Graphics object is safe from a finalizer too
+        version (OSX) platformMac.releaseWindowShape(this);
     }
 
     /// Destroys the window's real on-screen representation. Safe to
@@ -1281,14 +1290,24 @@ class Window : FlGroup
      * A `Pixmap` is first converted to a 4-channel `RGBImage`, and the
      * window covers its non-transparent pixels (FLTK's `shape_pixmap_()`).
      * A no-op for any other image type.
+     *
+     * On macOS the image goes to `fl.platform_macos.setWindowShape()`,
+     * which makes a Core Graphics mask of it as FLTK's Cocoa driver does
+     * (8 bits for an image, so edges can be partly transparent), and
+     * `draw()` clips to it; the 1-bit mask above isn't used there.
      */
     void shape(const(Image) img)
     {
         border(false);
         shapeImage_ = cast(Image) img;
-        shapeBitmap_ = cast(Bitmap) computeShapeBitmap(img);
-        shapeAppliedW_ = -1;
-        shapeAppliedH_ = -1;
+        version (OSX)
+            platformMac.setWindowShape(this, img);
+        else
+        {
+            shapeBitmap_ = cast(Bitmap) computeShapeBitmap(img);
+            shapeAppliedW_ = -1;
+            shapeAppliedH_ = -1;
+        }
     }
 
     /// Ported from `Fl_Window::shape() const`.

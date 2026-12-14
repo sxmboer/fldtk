@@ -52,7 +52,9 @@ import fl.enumerations : Event, Keysym, EventState, stateShift, stateCtrl, state
     controlL, controlR, altL, altR, metaL, metaR, menu, help, f, fLast, isoKey,
     volumeDown, volumeMute, volumeUp, kana, eisu, yen, jisUnderscore, pause, scrollLock, print,
     Beep, CursorShape = Cursor, damageAll, damageOverlay, fdRead;
-import fl.image : RGBImage;
+import fl.image : Image, RGBImage;
+import fl.bitmap : Bitmap;
+import fl.pixmap : Pixmap;
 import fl.rect : Rect;
 import fl.widget : Widget;
 import fl.overlay_window : OverlayWindow;
@@ -2351,6 +2353,11 @@ void createWindow(FlWindow w)
         cw.setHasShadow(true);
         cw.setAcceptsMouseMovedEvents(true);
     }
+    if (w.shape() !is null)
+    {
+        cw.setOpaque(false); // shaped windows must be non opaque
+        cw.setBackgroundColor(NSColor.clearColor()); // and with transparent background color
+    }
     x.xid = cw;
     x.waitForExpose = 1;
     if (w.parent() is null)
@@ -2661,10 +2668,137 @@ package(fl) void setIcons(FlWindow win)
     }
 }
 
-/// Window shapes aren't ported yet (FLTK clips drawing to a
-/// `CGImageMask` in `Fl_Cocoa_Window_Driver::draw_begin()`).
+// ---------------------------------------------------------------------
+// Window shapes (Fl_Cocoa_Window_Driver::shape(), draw_begin(), draw_end())
+// ---------------------------------------------------------------------
+
+/// Not used on macOS: `Window.shape()` calls `setWindowShape()` instead
+/// of building the 1-bit mask the X11 and Windows backends take.
 package(fl) void applyWindowShapeMask(FlWindow win, int w, int h, const(ubyte)[] bits)
 {
+}
+
+/// Ported from `MyProviderReleaseData()`: frees a mask's pixels, which
+/// Core Graphics keeps until it releases the mask, perhaps on another
+/// thread, hence C memory rather than GC memory.
+private extern (C) void releaseShapeData(void* info, const(void)* data, size_t size) nothrow @nogc
+{
+    free(cast(void*) data);
+}
+
+// bitwise inversion of all 4-bit quantities
+private immutable ubyte[16] swapped = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15];
+
+private ubyte swapByte(ubyte b)
+{
+    // reverse the order of bits of byte b: 1->8 becomes 8->1
+    return cast(ubyte)((swapped[b & 0xF] << 4) | swapped[b >> 4]);
+}
+
+/// Ported from `Fl_Cocoa_Window_Driver::shape_bitmap_()`: a 1-bit mask
+/// of `b`'s set bits.
+private CGImageRef shapeBitmapMask(const(Bitmap) b)
+{
+    int w = b.dataW(), h = b.dataH();
+    int bytesPerRow = (w + 7) / 8;
+    if (w <= 0 || h <= 0 || b.array.length < bytesPerRow * h) return null;
+    // complement mask bits and perform bitwise inversion of all bytes and also reverse top and bottom
+    auto from = cast(ubyte*) malloc(bytesPerRow * h);
+    foreach (i; 0 .. h)
+    {
+        const(ubyte)* p = b.array.ptr + bytesPerRow * i;
+        ubyte* q = from + (h - 1 - i) * bytesPerRow;
+        foreach (k; 0 .. bytesPerRow) q[k] = swapByte(cast(ubyte) ~cast(int) p[k]);
+    }
+    CGDataProviderRef provider = CGDataProviderCreateWithData(null, from, bytesPerRow * h, &releaseShapeData);
+    CGImageRef mask = CGImageMaskCreate(w, h, 1, 1, bytesPerRow, provider, null, false);
+    CGDataProviderRelease(provider);
+    return mask;
+}
+
+/// Ported from `Fl_Cocoa_Window_Driver::shape_alpha_()`: an 8-bit mask
+/// of `img`'s channel at `offset` (alpha), or of its gray level for an
+/// RGB image.
+private CGImageRef shapeAlphaMask(const(RGBImage) img, int offset)
+{
+    int d = img.d(), w = img.dataW(), h = img.dataH();
+    int bytesPerRow = img.ld() ? img.ld() : w * d;
+    if (w <= 0 || h <= 0 || img.array.length < bytesPerRow * (h - 1) + w * d) return null;
+    // reverse top and bottom and convert to gray scale if img->d() == 3 and complement bits
+    auto from = cast(ubyte*) malloc(w * h);
+    foreach (i; 0 .. h)
+    {
+        const(ubyte)* p = img.array.ptr + bytesPerRow * i + offset;
+        ubyte* q = from + (h - 1 - i) * w;
+        foreach (k; 0 .. w)
+        {
+            if (d == 3)
+            {
+                uint u = p[0] + p[1] + p[2];
+                q[k] = cast(ubyte) ~(u / 3);
+            }
+            else
+                q[k] = cast(ubyte) ~cast(int) p[0];
+            p += d;
+        }
+    }
+    CGDataProviderRef provider = CGDataProviderCreateWithData(null, from, w * h, &releaseShapeData);
+    CGImageRef mask = CGImageMaskCreate(w, h, 8, 8, w, provider, null, false);
+    CGDataProviderRelease(provider);
+    return mask;
+}
+
+/// Releases the mask of `win`'s shape, if it has one.
+package(fl) void releaseWindowShape(FlWindow win) nothrow @nogc
+{
+    if (win.shapeMask_ !is null) CGImageRelease(cast(CGImageRef) win.shapeMask_);
+    win.shapeMask_ = null;
+}
+
+/**
+ * Ported from `Fl_Cocoa_Window_Driver::shape()`: makes the mask of
+ * `img`, which `drawBegin()` clips the window's drawing to: a `Bitmap`'s
+ * set bits, an image's alpha channel (or gray level, without one), a
+ * `Pixmap`'s non-transparent pixels (`shape_pixmap_()`). `Window.shape()`
+ * removes the border, and `createWindow()` makes the window transparent.
+ */
+package(fl) void setWindowShape(FlWindow win, const(Image) img)
+{
+    releaseWindowShape(win);
+    if (img is null) return;
+    CGImageRef mask;
+    if (auto pixmap = cast(const(Pixmap)) img)
+        mask = shapeAlphaMask(new RGBImage(pixmap), 3); // shape_pixmap_()
+    else if (auto bitmap = cast(const(Bitmap)) img)
+        mask = shapeBitmapMask(bitmap);
+    else if (auto rgb = cast(const(RGBImage)) img)
+    {
+        int d = rgb.d();
+        if (d == 2 || d == 4) mask = shapeAlphaMask(rgb, d - 1);
+        else if (d == 1 || d == 3) mask = shapeAlphaMask(rgb, 0);
+    }
+    win.shapeMask_ = cast(void*) mask;
+}
+
+/// Ported from `Fl_Cocoa_Window_Driver::draw_begin()`: clips what
+/// `win.draw()` draws to the window's shape.
+package(fl) void drawBegin(FlWindow win)
+{
+    if (win.shapeMask_ is null) return;
+    auto driver = cast(QuartzGraphicsDriver) currentDriver;
+    if (driver is null || !driver.gc()) return;
+    CGContextRef myGc = driver.gc();
+    CGContextClipToMask(myGc, CGRectMake(0, 0, win.w(), win.h()), cast(CGImageRef) win.shapeMask_);
+    CGContextSaveGState(myGc);
+}
+
+/// Ported from `Fl_Cocoa_Window_Driver::draw_end()`.
+package(fl) void drawEnd(FlWindow win)
+{
+    if (win.shapeMask_ is null) return;
+    auto driver = cast(QuartzGraphicsDriver) currentDriver;
+    if (driver is null || !driver.gc()) return;
+    CGContextRestoreGState(driver.gc());
 }
 
 /// Ported from `calc_win_style()`.
