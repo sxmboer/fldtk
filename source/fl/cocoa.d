@@ -181,6 +181,7 @@ enum : NSDragOperation
     NSDragOperationGeneric = 4,
 }
 
+enum NSUInteger NSWindowDocumentIconButton = 4; // NSWindowButton
 enum NSInteger NSModalResponseOK = 1;
 enum NSInteger NSModalResponseCancel = 0;
 enum NSUInteger NSButtonTypeSwitch = 3;
@@ -526,6 +527,9 @@ extern class NSImage : NSObject
 {
     override static NSImage alloc() @selector("alloc");
     NSImage initWithCGImage(CGImageRef image, NSSize size) @selector("initWithCGImage:size:");
+    NSSize size() @selector("size");
+    void setSize(NSSize size) @selector("setSize:");
+    NSData TIFFRepresentation() @selector("TIFFRepresentation");
 }
 
 extern class NSView : NSResponder
@@ -567,6 +571,9 @@ extern class NSWindow : NSResponder
 {
     /// The sheet shown on the window, or null.
     NSWindow attachedSheet() @selector("attachedSheet");
+    NSButton standardWindowButton(NSUInteger button) @selector("standardWindowButton:");
+    void setRepresentedFilename(NSString path) @selector("setRepresentedFilename:");
+    NSString representedFilename() @selector("representedFilename");
     void endSheet(NSWindow sheet, NSInteger returnCode) @selector("endSheet:returnCode:");
     static NSRect frameRectForContentRect(NSRect r, NSUInteger style) @selector("frameRectForContentRect:styleMask:");
     NSWindow initWithContentRect(NSRect r, NSUInteger style, NSUInteger backing, BOOL defer)
@@ -655,6 +662,8 @@ extern class NSButton : NSControl
     override NSButton initWithFrame(NSRect frame) @selector("initWithFrame:");
     void setButtonType(NSUInteger type) @selector("setButtonType:");
     void performClick(NSObject sender) @selector("performClick:");
+    NSImage image() @selector("image");
+    void setImage(NSImage image) @selector("setImage:");
     void setTitle(NSString title) @selector("setTitle:");
     NSString title() @selector("title");
 }

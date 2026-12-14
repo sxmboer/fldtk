@@ -1114,6 +1114,9 @@ Deviations from FLTK:
   `id` slot of `fl.draw.drawBitmapFixed()`.
 - Line dash lengths are doubles: FLTK keeps them in a `char`, which wraps
   for line widths of 43 and more.
+- Window icons: the title bar's document icon is made from the window's
+  icons each time they are applied (FLTK keeps one `NSImage` per
+  window), so `icon()`/`freeIcons()` apply at once to a shown window.
 - `enableIm()`/`disableIm()` keep their state (`im_enabled`, the text
   input document last set) as module state, not in the application
   delegate; the Carbon text input functions are found at run time with

@@ -788,6 +788,7 @@ extern (Objective-C) class FLWindow : NSWindow
     {
         auto view = cast(FLView) contentView();
         if (view !is null) view.resetAuxBitmap();
+        if (auto button = standardWindowButton(NSWindowDocumentIconButton)) button.setImage(null);
         super.close();
         if (view !is null)
             while (true)
@@ -2373,6 +2374,7 @@ void createWindow(FlWindow w)
     cw.setLevel(level);
 
     setWindowTitle(cw, w.label(), w.iconlabel());
+    setIcons(w); // is a window or default icon present?
     if (!w.forcePosition())
     {
         if (w.modal() || w.nonModal())
@@ -2607,10 +2609,56 @@ package(fl) void updateWindowLabel(FlWindow win)
     }
 }
 
-/// Window icons aren't ported yet (FLTK puts them in the title bar's
-/// document icon button).
+/// Ported from `rgb_to_nsimage()`: an autoreleased `NSImage` of `rgb`'s
+/// pixels, at its drawing size, or null. Made through a `CGImage`, as
+/// cursor images are (FLTK fills an `NSBitmapImageRep`).
+private NSImage rgbToNSImage(const(RGBImage) rgb)
+{
+    if (rgb is null || rgb.d() < 1 || rgb.d() > 4 || rgb.array.length == 0) return null;
+    CGImageRef cgimg = QuartzGraphicsDriver.createCGImage(rgb.array.ptr, rgb.dataW(), rgb.dataH(), rgb.d(), rgb.ld());
+    if (!cgimg) return null;
+    scope (exit) CGImageRelease(cgimg);
+    NSImage image = NSImage.alloc().initWithCGImage(cgimg, NSMakeSize(rgb.w(), rgb.h()));
+    image.autorelease();
+    return image;
+}
+
+/**
+ * Ported from `Fl_Cocoa_Window_Driver::icons()` and the part of
+ * `makeWindow()`/`restore_window_title_and_icon()` that shows the icon:
+ * a titled window with a label shows its first icon, or the first
+ * default icon (`Window.defaultIcons()`), as the title bar's document
+ * icon. FLTK keeps an `NSImage` per window and one for the default icon;
+ * here it is made each time from the window's icons, as the Windows
+ * backend makes its `HICON`s, so it also applies at once to a shown
+ * window, as on the other platforms (FLTK's Cocoa driver shows a changed
+ * icon only after the window is made again or leaves fullscreen).
+ */
 package(fl) void setIcons(FlWindow win)
 {
+    FLWindow cw = xidOf(win);
+    if (cw is null) return;
+    auto pool = NSAutoreleasePool.alloc().init();
+    scope (exit) pool.drain();
+    auto imgs = win.iconsForWM();
+    if (imgs.length == 0) imgs = FlWindow.defaultIconsForWM();
+    NSImage icon = imgs.length ? rgbToNSImage(imgs[0]) : null;
+    NSButton iconButton = cw.standardWindowButton(NSWindowDocumentIconButton);
+    if (icon !is null && (cw.styleMask() & NSWindowStyleMaskTitled) && win.label().length > 0)
+    {
+        cw.setRepresentedFilename(nsString("/" ~ dString(cw.title())));
+        iconButton = cw.standardWindowButton(NSWindowDocumentIconButton);
+        if (iconButton !is null)
+        {
+            icon.setSize(iconButton.frame().size);
+            iconButton.setImage(icon);
+        }
+    }
+    else if (iconButton !is null)
+    { // the icon was cleared (icons([]) with no default icon)
+        iconButton.setImage(null);
+        cw.setRepresentedFilename(nsString(""));
+    }
 }
 
 /// Window shapes aren't ported yet (FLTK clips drawing to a
@@ -2745,7 +2793,9 @@ package(fl) void fullscreenOff(FlWindow win, int X, int Y, int W, int H)
         nswin.orderOut(null);
         nswin.setLevel(level);
         nswin.setStyleMask(windowStyle(win)); //10.6
+        // restore_window_title_and_icon()
         setWindowTitle(nswin, win.label(), win.iconlabel());
+        setIcons(win);
         win.resize(X, Y, W, H);
         if (hasFocus) nswin.makeKeyAndOrderFront(null);
         else nswin.orderFront(null);
