@@ -109,9 +109,29 @@ enum : NSEventType
     NSEventTypeFlagsChanged = 12,
     NSEventTypeApplicationDefined = 15,
     NSEventTypeScrollWheel = 22,
+    NSEventTypeTabletPoint = 23,
+    NSEventTypeTabletProximity = 24,
     NSEventTypeOtherMouseDown = 25,
     NSEventTypeOtherMouseUp = 26,
     NSEventTypeOtherMouseDragged = 27,
+}
+
+/// `NSEventSubtype`s of mouse events.
+enum : short
+{
+    NSEventSubtypeMouseEvent = 0,
+    NSEventSubtypeTabletPoint = 1,
+    NSEventSubtypeTabletProximity = 2,
+}
+
+/// `NSPointingDeviceType`.
+alias NSPointingDeviceType = NSUInteger;
+enum : NSPointingDeviceType
+{
+    NSPointingDeviceTypeUnknown = 0,
+    NSPointingDeviceTypePen = 1,
+    NSPointingDeviceTypeCursor = 2,
+    NSPointingDeviceTypeEraser = 3,
 }
 
 enum ulong NSEventMaskAny = ulong.max;
@@ -418,6 +438,17 @@ extern class NSEvent : NSObject
     CGFloat deltaX() @selector("deltaX");
     CGFloat deltaY() @selector("deltaY");
     CGFloat magnification() @selector("magnification");
+    // tablet events, and mouse events of a tablet
+    float pressure() @selector("pressure");
+    float tangentialPressure() @selector("tangentialPressure");
+    /// From -1 to 1 on each axis.
+    NSPoint tilt() @selector("tilt");
+    NSUInteger buttonMask() @selector("buttonMask");
+    NSUInteger vendorID() @selector("vendorID");
+    NSPointingDeviceType pointingDeviceType() @selector("pointingDeviceType");
+    BOOL isEnteringProximity() @selector("isEnteringProximity");
+    /// The event of a CoreGraphics event (a `CGEventRef`).
+    static NSEvent eventWithCGEvent(void* cgEvent) @selector("eventWithCGEvent:");
     static NSPoint mouseLocation() @selector("mouseLocation");
     static NSEvent otherEventWithType(NSEventType type, NSPoint location, NSUInteger flags,
         NSTimeInterval time, NSInteger wNum, NSObject context, short subtype, NSInteger d1, NSInteger d2)

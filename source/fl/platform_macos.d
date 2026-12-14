@@ -28,8 +28,8 @@
  * Milestone 1 of the port left out, compared with FLTK: drag and drop,
  * the system menu bar, enabling/disabling input methods
  * (`enable_im()`), window icons and shapes, OpenGL windows and printing
- * (`fl.printer_macos`), all ported since; pen and touch input, the
- * capture of title bars, and the `add_fd()` select() thread (file
+ * (`fl.printer_macos`) and pen input (`fl.macos_pen_driver`), all ported
+ * since; touch input, the capture of title bars, and the `add_fd()` select() thread (file
  * descriptors are polled between events instead, as on Windows).
  */
 module fl.platform_macos;
@@ -1233,6 +1233,8 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient, NSDraggingSource
     void mouseDragged(NSEvent e) @selector("mouseDragged:") { cocoaMouseHandler(e); }
     void rightMouseDragged(NSEvent e) @selector("rightMouseDragged:") { cocoaMouseHandler(e); }
     void otherMouseDragged(NSEvent e) @selector("otherMouseDragged:") { cocoaMouseHandler(e); }
+    void tabletProximity(NSEvent e) @selector("tabletProximity:") { cocoaTabletHandler(e); }
+    void tabletPoint(NSEvent e) @selector("tabletPoint:") { cocoaTabletHandler(e); }
     void scrollWheel(NSEvent e) @selector("scrollWheel:") { cocoaMouseWheelHandler(e); }
     void magnifyWithEvent(NSEvent e) @selector("magnifyWithEvent:") { cocoaMagnifyHandler(e); }
     void rotateWithEvent(NSEvent e) @selector("rotateWithEvent:") { cocoaRotateHandler(e); }
@@ -1987,10 +1989,37 @@ private void cocoaRotateHandler(NSEvent theEvent)
 /// `Fl::Private::e_x_down`/`e_y_down`.
 private int pushX_, pushY_;
 
+/// Ported from `cocoaTabletHandler()`: gives a tablet event to the pen
+/// driver (`fl.macos_pen_driver`). Returns whether a widget took it.
+private bool cocoaTabletHandler(NSEvent theEvent)
+{
+    import fl.macos_pen_driver : handleTabletEvent;
+
+    bool ret;
+    guarded({
+        auto nsw = cast(FLWindow) theEvent.window();
+        FlWindow theWindow = nsw !is null && nsw.isKindOfClass(objc_getClass("FLWindow")) ? nsw.w : null;
+        ret = handleTabletEvent(theEvent, theWindow);
+    });
+    return ret;
+}
+
 /// Ported from `cocoaMouseHandler()`.
 private void cocoaMouseHandler(NSEvent theEvent)
 {
     static immutable int[6] keysym = [0, button + 1, button + 3, button + 2, button + 4, button + 5];
+    // Handle tablet proximity and point subevents
+    NSEventType ttype = theEvent.type();
+    if (ttype != NSEventTypeMouseEntered // does not have a subtype
+        && ttype != NSEventTypeMouseExited) // does not have a subtype
+    {
+        short subtype = theEvent.subtype();
+        if (subtype == NSEventSubtypeTabletPoint || subtype == NSEventSubtypeTabletProximity)
+        {
+            if (cocoaTabletHandler(theEvent)) return;
+            // else fall through into mouse event handling
+        }
+    }
     guarded({
         auto nsw = cast(FLWindow) theEvent.window();
         FlWindow window = nsw !is null ? nsw.w : null;

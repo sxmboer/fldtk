@@ -32,8 +32,9 @@
  * every platform (FLTK checks only on Windows).
  *
  * Drivers: `fl.wayland_pen_driver` (the tablet protocol),
- * `fl.win32_pen_driver` (Windows' pointer input, Windows 8 and later)
- * and `fl.x11_pen_driver` (XInput2).
+ * `fl.win32_pen_driver` (Windows' pointer input, Windows 8 and later),
+ * `fl.x11_pen_driver` (XInput2) and `fl.macos_pen_driver` (AppKit's
+ * tablet events).
  */
 module fl.pen;
 
@@ -606,6 +607,11 @@ private Pen.Trait platformTraits()
         import x11Pen = fl.x11_pen_driver;
         return x11Pen.traits();
     }
+    else version (OSX)
+    {
+        import fl.macos_pen_driver : traits;
+        return traits();
+    }
     else
         return Pen.Trait.none;
 }
@@ -627,6 +633,11 @@ private Pen.Trait platformPenTraits(int penId)
         }
         import x11Pen = fl.x11_pen_driver;
         return x11Pen.penTraits(penId);
+    }
+    else version (OSX)
+    {
+        import fl.macos_pen_driver : penTraits;
+        return penTraits(penId);
     }
     else
         return Pen.Trait.none;

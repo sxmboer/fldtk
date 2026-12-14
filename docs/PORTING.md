@@ -217,7 +217,7 @@ declares its own delegate type (`fl.core.AbortHandler`, `FdHandler`,
 
 **Status:** Partial — `fl.pen` (the API, with
 `src/drivers/Base/Fl_Base_Pen_Driver.*`), `fl.wayland_pen_driver`,
-`fl.win32_pen_driver`, `fl.x11_pen_driver`; samples `test/penpal.d` and `examples/pen_test.d`
+`fl.win32_pen_driver`, `fl.x11_pen_driver`, `fl.macos_pen_driver`; samples `test/penpal.d` and `examples/pen_test.d`
 ([header](https://github.com/fltk/fltk/blob/master/FL/core/pen_events.H))
 
 Pen and tablet input: pressure, tilt, twist, barrel pressure, the eraser,
@@ -235,6 +235,13 @@ unsubscribes it.
   IDs" property (with other X drivers, a pen leaving the window counts as
   out of range). The X11 driver doesn't read twist, barrel pressure or the
   distance from the surface.
+- macOS (`Fl_Cocoa_Pen_Driver.mm`): AppKit's tablet events and the mouse
+  events of a tablet (their tablet subtype), with pressure, barrel
+  pressure, tilt, twist, the eraser and barrel buttons; a pen's ID is its
+  proximity event's vendor ID, and its traits are found from its first
+  five events, as in FLTK. Tried with synthesized tablet events
+  (`docs/macos-checks/pen.d`), and with a Wacom tablet: pressure, tilt
+  and the eraser.
 - `fl.pen` dispatches for every driver: the widget under the pen is found
   by walking the window's widget tree, a widget destroyed while handling
   a pen event ends the dispatch, and losing the pointer capture

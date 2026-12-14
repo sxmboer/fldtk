@@ -21,8 +21,8 @@ selection), in these steps:
    Window menu), drag and drop, the native file chooser, enabling and
    disabling input methods, window icons, window shapes, then changing
    a shown window's border and trying the rest of what was ported.
-4. **Milestone 3**, in progress: OpenGL windows, then printing and PDF
-   output through Quartz.
+4. **Milestone 3**, in progress: OpenGL windows, printing and PDF
+   output through Quartz, then pen input.
 
 ## Status
 
@@ -125,14 +125,16 @@ of different scales by the program itself (only dragging was tried);
 nested modal windows and non-modal windows; `dnd(true)` (local-only)
 drags, used by Fluid only.
 
-Not ported yet: pen and touch input, Cairo, Fluid on macOS, and the
+Not ported yet: touch input, Cairo, Fluid on macOS, and the
 capture of a window's title bar (printing a window "with its title bar"
 prints the window only). Printing and PDF output are ported: the
 `printing` check covers writing PDF documents, a `Printer`'s pages (in a
 session saving to a file), the print and PDF panels shown and cancelled,
 the clipboard's PDF and TIFF from a `CopySurface`, and the application
 menu's Print Front Window items; printing on paper, or saving from the
-print and PDF panels, wasn't tried. OpenGL windows are ported and were
+print and PDF panels, wasn't tried. Pen input is ported, tried with
+synthesized tablet events (the `pen` check) and with a Wacom tablet
+(pressure, tilt and the eraser). OpenGL windows are ported and were
 looked at by hand: `cube`, `fractals`, `glpuzzle`, `shape`, `CubeView`,
 `gl_text`, `OpenGL3test`, `OpenGL3_glut_test`, `gl_overlay` and
 `gl_image` draw and animate as they should, and a GL window stays
@@ -152,6 +154,7 @@ sharp and sized when moved between the Retina screen and a 1x one.
 | `src/drivers/Quartz/Fl_Quartz_Image_Surface_Driver.cxx` | the `version (OSX)` offscreen block of `fl.draw` |
 | `src/drivers/Cocoa/Fl_Cocoa_Printer_Driver.mm` (`Fl_Cocoa_Printer_Driver`: the print panel, a `PMPrintSession`'s pages), `src/print_button.cxx`'s `fl_print_or_copy_window()` | `fl.printer_macos` (`QuartzPagedDevice`, `Printer`), which `fl.printer` picks on macOS; `print_panel_delegate` and the menu's `PrintWithTitlebarItem` are in `fl.platform_macos` |
 | `Fl_Cocoa_Printer_Driver.mm`'s `Fl_PDF_Cocoa_File_Surface` (`NSPDFPanel`, `NSPDFInfo`) | the `version (PdfQuartz)` branches of `fl.pdf_file_surface.PdfFileSurface`, on `QuartzPagedDevice` |
+| `src/drivers/Cocoa/Fl_Cocoa_Pen_Driver.mm` (tablet events), `Fl_cocoa.mm`'s `cocoaTabletHandler()` | `fl.macos_pen_driver`, with `fl.pen`'s dispatch; `FLView`'s `tabletProximity:`/`tabletPoint:` and the mouse handler's tablet branch are in `fl.platform_macos` |
 | `src/drivers/Quartz/Fl_Quartz_Copy_Surface_Driver.cxx`, `Fl_cocoa.mm`'s copy surface destructor and `pdf_to_nsbitmapimagerep()` | the `version (OSX)` branches of `fl.widget_surface.CopySurface` |
 | AppKit and Foundation headers | `fl.cocoa` (`extern (Objective-C)` declarations) |
 | CoreFoundation, CoreGraphics and CoreText headers | `fl.quartz` (C declarations) |
@@ -447,7 +450,8 @@ they were, now in the `version (OSX) else` branch.
 - `buildsamples.d`: on macOS, links `libfldtk.a` and the frameworks,
   without `-link-defaultlib-shared`, with Cairo off, and skips the
   programs in `skipMacOS` with their reason.
-- `source/examples/pen_test.d`: a macOS message for "no pen driver".
+- `source/examples/pen_test.d`: a macOS message for "no pen driver"
+  (which no longer shows: macOS has a pen driver).
 - `source/test/menubar.d`: its macOS-only code had never been compiled;
   it now slices the menu items it passes to `SysMenuBar.menu()`/`copy()`.
   It is built on macOS since the system menu bar was ported.
@@ -677,7 +681,7 @@ The checks that use System Events need the Accessibility permission.
 
 ## Checks
 
-`docs/macos-checks/` holds nineteen check programs. Build and run each from
+`docs/macos-checks/` holds twenty check programs. Build and run each from
 the fldtk folder, after `dub build`; for example:
 
     mkdir -p build
@@ -707,6 +711,7 @@ program's header has it):
 | `dnd` | drops a text and files on widgets through the view's dragging methods, then drags text between two `Input`s with posted mouse events; prints PASS or FAIL for each | needs the Accessibility permission; moves the mouse cursor and drags with it for about 5 seconds: don't touch the mouse |
 | `menubar` | builds a `SysMenuBar`, reads and runs the native menus through AppKit (not System Events), the Window menu, About, a custom application menu item, synthesized Cmd+O and Cmd+Q; prints PASS or FAIL for each | replaces the menu bar while it runs; ends by closing its windows with Cmd+Q |
 | `interactive_terminal` | runs programs in an `InteractiveTerminal`: output, input, exit statuses, signals, the pseudo-terminal's size, posted key events typed into a shell; prints PASS or FAIL for each | |
+| `pen` | posts synthesized tablet events (proximity, hovering, touch, drawing, barrel buttons, the eraser, two pens) to subscribed widgets, a subwindow's, a widget refusing the pen and a plain button; prints PASS or FAIL for each | moves the real mouse cursor (out of its window, and onto the two widgets that get the pen as a mouse), and puts it back: don't move the mouse |
 | `printing` | writes PDF documents with `PdfFileSurface` and a `Printer` (a session saving to a file) and renders them back; shows the print and PDF panels as sheets and cancels them through AppKit; copies a window with `CopySurface`; runs the application menu's Print Front Window items; prints PASS or FAIL for each | replaces the clipboard with an image; shows the print panel three times for a moment; writes and removes `/tmp/fldtk_print_check` |
 
 Before `features`, `interaction`, `images` or `printing`, save the clipboard, and restore it
@@ -734,6 +739,8 @@ tests cover the same ground on macOS.
   but not tried".
 - **Milestone 3:** OpenGL windows are ported (`Fl_Cocoa_Gl_Window_Driver.mm`;
   the 14 OpenGL samples build and start), and printing and PDF output
-  through Quartz (`Fl_Cocoa_Printer_Driver.mm`); still to do: printing
-  on paper and saving from the panels by hand, pen and touch input
-  (`Fl_Cocoa_Pen_Driver.mm`), and Fluid on macOS.
+  through Quartz (`Fl_Cocoa_Printer_Driver.mm`), and pen input
+  (`Fl_Cocoa_Pen_Driver.mm`, with synthesized events and a Wacom
+  tablet); still to do:
+  printing on paper and saving from the panels by hand, and Fluid on
+  macOS.
