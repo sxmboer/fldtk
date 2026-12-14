@@ -1124,6 +1124,12 @@ Deviations from FLTK:
 - `border()` on a shown window takes effect at once
   (`Fl_Cocoa_Window_Driver::use_border()`), refused while the window is
   fullscreen or maximized, as in FLTK.
+- OpenGL windows: `fl.gl_window_driver`'s macOS branch, ported from
+  `Fl_Cocoa_Gl_Window_Driver.mm` (an `NSOpenGLContext` on the window's
+  view; a transparent GL1 context above a `modeOpengl3` window's core
+  profile for the widgets); `capture()` reads the frame with
+  `glReadPixels()`, where FLTK captures the window; `fl.glew` resolves
+  its functions at their first call, without `glewInit()`.
 - Window shapes: `Window.shape()` gives the image to the backend, which
   makes FLTK's Core Graphics mask (8 bits for an image) and clips
   `Window.draw()` to it, as `draw_begin()`/`draw_end()` do.
@@ -1617,7 +1623,8 @@ switching for `modeOpengl3`, and `gl_start()`/`gl_finish()` for drawing
 GL into any window (`fl.gl`). A `GlWindow` works as a top-level window,
 a subwindow, or inside a plain `Window`.
 
-- X11 (GLX), Wayland (EGL) and Windows (WGL). Platform calls go through
+- X11 (GLX), Wayland (EGL), Windows (WGL) and macOS (NSOpenGL, the port
+  of `Fl_Cocoa_Gl_Window_Driver`). Platform calls go through
   `fl.gl_window_driver`, which forwards to `fl.wayland_gl_window_driver`
   on Wayland; `GlWindow`, `fl.gl_graphics_driver`, `fl.gl_display_device`
   and `fl.gl` have no platform code.

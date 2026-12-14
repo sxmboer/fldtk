@@ -182,6 +182,36 @@ enum : NSDragOperation
 }
 
 enum NSUInteger NSWindowDocumentIconButton = 4; // NSWindowButton
+
+// NSOpenGLPixelFormatAttribute values (NSOpenGL.h)
+alias NSOpenGLPixelFormatAttribute = uint;
+enum : NSOpenGLPixelFormatAttribute
+{
+    NSOpenGLPFADoubleBuffer = 5,
+    NSOpenGLPFAStereo = 6,
+    NSOpenGLPFAColorSize = 8,
+    NSOpenGLPFAAlphaSize = 11,
+    NSOpenGLPFADepthSize = 12,
+    NSOpenGLPFAStencilSize = 13,
+    NSOpenGLPFAAccumSize = 14,
+    NSOpenGLPFASampleBuffers = 55,
+    NSOpenGLPFASamples = 56,
+    NSOpenGLPFAMultisample = 59,
+    NSOpenGLPFAOpenGLProfile = 99,
+}
+enum : NSOpenGLPixelFormatAttribute
+{
+    NSOpenGLProfileVersionLegacy = 0x1000,
+    NSOpenGLProfileVersion3_2Core = 0x3200,
+}
+/// `kCGLPFADoubleBuffer` (CGLTypes.h), the same value as `NSOpenGLPFADoubleBuffer`.
+enum int kCGLPFADoubleBuffer = 5;
+// NSOpenGLContextParameter values
+enum : NSInteger
+{
+    NSOpenGLContextParameterSwapInterval = 222,
+    NSOpenGLContextParameterSurfaceOpacity = 236,
+}
 enum NSInteger NSModalResponseOK = 1;
 enum NSInteger NSModalResponseCancel = 0;
 enum NSUInteger NSButtonTypeSwitch = 3;
@@ -561,6 +591,7 @@ extern class NSView : NSResponder
     void setWantsLayer(BOOL b) @selector("setWantsLayer:");
     CALayer layer() @selector("layer");
     void setAlphaValue(CGFloat a) @selector("setAlphaValue:");
+    void setWantsBestResolutionOpenGLSurface(BOOL b) @selector("setWantsBestResolutionOpenGLSurface:");
     NSBitmapImageRep bitmapImageRepForCachingDisplayInRect(NSRect r) @selector("bitmapImageRepForCachingDisplayInRect:");
     void cacheDisplayInRect(NSRect r, NSBitmapImageRep rep) @selector("cacheDisplayInRect:toBitmapImageRep:");
     NSRect frame() @selector("frame");
@@ -590,6 +621,7 @@ extern class NSWindow : NSResponder
     /// The sheet shown on the window, or null.
     NSWindow attachedSheet() @selector("attachedSheet");
     BOOL isOpaque() @selector("isOpaque");
+    CGFloat backingScaleFactor() @selector("backingScaleFactor");
     /// The window's place, front to back, among the program's windows (0 is the frontmost).
     NSInteger orderedIndex() @selector("orderedIndex");
     NSScreen screen() @selector("screen");
@@ -665,6 +697,34 @@ extern class NSWindow : NSResponder
     BOOL canBecomeMainWindow() @selector("canBecomeMainWindow");
     NSRect constrainFrameRect(NSRect r, NSScreen s) @selector("constrainFrameRect:toScreen:");
     void sendEvent(NSEvent e) @selector("sendEvent:");
+}
+
+// ---------------------------------------------------------------------
+// OpenGL (Fl_Cocoa_Gl_Window_Driver.mm)
+// ---------------------------------------------------------------------
+
+extern class NSOpenGLPixelFormat : NSObject
+{
+    override static NSOpenGLPixelFormat alloc() @selector("alloc");
+    /// `attribs` ends with 0.
+    NSOpenGLPixelFormat initWithAttributes(const(NSOpenGLPixelFormatAttribute)* attribs)
+        @selector("initWithAttributes:");
+}
+
+extern class NSOpenGLContext : NSObject
+{
+    override static NSOpenGLContext alloc() @selector("alloc");
+    NSOpenGLContext initWithFormat(NSOpenGLPixelFormat format, NSOpenGLContext share)
+        @selector("initWithFormat:shareContext:");
+    static NSOpenGLContext currentContext() @selector("currentContext");
+    void makeCurrentContext() @selector("makeCurrentContext");
+    void clearDrawable() @selector("clearDrawable");
+    void setView(NSView view) @selector("setView:");
+    NSView view() @selector("view");
+    void update() @selector("update");
+    void flushBuffer() @selector("flushBuffer");
+    void setValues(const(int)* vals, NSInteger param) @selector("setValues:forParameter:");
+    void getValues(int* vals, NSInteger param) @selector("getValues:forParameter:");
 }
 
 // ---------------------------------------------------------------------

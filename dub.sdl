@@ -154,7 +154,7 @@ configuration "macos-default" {
     platforms "osx"
     targetType "staticLibrary"
     libs "z"
-    frameworks "Cocoa" "CoreText" "CoreGraphics" "CoreFoundation"
+    frameworks "Cocoa" "CoreText" "CoreGraphics" "CoreFoundation" "OpenGL"
 }
 
 // For a dub project that uses fldtk, selected with

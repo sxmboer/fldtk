@@ -21,6 +21,7 @@ selection), in these steps:
    Window menu), drag and drop, the native file chooser, enabling and
    disabling input methods, window icons, window shapes, then changing
    a shown window's border and trying the rest of what was ported.
+4. **Milestone 3**, in progress: OpenGL windows.
 
 ## Status
 
@@ -88,12 +89,19 @@ screen, Dvorak keyboard layout), built with LDC 1.43 and dub 1.42 (see
   through CoreText (fonts, sizes, rotation, accented characters), images
   (RGB with alpha), offscreens and `ImageSurface`, composite widgets
   (text editor, tree, browser), and window capture (`captureWindow()`);
-- `rdmd buildsamples.d` builds 152 of the 167 demo and test programs;
-  the other 15 are skipped with their reason (14 use OpenGL,
-  `list_visuals` is X11-only). Before the system menu bar, the 151 built
-  then all started, kept running, and closed without crashing with their
-  title bar's close button; `menubar` and `sudoku`, which use a
-  `SysMenuBar`, were started again after it.
+- OpenGL windows (`GlWindow` on `NSOpenGLContext`): a legacy (2.1)
+  context, drawing at the Retina scale (`useHighResGL()`, on by
+  default), FLTK widgets and `gl_draw()` text over the scene, resizing,
+  the swap interval, `mode()` on a shown window, a GL subwindow, and a
+  `modeOpengl3` window with a core profile (4.1 here) and FLTK's
+  transparent GL1 view above it for the widgets; the 14 OpenGL samples
+  start and keep running (`glut_test` ends by itself, as designed);
+- `rdmd buildsamples.d` builds 166 of the 167 demo and test programs;
+  `list_visuals` is skipped (X11-only). All 166 start; all but four
+  keep running (`animgifimage_play` and `animgifimage_resize` print
+  their usage, `shadow_variables` has an empty `main()`, `glut_test` ends
+  its tests). Before the system menu bar, the 151 then built all closed
+  without crashing with their title bar's close button.
 
 Tried by hand (the user, with the samples): the accent menu (holding a
 key, with `ApplePressAndHoldEnabled` on), the character palette, the
@@ -116,8 +124,12 @@ of different scales by the program itself (only dragging was tried);
 nested modal windows and non-modal windows; `dnd(true)` (local-only)
 drags, used by Fluid only.
 
-Not ported yet: OpenGL windows, printing and PDF output through
-Quartz, pen and touch input, Cairo, and Fluid on macOS.
+Not ported yet: printing and PDF output through Quartz, pen and touch
+input, Cairo, and Fluid on macOS. OpenGL windows are ported and were
+looked at by hand: `cube`, `fractals`, `glpuzzle`, `shape`, `CubeView`,
+`gl_text`, `OpenGL3test`, `OpenGL3_glut_test`, `gl_overlay` and
+`gl_image` draw and animate as they should, and a GL window stays
+sharp and sized when moved between the Retina screen and a 1x one.
 
 ## What was ported, and where
 
@@ -127,6 +139,7 @@ Quartz, pen and touch input, Cairo, and Fluid on macOS.
 | `src/drivers/Cocoa/Fl_Cocoa_Window_Driver.cxx`, `Fl_Cocoa_Screen_Driver.cxx` (screens, key names, compose, input method spot) | `fl.platform_macos` |
 | `src/Fl_get_key_mac.cxx` (the key code table, `Fl::get_key()`) | `fl.platform_macos` |
 | `src/Fl_MacOS_Sys_Menu_Bar.mm`, `src/drivers/Cocoa/Fl_MacOS_Sys_Menu_Bar_Driver.H`, `FL/mac.H`'s `Fl_Mac_App_Menu` (the system menu bar, the Window menu, the application menu's customization) | `fl.macos_sys_menu_bar`, with the `version (OSX)` overrides of `fl.sys_menu_bar`; `FLMenuItem` is in `fl.platform_macos` |
+| `src/drivers/Cocoa/Fl_Cocoa_Gl_Window_Driver.mm` (`NSOpenGLPixelFormat`, `NSOpenGLContext`, the GL1 context of a GL3 window) | the `version (OSX)` branch of `fl.gl_window_driver`, with `fl.platform_macos`'s handling of GL windows (drawn through their context, no view bitmap) |
 | `src/Fl_Native_File_Chooser_MAC.mm` (`NSOpenPanel`, `NSSavePanel`) | `fl.macos_native_file_chooser`, which `fl.native_file_chooser.NativeFileChooser` forwards to on macOS; `FLopenDelegate`, `FLsaveDelegate` and `FLHiddenFilesAction` are in `fl.platform_macos` |
 | `src/drivers/Quartz/Fl_Quartz_Graphics_Driver*.cxx`, `Fl_Font.H` | `fl.quartz_graphics_driver` |
 | `src/drivers/Quartz/Fl_Quartz_Image_Surface_Driver.cxx` | the `version (OSX)` offscreen block of `fl.draw` |
@@ -370,11 +383,31 @@ they were, now in the `version (OSX) else` branch.
 
 ### `widget.d`, `widget_surface.d`, `image_surface.d`
 
-- `Widget.asGlWindow()` only exists on GL platforms: there is no
-  `GlWindow` on macOS yet. Code calling it outside fldtk must be in a
-  `version` block on macOS.
-- `WidgetSurface`'s GL-window capture branch is compiled on GL platforms
+- `Widget.asGlWindow()` and `WidgetSurface`'s GL-window capture branch
+  exist on every platform since OpenGL is ported to macOS.
+
+### The OpenGL modules (`gl_window_driver.d`, `gl_window.d`, `gl.d`, `glew.d`, `gl_choice.d`, ...)
+
+- Every OpenGL module (`fl.opengl`, `fl.gl`, `fl.gl_window`,
+  `fl.gl_window_driver`, `fl.gl_choice`, `fl.gl_graphics_driver`,
+  `fl.gl_display_device`, `fl.glu`, `fl.glut`, `fl.glew`) is compiled on
+  macOS too (`version (OSX) version = FldtkGl;`, ...), as are the GL parts
+  of `core.d`, `widget.d` and `widget_surface.d`.
+- `fl.gl_window_driver`'s `switchToGl1()`/`switchBack()` take the window,
+  which the macOS version needs (it switches to the window's GL1
+  context); on Linux and Windows the window isn't used, and they still
+  detach and rebind the GL3 shader.
+- `GlWindow.mode()` on macOS follows `Fl_Cocoa_Gl_Window_Driver::mode_()`
+  (the shown window is kept, with a new context), and `GlWindow.show()`
+  calls the driver's `afterShow()` (FLTK's `after_show()`), on macOS
   only.
+- `fl.gl` has no bitmap fonts on macOS: text is drawn with textures, as
+  with FLTK's Cocoa driver. Its X11 branch is now `version (linux)`
+  instead of everything but Windows.
+- `fl.glew`'s functions resolve themselves at their first call on macOS,
+  where the OpenGL framework exports them: FLTK's samples don't call
+  `glewInit()` there (`<OpenGL/gl3.h>` instead of GLEW). Elsewhere
+  `glewInit()` is still required.
 - `ImageSurface`'s pixel-readback `image()` and `mask()` are shared by
   Windows and macOS (`version (PixelReadback)`); macOS has its own
   constructor driver, `translate()` and `offscreenValid()`.
@@ -487,6 +520,15 @@ Listed in `PORTING.md`'s `FL/mac.H` entry too:
 - The state of `enableIm()`/`disableIm()` (`im_enabled`, and the text
   input document last set, which FLTK keeps in its application
   delegate's `currentDoc`) is module state.
+- An OpenGL context (`GLContext`) is an `NSOpenGLContext` kept as a
+  `void*`, so that the type means the same thing in every module.
+- `GlWindow.capture()` reads the GL frame back with `glReadPixels()`
+  before the swap, as on the other platforms; FLTK's Cocoa driver
+  captures the window instead (`CGWindowListCreateImage()`), which needs
+  the Screen Recording permission.
+- A resize asked by the program updates the GL context after the view
+  took its new size (`viewDidResize:`), where FLTK calls
+  `Fl_Gl_Window::resize()` a second time.
 - The file panel's sheet completion handler is a block literal made by
   hand (`fl.macos_native_file_chooser.sheetDone_`, following clang's
   block ABI), since D can't write Objective-C blocks; FLTK writes
@@ -514,6 +556,12 @@ FLTK bugs fixed along the way:
 Observed on macOS and, as far as is known, the same in FLTK's own macOS
 driver, so left as it is:
 
+- **`gl_draw()` text needs a viewport the size of the window.** Its
+  texture is placed assuming the viewport is the window, as FLTK's
+  `display_texture()` does: after `GlWindow.ortho()`, which sets a much
+  larger viewport, the text lands outside the window.
+- **A `GlWindow`'s constructor ends its group**, as `Fl_Gl_Window`'s
+  does: call `begin()` before creating widgets to put in it.
 - **The save panel asks before replacing a file, even without
   `saveasConfirm`.** FLTK's save delegate answers
   `panel:userEnteredFilename:confirmed:` with the name behind a prefix,
@@ -576,6 +624,7 @@ What was checked, and how:
 | `docs/macos-checks/dnd.d` | 11 checks pass: through the window view's dragging methods, with a stand-in `NSDraggingInfo`: a text drop (`\r\n` turned into `\n`), a drop of two files (paths, one per line, `%20` decoded), a refusing widget (None, no drop), a drag leaving the window (`dndLeave`); with mouse events posted from another thread: selected text dragged from one `Input` to another, the source getting the release, `dnd()` returning before the drag ends |
 | `docs/macos-checks/popups.d` | 17 checks pass, with posted mouse and key events: a modal window is `modal()`, above the main window, which can't become key and ignores a click while the modal window takes one, and both are undone when it hides; a popup menu's window is in front of the main window and not key, Down then Return pick the first item, Escape picks nothing, the menu window goes; a tooltip shows when the mouse rests on its widget, above the main window and not key, and goes when the mouse leaves |
 | `docs/macos-checks/windows.d` | 13 checks pass: three windows stack in the order shown (`orderedIndex`), `show()` brings the first back to the front and key, `firstWindow()` follows; a window moved to the second screen is on it for fldtk and AppKit, keeps its size, and comes back; a subwindow moved and resized has the AppKit frame fldtk says, and follows its parent; an idle callback runs while the loop waits and stops once removed |
+| `docs/macos-checks/opengl.d` | 14 checks pass, reading frames back with `GlWindow.capture()`: a legacy 2.1 context, `pixelsPerUnit()` 2 on the Retina screen, the clear color, a child widget over the scene, `gl_draw()` text, a resize drawn at the new size, `swapInterval()`, `mode()` on the shown window (a new context), a GL subwindow in a plain window, a `modeOpengl3` window (a 4.1 core profile, its transparent GL1 view, the clear color) |
 | `docs/macos-checks/menu_items.d` | 17 checks pass, running items through AppKit: Hide (Cmd+H) hides the program, which comes back; Hide Others (Cmd+Option+H) and Show All have their actions; with "Prefer tabs: Always", the two windows are tabbed when shown, Move Tab To New Window takes one out; the tab items' enabled states before and after Merge All Windows; Show Next Tab and Show Previous Tab switch tabs, with the Window menu's checked entry following; Minimize |
 | `docs/macos-checks/images.d` | 11 checks pass, reading what the view draws: a `Bitmap` in the label color with its unset bits not drawn, a `Pixmap`'s color and its transparent part; `overlayRect()`'s dotted edges, gone after `overlayClear()`; a TIFF put on the clipboard with `sips` and `osascript`: `clipboardContains(clipboardImage)`, `paste()` delivering a 40 x 30 blue `RGBImage` |
 | `docs/macos-checks/shapes.d` | 12 checks pass (the last 4: a `Pixmap` shape; real clicks (`CGEventPost`) on the opaque part reaching the shaped window, on the transparent part the window below; the shadow on), reading what each shaped window's view draws (`cacheDisplayInRect:toBitmapImageRep:`): an RGBA disc shape removes the border, makes the window transparent, alpha 255 inside, 0 outside, partly transparent on the disc's soft edge; a `Bitmap` shape (left half); an RGB shape (white inside, black outside); the shape scaled when the window doubles in size |
@@ -593,12 +642,12 @@ The checks that use System Events need the Accessibility permission.
 
 ## Checks
 
-`docs/macos-checks/` holds sixteen check programs. Build and run each from
+`docs/macos-checks/` holds seventeen check programs. Build and run each from
 the fldtk folder, after `dub build`; for example:
 
     mkdir -p build
     ldc2 -Isource docs/macos-checks/widgets.d libfldtk.a -L-framework -LCocoa \
-        -L-framework -LCoreText -L-lz -of=build/check_widgets && build/check_widgets
+        -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_widgets && build/check_widgets
 
 The same command, with another name for `widgets`, runs the others (each
 program's header has it):
@@ -614,6 +663,7 @@ program's header has it):
 | `windows` | stacks three windows, moves one to the second screen and back, moves a subwindow, runs an idle callback; prints PASS or FAIL for each | the screen steps need two screens (skipped otherwise) |
 | `interaction` | drives the program through System Events: title bar buttons, typing, a dead key, Cmd+A, Cmd+C, Cmd+V, the wheel, and Cmd+Q last | needs the Accessibility permission; overwrites the clipboard; types into its own window: don't touch the keyboard or mouse; a tool that focuses the window under the cursor (AutoRaise, for example) must be stopped; types Cmd+Q only if it is the active program, so that it can't quit another |
 | `shapes` | shows windows shaped by an RGBA image, a `Bitmap`, an RGB image and a `Pixmap`, reads the alpha of what their views draw, clicks a shaped window; prints PASS or FAIL for each | needs the Accessibility permission; clicks with the real mouse: don't touch the mouse |
+| `opengl` | shows GL windows, reads back what they drew; prints PASS or FAIL for each | |
 | `menu_items` | runs the application menu's Hide and the Window menu's tab items through AppKit; prints PASS or FAIL for each | hides the program for a second; merges its windows into tabs |
 | `images` | draws a `Bitmap`, a `Pixmap` and the overlay rectangle, pastes an image from the clipboard; prints PASS or FAIL for each | replaces the clipboard with an image |
 | `icons` | gives windows icons and default icons, reads the title bar's document icon through AppKit; prints PASS or FAIL for each | takes about 8 seconds, during which a window goes fullscreen |
@@ -645,7 +695,7 @@ tests cover the same ground on macOS.
   rectangle, pasting images and more of the shapes were tried. What
   remains: CJK input and the few items left under "Status"'s "ported
   but not tried".
-- **Milestone 3:** OpenGL windows (`Fl_Cocoa_Gl_Window_Driver.mm`, the
-  14 skipped GL programs), printing and PDF through Quartz
+- **Milestone 3:** OpenGL windows are ported (`Fl_Cocoa_Gl_Window_Driver.mm`;
+  the 14 OpenGL samples build and start); still to do: printing and PDF through Quartz
   (`Fl_Cocoa_Printer_Driver.mm`), pen and touch input
   (`Fl_Cocoa_Pen_Driver.mm`), and Fluid on macOS.

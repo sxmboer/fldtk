@@ -21,7 +21,7 @@
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/dnd.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_dnd && build/check_dnd
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_dnd && build/check_dnd
 import core.attribute : selector;
 import core.thread : Thread;
 import core.time : msecs;

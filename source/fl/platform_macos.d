@@ -58,6 +58,8 @@ import fl.pixmap : Pixmap;
 import fl.rect : Rect;
 import fl.widget : Widget;
 import fl.overlay_window : OverlayWindow;
+import fl.gl_window : GlWindow;
+import glWindow = fl.gl_window;
 import fl.graphics_driver : currentDriver;
 import fldraw = fl.draw;
 import fl.core;
@@ -218,6 +220,46 @@ package(fl) string dString(NSString s)
 /// The FLTK scale (`Fl::screen_driver()->scale(0)`): macOS has one
 /// scale for all screens.
 private float scale0() { return screenScale(0); }
+
+// -- for fl.gl_window_driver (Fl_Cocoa_Gl_Window_Driver's uses of
+// Fl_Cocoa_Window_Driver) -----------------------------------------------
+
+/// The content view of shown window `win`, or null.
+package(fl) NSView contentViewOf(const(FlWindow) win)
+{
+    auto rec = recordFor(win);
+    return rec !is null ? rec.xid.contentView() : null;
+}
+
+/// Whether `win` is on a Retina display (`mapped_to_retina()`).
+package(fl) bool mappedToRetina(const(FlWindow) win)
+{
+    auto rec = recordFor(win);
+    return rec !is null && rec.mappedToRetina;
+}
+
+/// Whether `win` moved between displays of different resolutions since
+/// the last call (`changed_resolution()`, then `changed_resolution(false)`).
+package(fl) bool takeChangedResolution(const(FlWindow) win)
+{
+    auto rec = recordFor(win);
+    if (rec is null || !rec.changedResolution) return false;
+    rec.changedResolution = false;
+    return true;
+}
+
+/// The part of subwindow `win` inside its parents (`subRect()`), in
+/// FLTK units of `win`: false if it is all visible.
+package(fl) bool subRectOf(const(FlWindow) win, out CGRect r)
+{
+    auto rec = recordFor(win);
+    if (rec is null || !rec.hasSubRect) return false;
+    r = rec.subRect;
+    return true;
+}
+
+/// The FLTK scale of the screens (one for all on macOS).
+package(fl) float glScale() { return scale0(); }
 
 // ---------------------------------------------------------------------
 // The graphics driver
@@ -948,8 +990,11 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient, NSDraggingSource
         if (retval)
         {
             d.changedResolution = true;
-            resetAuxBitmap();
-            win.redraw();
+            if (cast(GlWindow) win is null)
+            {
+                resetAuxBitmap();
+                win.redraw();
+            }
         }
         return retval;
     }
@@ -993,6 +1038,13 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient, NSDraggingSource
                 if (d.waitForExpose) d.waitForExpose = 0;
                 d.hasDamageRegion = false;
                 win.clearDamage(damageAll);
+            }
+            if (auto glw = cast(GlWindow) win)
+            { // a GL window has no view bitmap: it draws through its GL context
+                throughDrawRect_ = true;
+                if (win.damage()) glWindow.flushGlWindow(glw);
+                throughDrawRect_ = false;
+                return;
             }
             CGContextRef destination = NSGraphicsContext.currentContext().CGContext();
             if (!auxBitmap) createAuxBitmap(destination, d.mappedToRetina);
@@ -1196,7 +1248,13 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient, NSDraggingSource
             cocoaKeyboardHandler(theEvent);
             inKeyEvent = true;
             needHandle = false;
-            inputContext().handleEvent(theEvent);
+            if (cast(GlWindow) focus() !is null)
+            { // ignore text input methods for GL windows
+                needHandle = true;
+                setEventText(theEvent.characters());
+            }
+            else
+                inputContext().handleEvent(theEvent);
             if (needHandle) dispatch(Event.keyDown, window);
             inKeyEvent = false;
         });
@@ -1472,7 +1530,10 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             if (window is null) return;
             if (window.parent() is null) startingMovedWindow_ = window;
             auto view = cast(FLView) nsw.contentView();
-            view.didViewResolutionChange();
+            if (view.didViewResolutionChange())
+            { // necessary with macOS 10.14.2 and later
+                if (cast(GlWindow) window !is null && useHighResGL()) view.setNeedsDisplay(true);
+            }
             if (window is startingMovedWindow_)
             {
                 // we update 'main_screen_height' here because it's wrong just after screen config changes
@@ -1527,8 +1588,23 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             }
             d.viewResized = false;
             updateEventXY(nsw);
-            view.resetAuxBitmap();
-            window.redraw();
+            if (auto glw = cast(GlWindow) window)
+            {
+                // FLTK calls Fl_Gl_Window::resize() here when the program
+                // resized the window (through_resize), which updates the GL
+                // context now that the view has its new size; fldtk's
+                // Window.resize() already ran, so only the update is left
+                if (d.throughResize)
+                {
+                    import glWindowDriver = fl.gl_window_driver;
+                    glWindowDriver.resize(glw, glw.w(), glw.h());
+                }
+            }
+            else
+            {
+                view.resetAuxBitmap();
+                window.redraw();
+            }
             if (window.parent() is null && window.border() && window.isResizable())
             {
                 if (nsw.isZoomed() && !window.fullscreenActive()) window.setMaximizedFlag();
@@ -3069,6 +3145,9 @@ package(fl) void makeCurrent(FlWindow win)
     releaseContext();
     auto i = recordFor(win);
     if (i is null) return;
+    // a GL window draws through its GL context, not into a view bitmap:
+    // Fl_Gl_Window::make_current() doesn't call Fl_Window::make_current()
+    if (cast(GlWindow) win !is null) return;
     currentXid_ = i.xid;
     quartzDriver_.highResolution(i.mappedToRetina);
 
@@ -3144,6 +3223,11 @@ private void drawWindow(FlWindow win)
 /// display, which sends it `drawRect:`.
 private void flushWindow(WindowRecord* rec)
 {
+    if (auto glw = cast(GlWindow) rec.widget)
+    { // a GL window draws through its GL context (Fl_Window_Driver::flush())
+        glWindow.flushGlWindow(glw);
+        return;
+    }
     throughFlush_ = true;
     NSView view = rec.xid.contentView();
     view.display();

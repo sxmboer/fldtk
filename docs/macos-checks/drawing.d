@@ -8,7 +8,7 @@
 // docs/MACOS_PORT.md's "Checks"):
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/drawing.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_drawing && build/check_drawing
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_drawing && build/check_drawing
 import fl;
 import fl.draw;
 import fl.png_image : writePng;

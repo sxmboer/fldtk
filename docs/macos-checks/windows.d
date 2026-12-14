@@ -13,7 +13,7 @@
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/windows.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_windows && build/check_windows
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_windows && build/check_windows
 import std.format : format;
 import std.math : abs;
 import std.stdio;

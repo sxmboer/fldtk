@@ -806,11 +806,11 @@ What differs from Linux:
   dropped on widgets, text dragged with `dnd()`), the native file
   chooser (`NativeFileChooser` shows `NSOpenPanel`/`NSSavePanel`), window
   icons (the title bar's document icon), window shapes, `border()` on a
-  shown window, and drawing, text and
+  shown window, OpenGL windows (`GlWindow`, legacy and 3.2+ core
+  profiles), and drawing, text and
   images through Quartz and CoreText, offscreens and `ImageSurface`
   included.
-- **Not yet**: OpenGL windows (the OpenGL demos are skipped), printing,
-  pen and touch input, and Cairo. Fluid isn't built on macOS yet either.
+- **Not yet**: printing, pen and touch input, and Cairo. Fluid isn't built on macOS yet either.
 - **Shortcuts use Command**: `stateCommand` is the Command key and
   `stateControl` the Control key, as in FLTK on macOS, and shortcut labels
   read ⌘, ⌥, ⇧ and ⌃.
@@ -818,7 +818,7 @@ What differs from Linux:
 **Building your own program.** With libfldtk.a built, from the fldtk
 folder:
 
-    ldc2 -Isource example.d libfldtk.a -L-framework -LCocoa -L-framework -LCoreText -L-lz
+    ldc2 -Isource example.d libfldtk.a -L-framework -LCocoa -L-framework -LCoreText -L-framework -LOpenGL -L-lz
 
 A dub project depending on fldtk (`dependency "fldtk" path="..."`) gets
 the library and the frameworks from fldtk's `macos-default`

@@ -7,7 +7,7 @@
 // docs/MACOS_PORT.md's "Checks"):
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/widgets.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_widgets && build/check_widgets
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_widgets && build/check_widgets
 import fl;
 import fl.png_image : writePng;
 import fl.draw : fl_font, width, height, descent;

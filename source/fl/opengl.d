@@ -17,9 +17,9 @@
  * `fl.gl_window_driver`'s GLX-backed X11 implementation and its
  * WGL-backed Windows one equally. Wayland's GL story is EGL-based and
  * genuinely different, so it's out of scope until this port has a
- * Wayland driver at all; Cocoa is out of scope like the rest of this
- * port's macOS-untested code (see `CONVENTIONS.md`'s own "Platform scope"
- * section).
+ * Wayland driver at all. On macOS (`version (OSX)`) the OpenGL
+ * framework exports the same functions (`extern (System)` is plain C
+ * there), for `fl.gl_window_driver`'s NSOpenGL implementation.
  *
  * `extern (System)` rather than `extern (C)`: real `GL/gl.h` declares
  * every function `WINGDIAPI ... APIENTRY` on Windows, where `APIENTRY`
@@ -37,6 +37,7 @@ module fl.opengl;
 
 version (linux) version = FldtkGl;
 version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 version (FldtkGl):
 

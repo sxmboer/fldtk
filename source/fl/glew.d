@@ -49,13 +49,15 @@
  * add more the same way (a variable, a `resolve()` line in `glewInit()`,
  * a wrapper) if a future sample needs one.
  *
- * Linux and Windows (`version (linux)`/`version (Windows)`), matching
- * fl.xlib/fl.opengl/fl.glx/fl.glu.
+ * Linux, Windows and macOS. On macOS the functions resolve themselves
+ * at their first call (see `osxResolve()`), as FLTK's samples call them
+ * there without a loader.
  */
 module fl.glew;
 
 version (linux) version = FldtkGlew;
 version (Windows) version = FldtkGlew;
+version (OSX) version = FldtkGlew;
 
 version (FldtkGlew):
 
@@ -165,66 +167,86 @@ private extern (System) __gshared
     void function(GLuint program, GLuint index, const(GLchar)* name) __glewBindAttribLocation;
 }
 
-// ---- Thin D wrapper functions (shared -- identical on both platforms) ----
+// ---- Thin D wrapper functions (shared by every platform) ----
 
-GLuint glCreateShader(GLenum type) { return __glewCreateShader(type); }
+/// On macOS the OpenGL framework exports every OpenGL function, and FLTK's
+/// samples call them without a loader (`<OpenGL/gl3.h>`, no `glewInit()`
+/// under `__APPLE__`): the pointers are resolved by the first call
+/// instead, so that code works unchanged. `glewInit()` may still be
+/// called. Elsewhere this does nothing: `glewInit()` must be called once
+/// a context is current.
+private void osxResolve()
+{
+    version (OSX)
+    {
+        static bool resolved;
+        if (!resolved)
+        {
+            resolved = true;
+            glewInit();
+        }
+    }
+}
+
+
+GLuint glCreateShader(GLenum type) { osxResolve(); return __glewCreateShader(type); }
 void glShaderSource(GLuint shader, GLsizei count, const(GLchar*)* string_, const(GLint)* length)
 {
-    __glewShaderSource(shader, count, string_, length);
+    osxResolve(); __glewShaderSource(shader, count, string_, length);
 }
-void glCompileShader(GLuint shader) { __glewCompileShader(shader); }
-GLuint glCreateProgram() { return __glewCreateProgram(); }
-void glAttachShader(GLuint program, GLuint shader) { __glewAttachShader(program, shader); }
-void glLinkProgram(GLuint program) { __glewLinkProgram(program); }
-void glUseProgram(GLuint program) { __glewUseProgram(program); }
-void glDeleteShader(GLuint shader) { __glewDeleteShader(shader); }
-void glGetShaderiv(GLuint shader, GLenum pname, GLint* param) { __glewGetShaderiv(shader, pname, param); }
+void glCompileShader(GLuint shader) { osxResolve(); __glewCompileShader(shader); }
+GLuint glCreateProgram() { osxResolve(); return __glewCreateProgram(); }
+void glAttachShader(GLuint program, GLuint shader) { osxResolve(); __glewAttachShader(program, shader); }
+void glLinkProgram(GLuint program) { osxResolve(); __glewLinkProgram(program); }
+void glUseProgram(GLuint program) { osxResolve(); __glewUseProgram(program); }
+void glDeleteShader(GLuint shader) { osxResolve(); __glewDeleteShader(shader); }
+void glGetShaderiv(GLuint shader, GLenum pname, GLint* param) { osxResolve(); __glewGetShaderiv(shader, pname, param); }
 void glGetShaderInfoLog(GLuint shader, GLsizei bufSize, GLsizei* length, GLchar* infoLog)
 {
-    __glewGetShaderInfoLog(shader, bufSize, length, infoLog);
+    osxResolve(); __glewGetShaderInfoLog(shader, bufSize, length, infoLog);
 }
-void glGetProgramiv(GLuint program, GLenum pname, GLint* param) { __glewGetProgramiv(program, pname, param); }
+void glGetProgramiv(GLuint program, GLenum pname, GLint* param) { osxResolve(); __glewGetProgramiv(program, pname, param); }
 void glGetProgramInfoLog(GLuint program, GLsizei bufSize, GLsizei* length, GLchar* infoLog)
 {
-    __glewGetProgramInfoLog(program, bufSize, length, infoLog);
+    osxResolve(); __glewGetProgramInfoLog(program, bufSize, length, infoLog);
 }
-void glGenVertexArrays(GLsizei n, GLuint* arrays) { __glewGenVertexArrays(n, arrays); }
-void glBindVertexArray(GLuint array) { __glewBindVertexArray(array); }
-void glGenBuffers(GLsizei n, GLuint* buffers) { __glewGenBuffers(n, buffers); }
-void glBindBuffer(GLenum target, GLuint buffer) { __glewBindBuffer(target, buffer); }
+void glGenVertexArrays(GLsizei n, GLuint* arrays) { osxResolve(); __glewGenVertexArrays(n, arrays); }
+void glBindVertexArray(GLuint array) { osxResolve(); __glewBindVertexArray(array); }
+void glGenBuffers(GLsizei n, GLuint* buffers) { osxResolve(); __glewGenBuffers(n, buffers); }
+void glBindBuffer(GLenum target, GLuint buffer) { osxResolve(); __glewBindBuffer(target, buffer); }
 void glBufferData(GLenum target, GLsizeiptr size, const(void)* data, GLenum usage)
 {
-    __glewBufferData(target, size, data, usage);
+    osxResolve(); __glewBufferData(target, size, data, usage);
 }
 void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const(void)* data)
 {
-    __glewBufferSubData(target, offset, size, data);
+    osxResolve(); __glewBufferSubData(target, offset, size, data);
 }
 void glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void* data)
 {
-    __glewGetBufferSubData(target, offset, size, data);
+    osxResolve(); __glewGetBufferSubData(target, offset, size, data);
 }
-void glEnableVertexAttribArray(GLuint index) { __glewEnableVertexAttribArray(index); }
+void glEnableVertexAttribArray(GLuint index) { osxResolve(); __glewEnableVertexAttribArray(index); }
 void glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized,
     GLsizei stride, const(void)* pointer)
 {
-    __glewVertexAttribPointer(index, size, type, normalized, stride, pointer);
+    osxResolve(); __glewVertexAttribPointer(index, size, type, normalized, stride, pointer);
 }
 void glVertexAttrib3f(GLuint index, GLfloat x, GLfloat y, GLfloat z)
 {
-    __glewVertexAttrib3f(index, x, y, z);
+    osxResolve(); __glewVertexAttrib3f(index, x, y, z);
 }
-GLint glGetUniformLocation(GLuint program, const(GLchar)* name) { return __glewGetUniformLocation(program, name); }
-GLint glGetAttribLocation(GLuint program, const(GLchar)* name) { return __glewGetAttribLocation(program, name); }
+GLint glGetUniformLocation(GLuint program, const(GLchar)* name) { osxResolve(); return __glewGetUniformLocation(program, name); }
+GLint glGetAttribLocation(GLuint program, const(GLchar)* name) { osxResolve(); return __glewGetAttribLocation(program, name); }
 void glUniform2fv(GLint location, GLsizei count, const(GLfloat)* value)
 {
-    __glewUniform2fv(location, count, value);
+    osxResolve(); __glewUniform2fv(location, count, value);
 }
 void glBindFragDataLocation(GLuint program, GLuint colorNumber, const(GLchar)* name)
 {
-    __glewBindFragDataLocation(program, colorNumber, name);
+    osxResolve(); __glewBindFragDataLocation(program, colorNumber, name);
 }
 void glBindAttribLocation(GLuint program, GLuint index, const(GLchar)* name)
 {
-    __glewBindAttribLocation(program, index, name);
+    osxResolve(); __glewBindAttribLocation(program, index, name);
 }

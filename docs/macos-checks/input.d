@@ -9,7 +9,7 @@
 // docs/MACOS_PORT.md's "Checks"):
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/input.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_input && build/check_input
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_input && build/check_input
 import core.attribute : selector;
 import fl;
 import fl.cocoa : NSPoint, NSObject, NSString, NSApplication, NSUInteger, NSInteger, NSTimeInterval,

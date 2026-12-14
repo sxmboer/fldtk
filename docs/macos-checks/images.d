@@ -16,7 +16,7 @@
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/images.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_images && build/check_images
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_images && build/check_images
 import std.file : remove, write;
 import std.format : format;
 import std.process : execute;

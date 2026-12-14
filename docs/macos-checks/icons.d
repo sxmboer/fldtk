@@ -8,7 +8,7 @@
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/icons.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_icons && build/check_icons
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_icons && build/check_icons
 import std.format : format;
 import std.stdio;
 import std.string : fromStringz;

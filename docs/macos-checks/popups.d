@@ -17,7 +17,7 @@
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/popups.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_popups && build/check_popups
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_popups && build/check_popups
 import std.format : format;
 import std.stdio;
 import std.string : toStringz;

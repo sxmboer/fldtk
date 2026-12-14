@@ -215,7 +215,8 @@
 module fl.core;
 
 version (linux) version = FldtkGl;
-version (Windows) version = FldtkGl; // no OpenGL on macOS yet
+version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 import fl.enumerations : CallbackReason, Boxtype, Event, Keysym, EventState, GesturePhase,
     button, keyMask, stateShift, stateCtrl, stateCommand, stateAlt, stateMeta,

@@ -85,6 +85,7 @@ module fl.glut;
 
 version (linux) version = FldtkGlut;
 version (Windows) version = FldtkGlut;
+version (OSX) version = FldtkGlut;
 
 version (FldtkGlut):
 

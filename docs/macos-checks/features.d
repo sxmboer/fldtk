@@ -13,7 +13,7 @@
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/features.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_features && build/check_features
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_features && build/check_features
 import core.thread : Thread;
 import core.time : msecs;
 import std.format : format;

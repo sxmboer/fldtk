@@ -7,7 +7,7 @@
 // docs/MACOS_PORT.md's "Checks"):
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/closing.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_closing && build/check_closing
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_closing && build/check_closing
 import fl;
 import std.stdio;
 

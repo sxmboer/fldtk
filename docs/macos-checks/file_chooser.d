@@ -26,7 +26,7 @@
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/file_chooser.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_file_chooser && build/check_file_chooser
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_file_chooser && build/check_file_chooser
 import core.attribute : selector;
 import std.file : exists, mkdirRecurse, rmdirRecurse, write;
 import std.format : format;

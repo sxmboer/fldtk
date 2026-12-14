@@ -35,7 +35,8 @@
 module fl.widget_surface;
 
 version (linux) version = FldtkGl;
-version (Windows) version = FldtkGl; // no OpenGL on macOS yet
+version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 import fl.image_surface : SurfaceDevice, ImageSurface;
 import fl.graphics_driver : GraphicsDriver;

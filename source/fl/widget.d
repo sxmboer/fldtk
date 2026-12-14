@@ -66,7 +66,8 @@
 module fl.widget;
 
 version (linux) version = FldtkGl;
-version (Windows) version = FldtkGl; // no OpenGL on macOS yet
+version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 import std.typecons : Rebindable;
 import std.utf : decode;

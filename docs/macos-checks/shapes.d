@@ -16,7 +16,7 @@
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
 //   ldc2 -Isource docs/macos-checks/shapes.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-lz -of=build/check_shapes && build/check_shapes
+//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_shapes && build/check_shapes
 import std.format : format;
 import std.math : sqrt;
 import std.stdio;

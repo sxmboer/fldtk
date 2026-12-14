@@ -127,25 +127,9 @@ enum string[string] skipWindows = [
     "list_visuals": "dumps real X11 Visuals (Xlib-only, no Windows equivalent)",
 ];
 
-/// Programs not built on macOS, with the reason: the backend is milestone 1
-/// of the port (no OpenGL, no system menu bar yet).
+/// Programs not built on macOS, with the reason.
 enum string[string] skipMacOS = [
     "list_visuals": "dumps real X11 Visuals (Xlib-only, no macOS equivalent)",
-    "cube": "uses OpenGL, not ported to macOS yet",
-    "fullscreen": "uses OpenGL, not ported to macOS yet",
-    "fractals": "uses OpenGL, not ported to macOS yet",
-    "gl_overlay": "uses OpenGL, not ported to macOS yet",
-    "CubeView": "uses OpenGL, not ported to macOS yet",
-    "CubeViewUI": "uses OpenGL, not ported to macOS yet",
-    "glut_test": "uses OpenGL, not ported to macOS yet",
-    "gl_text": "uses OpenGL, not ported to macOS yet",
-    "gl_capture": "uses OpenGL, not ported to macOS yet",
-    "glpuzzle": "uses OpenGL, not ported to macOS yet",
-    "gl_image": "uses OpenGL, not ported to macOS yet",
-    "shape": "uses OpenGL, not ported to macOS yet",
-    "unittests": "uses OpenGL, not ported to macOS yet",
-    "OpenGL3_glut_test": "uses OpenGL, not ported to macOS yet",
-    "OpenGL3test": "uses OpenGL, not ported to macOS yet",
 ];
 
 /// Binary names that deliberately differ from the name of the .d file
@@ -522,7 +506,8 @@ int main(string[] args)
                 ];
             else version (OSX)
                 // the static library, then the frameworks dub.sdl names
-                linkFlags = [libPath, "-L-framework", "-LCocoa", "-L-framework", "-LCoreText", "-L-lz"];
+                linkFlags = [libPath, "-L-framework", "-LCocoa", "-L-framework", "-LCoreText",
+                    "-L-framework", "-LOpenGL", "-L-lz"];
             else
             {
                 // A release binary lands in build/release, next to
