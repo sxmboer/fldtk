@@ -169,6 +169,7 @@ public import fl.markdown_view;
 public import fl.markdown_editor;
 public import fl.markdown_dialog;
 public import fl.terminal;
+public import fl.interactive_terminal;
 public import fl.opengl;
 public import fl.glu;
 public import fl.glew;

@@ -2140,6 +2140,43 @@ strikeout) and cursor control.
   the font again and, if the metrics changed, fits the display rows and
   columns to the real ones (`smoke-tests/terminal_before_show.d`).
 
+### `InteractiveTerminal` (fldtk addition)
+
+**Status:** Partial — `fl.interactive_terminal`; Linux and macOS only
+(not an FLTK class)
+
+A `Terminal` that runs a program on a pseudo-terminal, so shells and
+full-screen terminal programs see a real terminal. It replaces
+ddn-fltk's `startInteractive()`, which used a C++ shim.
+
+- `startInteractive(exePath, args = [], env = null, discardStderr = false)`
+  starts the program with `forkpty()`, at the display's rows and columns,
+  stopping one already running. A path without `/` is searched in `PATH`
+  (`env`'s if given, else this process's, else
+  `/usr/local/bin:/usr/bin:/bin`);
+  `env` replaces the whole environment; `discardStderr` sends standard
+  error to `/dev/null`.
+- Output is read when the pseudo-terminal has data (`fl.core.addFd()`),
+  with no polling timer. ANSI escape sequences go through `Terminal`.
+- Typed text and pastes go to the program; the arrows, Home, End and
+  Delete are sent as VT100/xterm sequences. `sendInput()` writes to the program directly.
+- On macOS, Command shortcuts stay with `Terminal` (Cmd+C copies,
+  Cmd+V pastes into the program) and Ctrl keys go to the program. On
+  Linux, where `stateCommand` is Ctrl, every key goes to the program.
+- Resizing the widget resizes the pseudo-terminal (`TIOCSWINSZ`, so the
+  program gets `SIGWINCH`).
+- `stopInteractive()` sends `SIGTERM`, waits up to 50 ms while reading the
+  program's output (an exiting program waits for its terminal output to
+  be read), then sends `SIGKILL` and closes the pseudo-terminal. The
+  destructor calls it, except during garbage collection.
+- `running()`, `exitStatus()` (the exit code, or 128 + the signal) and the
+  `onExit` delegate, called when the program ends on its own (not after
+  `stopInteractive()`).
+- Windows: `startInteractive()` throws; ConPTY isn't used.
+- Linux: `forkpty()` is in glibc 2.34 and later; older systems need
+  `-lutil`. Checked by cross-compiling only; the run checks are
+  macOS's (`docs/macos-checks/interactive_terminal.d`).
+
 ## Valuators
 
 ### `FL/Fl_Valuator.H`
