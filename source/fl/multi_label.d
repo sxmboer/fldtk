@@ -128,8 +128,8 @@ unittest
     resetForTest();
 
     auto ml = new MultiLabel();
-    ml.textA = "AB"; // 2 chars -> headless fallback width 2*6 = 12
-    ml.textB = "XYZ"; // 3 chars -> headless fallback width 3*6 = 18
+    ml.textA = "AB";
+    ml.textB = "XYZ";
 
     auto b = new Box(Boxtype.noBox, 0, 0, 100, 20, null);
     ml.label(b);
@@ -137,10 +137,20 @@ unittest
     assert(b.labeltype() == Labeltype.multiLabel);
     assert(b.labelMulti() is ml);
 
+    // Each part measured alone, as a plain label in the same font. The
+    // widths come from the platform: without an X display (Linux), the
+    // headless fallback (6 per character, so 12 and 18); on macOS and
+    // Windows, which measure text without a display, the real font's.
+    int wA, hA, wB, hB;
+    auto plain = new Box(Boxtype.noBox, 0, 0, 100, 20, "AB");
+    plain.measureLabel(wA, hA);
+    plain.label("XYZ");
+    plain.measureLabel(wB, hB);
+
     int w, h;
     b.measureLabel(w, h);
-    assert(w == 12 + 18);
-    assert(h == b.labelsize() + 4); // headless fl_height() fallback
+    assert(w == wA + wB); // the parts side by side
+    assert(h == (hA > hB ? hA : hB)); // as high as the higher one
 
     b.draw(); // headless-safe: just confirm it doesn't throw
 
@@ -159,20 +169,29 @@ unittest
     FlGroup.current(null);
 
     auto inner = new MultiLabel();
-    inner.textA = "CD"; // 2 chars -> 12px
-    inner.textB = "E"; // 1 char -> 6px
+    inner.textA = "CD";
+    inner.textB = "E";
 
     auto outer = new MultiLabel();
-    outer.textA = "AB"; // 2 chars -> 12px
+    outer.textA = "AB";
     outer.typeB = Labeltype.multiLabel;
     outer.multiB = inner;
 
     auto b = new Box(Boxtype.noBox, 0, 0, 100, 20, null);
     outer.label(b);
 
+    // each text measured alone, as in the test above
+    int wAB, wCD, wE, ph;
+    auto plain = new Box(Boxtype.noBox, 0, 0, 100, 20, "AB");
+    plain.measureLabel(wAB, ph);
+    plain.label("CD");
+    plain.measureLabel(wCD, ph);
+    plain.label("E");
+    plain.measureLabel(wE, ph);
+
     int w, h;
     b.measureLabel(w, h);
-    assert(w == 12 + (12 + 6)); // outer.textA + (inner.textA + inner.textB)
+    assert(w == wAB + (wCD + wE)); // outer.textA + (inner.textA + inner.textB)
 
     b.draw(); // headless-safe: just confirm it doesn't throw
 
@@ -213,14 +232,19 @@ unittest
     auto ml = new MultiLabel();
     ml.textA = ""; // image-only part
     ml.imageA = new Bitmap([0, 0, 0, 0, 0, 0, 0, 0], 8, 8);
-    ml.textB = "X"; // 1 char -> headless fallback width 6
+    ml.textB = "X";
 
     auto b = new Box(Boxtype.noBox, 0, 0, 100, 20, null);
     ml.label(b);
 
+    // "X" measured alone, as in the first test
+    int wX, hX;
+    auto plain = new Box(Boxtype.noBox, 0, 0, 100, 20, "X");
+    plain.measureLabel(wX, hX);
+
     int w, h;
     b.measureLabel(w, h);
-    assert(w == 8 + 6); // imageA's real width (8px) + textB's width
+    assert(w == 8 + wX); // imageA's real width (8px) + textB's width
     assert(h >= 8); // imageA's real height (8px) contributes for real
 
     b.draw(); // headless-safe: just confirm it doesn't throw

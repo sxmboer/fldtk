@@ -6862,6 +6862,22 @@ unittest
 
 unittest
 {
+    // The modifier names are the defaults: opening the display on macOS
+    // (an earlier test may have) replaces them with the symbols FLTK's
+    // Cocoa driver uses (U+2303 for Ctrl, ...).
+    auto saved = [flLocalCtrl, flLocalAlt, flLocalShift, flLocalMeta];
+    scope (exit)
+    {
+        flLocalCtrl = saved[0];
+        flLocalAlt = saved[1];
+        flLocalShift = saved[2];
+        flLocalMeta = saved[3];
+    }
+    flLocalCtrl = "Ctrl";
+    flLocalAlt = "Alt";
+    flLocalShift = "Shift";
+    flLocalMeta = "Meta";
+
     // fl_shortcut_label(0) is always "" (0 means "no shortcut").
     assert(fl_shortcut_label(0) == "");
 
@@ -7574,7 +7590,10 @@ unittest
 
     screenScale(0, 1.0f); // restore the default for other tests
 
-    assert(screenScalingSupported() == 2); // real per-screen support now
+    // 2: a scale per screen; 1 on macOS, one scale for every screen, as
+    // with FLTK's Cocoa driver
+    version (OSX) assert(screenScalingSupported() == 1);
+    else assert(screenScalingSupported() == 2);
 }
 
 unittest

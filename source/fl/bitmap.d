@@ -274,6 +274,13 @@ unittest
     // end of every draw() call -- exercising the real "what size did
     // draw() decide to cache at" decision without needing a display.
     scope (exit) fl.core.currentScale(1.0f); // don't leak into other tests
+    // The recache under test is fl.draw's own: a resolution-independent
+    // driver (Quartz, current once an earlier test opened the display on
+    // macOS) draws the bitmap at its own size and never recaches.
+    import graphicsDriver = fl.graphics_driver;
+    auto savedDriver = graphicsDriver.currentDriver;
+    graphicsDriver.currentDriver = null;
+    scope (exit) graphicsDriver.currentDriver = savedDriver;
 
     auto bm = new Bitmap([0xFF], 8, 1); // 8x1 native size
 

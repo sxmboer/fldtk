@@ -3481,6 +3481,12 @@ unittest
     // needed to actually distinguish "scaled once" from "scaled twice"
     // ((0,0) scaled any number of times is still (0,0)).
     scope (exit) currentScale(1.0f); // don't leak into other tests
+    // The scaling under test is fl.draw's own: a driver that takes
+    // unscaled vertices (Quartz, current once an earlier test opened the
+    // display on macOS) would get the points unscaled.
+    auto savedDriver = currentDriver;
+    currentDriver = null;
+    scope (exit) currentDriver = savedDriver;
     loadIdentity();
     currentScale(2.0f);
 
@@ -9759,6 +9765,9 @@ unittest
     assert(fl_color() == white);
 }
 
+// The X11 backend's text placeholders: on macOS and Windows, text is
+// measured with the real fonts, which need no display.
+version (linux)
 unittest
 {
     // Headless (no display_): fl_font() resolves to a cached null
@@ -9777,6 +9786,9 @@ unittest
     assert(descent() == 4);
 }
 
+// The X11 backend's text placeholders: on macOS and Windows, text is
+// measured with the real fonts, which need no display.
+version (linux)
 unittest
 {
     // fl_measure() composes width()/height() per '\n'-separated
@@ -9795,6 +9807,9 @@ unittest
     assert(w == cast(int)(6 * 6.0 + 0.5) && h == 2 * (14 + 4));
 }
 
+// The X11 backend's text placeholders: on macOS and Windows, text is
+// measured with the real fonts, which need no display.
+version (linux)
 unittest
 {
     // wrapLine(): headless-safe, same 6px/byte placeholder as above --
@@ -9829,6 +9844,9 @@ unittest
     assert(wrapped("", 40) == [""]);
 }
 
+// The X11 backend's text placeholders: on macOS and Windows, text is
+// measured with the real fonts, which need no display.
+version (linux)
 unittest
 {
     // fl_measure()'s in/out wrap-width parameter: presetting w wraps

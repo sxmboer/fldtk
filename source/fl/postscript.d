@@ -1618,6 +1618,11 @@ class EpsFileSurface : WidgetSurface
     /// caller didn't already call `close()` explicitly.
     ~this()
     {
+        import core.memory : GC;
+
+        // close() writes through the driver, another GC object, which the
+        // collector may have finalized first (see CONVENTIONS.md)
+        if (GC.inFinalizer()) return;
         if (!closed_) close();
     }
 
@@ -1929,6 +1934,9 @@ unittest
     {
         auto f = File(path, "wb"); // binary: see EpsFileSurface's own doc comment on why
         auto surf = new EpsFileSurface(200, 150, f);
+        // the driver drawing for the display: none on Linux without Cairo,
+        // the GDI or Quartz driver once the display is open
+        auto before = graphicsDriver.currentDriver;
         SurfaceDevice.pushCurrent(surf);
         assert(graphicsDriver.currentDriver !is null);
 
@@ -1942,7 +1950,7 @@ unittest
         fldraw.fl_polygon(10, 100, 40, 140, 10, 140);
 
         SurfaceDevice.popCurrent();
-        assert(graphicsDriver.currentDriver is null); // back to native
+        assert(graphicsDriver.currentDriver is before); // back to the display's
 
         surf.close();
     }

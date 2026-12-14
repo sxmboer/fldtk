@@ -465,6 +465,41 @@ they were, now in the `version (OSX) else` branch.
 
 ## Bugs found after the idiomatic pass
 
+- **`dub test` failed on macOS, then crashed.** It had never been run on
+  macOS. Run module by module, the tests showed four kinds of causes:
+  - *A real bug, on every platform:* `SvgFileSurface`'s and
+    `EpsFileSurface`'s destructors called `close()`, which writes through
+    the surface's driver, even from the garbage collector, which may
+    have finalized the driver first. The crash in `markdown_view`'s test
+    was that: a collection during its allocations finalized the
+    `EpsFileSurface` that `postscript`'s failed test had left open. The
+    destructors now skip `close()` in a finalizer
+    (`GC.inFinalizer()`, as `CONVENTIONS.md` asks).
+  - *State left by earlier tests:* once a test opens the display,
+    `fl.graphics_driver.currentDriver` is the Quartz driver and the
+    modifier names are FLTK's Cocoa symbols (U+2303 for Ctrl, ...). The
+    tests of `svg_file_surface` and `postscript` asserted that popping
+    their surface left no driver ("back to native", true on Linux
+    without Cairo); they now assert it leaves the one before. The tests
+    of `fl_gap()`'s scaling (`draw.d`) and of `Bitmap`'s recaching
+    (`bitmap.d`), which test `fl.draw`'s own code, run with no driver,
+    and the `fl_shortcut_label()` test with the default names; each
+    puts back what was there. Each of these passed when its module ran
+    alone.
+  - *Linux's headless text metrics:* four `draw.d` tests check the X11
+    backend's placeholders for text without a display (6 per
+    character, size + 4). macOS and Windows measure text with the real
+    fonts, which need no display, so those tests are `version (linux)`.
+    `multi_label.d`'s three tests built on the same numbers; they now
+    compare a `MultiLabel`'s size with its parts measured alone, which
+    holds on every platform.
+  - *A real platform difference:* `screenScalingSupported()` is 1 on
+    macOS (one scale for every screen, as with FLTK's Cocoa driver), 2
+    elsewhere; the test has a `version (OSX)` branch.
+  `dub test` now passes on macOS: 137 modules. The Linux, Windows and
+  macOS semantic checks with `-unittest` still give 0 errors; the tests
+  weren't run on Linux or Windows.
+
 - **Window-less events never reached the handlers (`addHandler()`).**
   The platform modules send `Event.appActivate`, `appDeactivate` and
   `screenConfigurationChanged` with no window, as FLTK's do
@@ -487,10 +522,10 @@ they were, now in the `version (OSX) else` branch.
   given the handlers events FLTK doesn't. Every handler fldtk and its
   samples install checks the event type, so none behaves differently;
   Fluid's auto-mergeback now runs when Fluid is activated, as in FLTK.
-  A unittest in `core.d` covers it. `dub test` on macOS fails as before
-  the change (in `svg_file_surface`, `postscript`, `multi_label`, then a
-  crash in `markdown_view`), so the change was checked with a program
-  calling `handle()` with no window, and the `menubar`, `popups`,
+  A unittest in `core.d` covers it. `dub test` on macOS failed then,
+  before and after the change (see the next entry), so the change was
+  checked with a program calling `handle()` with no window, and the
+  `menubar`, `popups`,
   `features`, `menu_items`, `windows` and `pen` checks. The `windows`
   failures (stacking order) happen without the change too, and the
   `pen` failure is the real cursor moving a widget out from under the
@@ -711,7 +746,8 @@ What was checked, and how:
 | Linux and Windows, semantic check with `-unittest` | 0 errors, as on `v1.1.3` |
 
 Not tried: the features listed under "Status" as ported but not tried.
-`dub test` wasn't run on macOS.
+`dub test`: 137 modules pass on macOS (see "Bugs found after the
+idiomatic pass").
 
 The screen couldn't be captured from the terminal (no Screen Recording
 permission), hence the capture through the windows' own view bitmaps.
@@ -727,7 +763,10 @@ runs one:
     dub run :macos-checks --compiler=ldc2 --config=widgets
 
 `dub build` instead of `dub run` only builds it, as `build/check_widgets`;
-`dub build :macos-checks --print-configs` lists them. The programs run
+`dub build :macos-checks --print-configs` lists them. `rdmd buildchecks.d`
+builds them all, or those named (`rdmd buildchecks.d printing pen`), and
+reports which built, were up to date or failed, with LDC (`DC` for
+another LDC); `--force` rebuilds what is up to date. The programs run
 from the fldtk folder, where `widgets` and `drawing` save their captures
 in `build/`. `--compiler=ldc2` matters: dub's default compiler on this
 Mac is dmd, which would rebuild `libfldtk.a` with dmd too. Each
