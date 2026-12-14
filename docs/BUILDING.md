@@ -816,6 +816,10 @@ folder:
 
     ldc2 -Isource example.d libfldtk.a -L-framework -LCocoa -L-framework -LCoreText -L-lz
 
+A dub project depending on fldtk (`dependency "fldtk" path="..."`) gets
+the library and the frameworks from fldtk's `macos-default`
+configuration, through dub's `frameworks` key (the dub of DMD 2.112 and
+later).
 A program built this way runs from the terminal as a regular
 application, with a Dock icon and the Apple menu.
 

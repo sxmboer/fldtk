@@ -1102,6 +1102,12 @@ Deviations from FLTK:
 - LDC 1.43 emits no `__objc_classlist` entries for classes defined in D,
   so the backend registers them itself (`registerClasses()`), with
   `objc_readClassPair()`.
+- An image keeps its CGImage in `Image.driverCache_`, filled through
+  `GraphicsDriver.drawImageCached()` and dropped by `uncache()`, as
+  `Fl_RGB_Image::id_` holds it in FLTK; a bitmap keeps its mask in the
+  `id` slot of `fl.draw.drawBitmapFixed()`.
+- Line dash lengths are doubles: FLTK keeps them in a `char`, which wraps
+  for line widths of 43 and more.
 
 ### `FL/Fl_Sys_Menu_Bar.H`
 

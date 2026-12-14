@@ -218,7 +218,12 @@ class Image
     /// -- lets the underlying data be changed and redrawn without
     /// recreating the image object. Base implementation is a no-op
     /// (nothing to release at this level); real subclasses override.
-    void uncache() { }
+    void uncache() { driverCache_ = null; }
+
+    /// What the graphics driver keeps of the pixels between draws (a
+    /// CGImage on macOS), the role of FLTK's `Fl_RGB_Image::id_`; dropped
+    /// by `uncache()`. See `GraphicsDriver.drawImageCached()`.
+    package(fl) Object driverCache_;
 
     /// Draws a box with an X in it -- used for any image that lacks
     /// real data (the base class's own draw(), or a subclass's draw()
@@ -253,7 +258,7 @@ class Image
         if (py + ph > h()) ph = h() - py;
         if (pw <= 0 || ph <= 0) return;
         fldraw.pushClip(X - cx + px, Y - cy + py, pw, ph);
-        fldraw.drawImageScaled(buf, bufW, bufH, d, l, X - cx, Y - cy, w(), h());
+        fldraw.drawImageCached(buf, bufW, bufH, d, l, X - cx, Y - cy, w(), h(), driverCache_);
         fldraw.popClip();
     }
 
@@ -453,6 +458,7 @@ class RGBImage : Image
 
     override void uncache()
     {
+        super.uncache();
         // No offscreen-Pixmap/X11 cache exists in this port (see
         // fl.draw.drawImage()'s own doc comment) -- every draw()
         // re-blits directly, so there is no server-side resource to

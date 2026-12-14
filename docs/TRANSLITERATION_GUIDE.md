@@ -101,7 +101,8 @@ that is the one family where the rule has exceptions.
 | `gl_foo()` (`FL/gl.h`'s wrappers) | keeps FLTK's name unchanged, in `fl.gl` | `gl_color()`, `gl_draw()`, `gl_start()` |
 | An FLTK name that is a D keyword | a chosen descriptive name, listed in "D keywords" below | `Fl_Widget::align()` -> `alignment()` |
 | `FL_FOO_BAR` constant | `fooBar`, as a D enum member or a manifest constant (see CONVENTIONS.md's enum-vs-alias convention) | `FL_UP_BOX` -> `Boxtype.upBox`, `FL_GRAY_RAMP` -> `grayRamp` |
-| A system C library's own API (Xlib, OpenGL, GLX, GLEW, GLUT, GLU, Xft, fontconfig, Xinerama, Xrandr, Xcursor, Xfixes) | the C name, unchanged, in `fl.xlib`/`fl.opengl`/`fl.glx`/`fl.glew`/`fl.glut`/`fl.glu`/`fl.xft`/`fl.fontconfig`/`fl.xinerama`/`fl.xrandr`/`fl.xcursor`/`fl.xfixes` | `XOpenDisplay()`, `glFinish()`, `glutInit()` |
+| A system C library's own API (Xlib, OpenGL, GLX, GLEW, GLUT, GLU, Xft, fontconfig, Xinerama, Xrandr, Xcursor, Xfixes, CoreFoundation, CoreGraphics, CoreText) | the C name, unchanged, in `fl.xlib`/`fl.opengl`/`fl.glx`/`fl.glew`/`fl.glut`/`fl.glu`/`fl.xft`/`fl.fontconfig`/`fl.xinerama`/`fl.xrandr`/`fl.xcursor`/`fl.xfixes`/`fl.quartz` | `XOpenDisplay()`, `glFinish()`, `glutInit()`, `CGContextFillRect()` |
+| A system Objective-C class (AppKit, Foundation) | the class name, unchanged, in `fl.cocoa`; its methods named after their selectors' first part (`orderFront(null)` for `orderFront:`) | `NSWindow`, `NSApplication.sharedApplication()` |
 
 ### D keywords
 

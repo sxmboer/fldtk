@@ -342,14 +342,14 @@ wrapper class.
 
 ## Platform scope
 
-The primary targets are **Linux X11 and Wayland**; **Windows** is secondary.
-macOS is out of scope for testing (no hardware available), though the driver
-abstraction should still leave room for a Cocoa backend later, matching
-FLTK's own structure. X11, Wayland and Windows drivers exist.
+The primary targets are **Linux X11 and Wayland**; **Windows** is secondary,
+and **macOS** is in progress: X11, Wayland, Windows and Cocoa drivers exist,
+the Cocoa one without some of the others' features yet (see
+`docs/BUILDING.md`'s "macOS" section).
 
 This applies to GL too: `fl.gl_window`/`fl.gl_window_driver` cover Linux/X11
 (GLX), Linux/Wayland (EGL, `fl.wayland_gl_window_driver`) and Windows
-(WGL). Cocoa (NSOpenGL) is out of scope.
+(WGL). Cocoa (NSOpenGL) isn't ported yet.
 
 ## Build commands
 

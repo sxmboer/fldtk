@@ -93,6 +93,7 @@ class Bitmap : Image
 
     override void uncache()
     {
+        super.uncache();
         fldraw.freeBitmask(id_);
         id_ = 0;
         cachedW_ = 0;

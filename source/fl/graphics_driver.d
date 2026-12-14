@@ -395,6 +395,20 @@ abstract class GraphicsDriver
      * drawn at; every such driver implements it.
      */
     void drawImageScaled(const(ubyte)* buf, int dataW, int dataH, int d, int l, int x, int y, int w, int h) { }
+
+    /**
+     * `drawImageScaled()` for an image drawn several times: `cache` is
+     * the image's slot for whatever this driver keeps of its pixels
+     * between draws (null at first, and again after `Image.uncache()`),
+     * the role of FLTK's `Fl_RGB_Image::id_`. A driver that keeps nothing
+     * ignores it, which is the default; the Quartz driver keeps a
+     * CGImage there.
+     */
+    void drawImageCached(const(ubyte)* buf, int dataW, int dataH, int d, int l,
+        int x, int y, int w, int h, ref Object cache)
+    {
+        drawImageScaled(buf, dataW, dataH, d, l, x, y, w, h);
+    }
 }
 
 /**

@@ -53,6 +53,7 @@ import fl.enumerations : Event, Keysym, EventState, stateShift, stateCtrl, state
     volumeDown, volumeMute, volumeUp, kana, eisu, yen, jisUnderscore, pause, scrollLock, print,
     Beep, CursorShape = Cursor, damageAll, damageOverlay, fdRead;
 import fl.image : RGBImage;
+import fl.rect : Rect;
 import fl.overlay_window : OverlayWindow;
 import fl.graphics_driver : currentDriver;
 import fldraw = fl.draw;
@@ -66,25 +67,24 @@ private __gshared NSApplication NSApp;
 
 /// height of menubar-containing screen used to convert between Cocoa
 /// and FLTK global screen coordinates
-private int main_screen_height;
+private int mainScreenHeight_;
 /// through_drawRect = YES means the drawRect: message was sent to the
 /// view, thus the graphics context was prepared by the system
-private bool through_drawRect;
+private bool throughDrawRect_;
 /// through_Fl_X_flush = YES means flushWindow() was called
-private bool through_Fl_X_flush;
+private bool throughFlush_;
 /// we need this to compensate for a missing(?) mouse capture
-private NSWindow fl_capture;
+private NSWindow capture_;
 /// the window drawing goes to (FLTK's `fl_window`)
-private FLWindow fl_window;
+private FLWindow currentXid_;
 /// the moved window which brings its subwins with it
-private FlWindow starting_moved_window;
-private bool in_nsapp_run;
+private FlWindow startingMovedWindow_;
 
 /// `Fl_Cocoa_Screen_Driver::next_marked_length` and the insertion
 /// point location (`insertion_point_location()`).
-private int next_marked_length;
-private int insertion_point_x, insertion_point_y, insertion_point_height;
-private bool insertion_point_location_is_valid;
+private int nextMarkedLength_;
+private int insertionX_, insertionY_, insertionHeight_;
+private bool insertionValid_;
 
 private enum : short { FLTKBreakLoopEvent = 1, FLTKDataReadyEvent }
 
@@ -102,15 +102,21 @@ private struct WindowRecord
     CGContextRef gc;
     bool hasSubRect;
     CGRect subRect;
-    int wait_for_expose_value;
+    int waitForExpose;
     // window_flags_
-    bool mapped_to_retina, changed_resolution, view_resized, through_resize;
+    bool mappedToRetina, changedResolution, viewResized, throughResize;
 
     // The accumulated damage rectangle since the last draw (FLTK's
     // `Fl_X::region`), in FLTK units, as on X11 and Windows.
     bool hasDamageRegion;
     int damageX, damageY, damageW, damageH;
     bool fullRepaintPending;
+
+    /// Where the window was before it went fullscreen over several
+    /// screens (FLTK's `no_fullscreen_x()` ...), `w == 0` when unset.
+    Rect noFullscreen;
+    /// Where a borderless window was before `maximizeOn()`.
+    Rect unmaximized;
 
     // Declared so the compiler doesn't generate them: the generated ones
     // need TypeInfo of the Objective-C class fields, which LDC
@@ -138,7 +144,7 @@ private WindowRecord* recordFor(const(FlWindow) win)
 }
 
 /// `fl_xid()`: the `FLWindow` of a shown window.
-private FLWindow fl_xid(const(FlWindow) win)
+private FLWindow xidOf(const(FlWindow) win)
 {
     auto rec = recordFor(win);
     return rec !is null ? rec.xid : null;
@@ -241,7 +247,7 @@ private extern (C) nothrow @nogc
 private enum void* RTLD_DEFAULT = cast(void*) -2;
 
 /// The Objective-C classes this module defines.
-private static immutable string[5] objcClasses =
+private immutable string[5] objcClasses =
     ["FLWindow", "FLView", "FLWindowDelegate", "FLAppDelegate", "FLaboutItemTarget"];
 
 /**
@@ -275,7 +281,7 @@ private void registerClasses()
     }
 }
 
-private bool is_bundled()
+private bool isBundled()
 {
     static int value = 2;
     if (value == 2)
@@ -286,8 +292,8 @@ private bool is_bundled()
         {
             NSString exe = bundle.executablePath().stringByStandardizingPath();
             NSString bpath = bundle.bundlePath().stringByStandardizingPath();
-            NSString exe_dir = exe.stringByDeletingLastPathComponent();
-            if (bpath.isEqualToString(exe) || bpath.isEqualToString(exe_dir)) value = 0;
+            NSString exeDir = exe.stringByDeletingLastPathComponent();
+            if (bpath.isEqualToString(exe) || bpath.isEqualToString(exeDir)) value = 0;
         }
         else
             value = 0;
@@ -298,9 +304,9 @@ private bool is_bundled()
 /// Ported from `foreground_and_activate()`, with
 /// `setActivationPolicy:` (macOS 10.6) in place of the deprecated
 /// Carbon `TransformProcessType()`.
-private void foreground_and_activate()
+private void foregroundAndActivate()
 {
-    if (!is_bundled()) // only transform the application type for unbundled apps
+    if (!isBundled()) // only transform the application type for unbundled apps
         NSApp.setActivationPolicy(NSApplicationActivationPolicyRegular);
     NSApp.activateIgnoringOtherApps(true);
 }
@@ -308,40 +314,40 @@ private void foreground_and_activate()
 /// Ported from `Fl_Cocoa_Screen_Driver::open_display_platform()`.
 void openDisplay()
 {
-    static bool beenHereDoneThat = false;
-    if (beenHereDoneThat) return;
-    beenHereDoneThat = true;
+    static bool opened = false;
+    if (opened) return;
+    opened = true;
 
     registerClasses();
     ensureGraphicsDriver();
-    bool need_new_nsapp = NSApp is null;
+    bool needNewApp = NSApp is null;
     NSApp = NSApplication.sharedApplication();
     NSAutoreleasePool.alloc().init(); // never released
     NSApp.setDelegate(FLAppDelegate.alloc().init());
-    if (need_new_nsapp)
+    if (needNewApp)
     {
         NSApp.finishLaunching();
         // Unbundled app may require this so delegate receives applicationDidFinishLaunching:
         // even if doc states this is sent at the end of finishLaunching.
-        if (!is_bundled())
+        if (!isBundled())
             NSApp.nextEventMatchingMask(NSEventMaskAny, null, NSDefaultRunLoopMode, false);
     }
     if (macOSVersion() < 140000)
     {
         // empty the event queue but keep system events for drag&drop of files at launch
-        NSEvent ign_event;
+        NSEvent ignored;
         do
-            ign_event = NSApp.nextEventMatchingMask(NSEventMaskAny & ~NSEventMaskSystemDefined,
+            ignored = NSApp.nextEventMatchingMask(NSEventMaskAny & ~NSEventMaskSystemDefined,
                 NSDate.dateWithTimeIntervalSinceNow(0), NSDefaultRunLoopMode, true);
-        while (ign_event !is null);
+        while (ignored !is null);
     }
-    if (!NSApp.isActive()) foreground_and_activate();
+    if (!NSApp.isActive()) foregroundAndActivate();
     if (NSApp.servicesMenu() is null) createAppleMenu();
-    main_screen_height = cast(int) CGDisplayBounds(CGMainDisplayID()).size.height;
+    mainScreenHeight_ = cast(int) CGDisplayBounds(CGMainDisplayID()).size.height;
     auto center = NSNotificationCenter.defaultCenter();
     center.addObserver(windowDelegateInstance(), sel_registerName("anyWindowWillClose:"),
         NSWindowWillCloseNotification, null);
-    center.addObserver(windowDelegateInstance(), sel_registerName("view_did_resize:"),
+    center.addObserver(windowDelegateInstance(), sel_registerName("viewDidResize:"),
         NSViewFrameDidChangeNotification, null);
     if (!NSThread.isMultiThreaded())
     {
@@ -370,7 +376,7 @@ int macOSVersion()
 }
 
 /// Ported from `attempt_close_all_windows()`.
-private void attempt_close_all_windows()
+private void attemptCloseAllWindows()
 {
     import fl.widget_tracker : WidgetTracker;
 
@@ -405,8 +411,8 @@ package(fl) void wakeMainThread()
 {
     if (NSApp is null) return;
     auto pool = NSAutoreleasePool.alloc().init();
+    scope (exit) pool.drain();
     breakMacEventLoop();
-    pool.drain();
 }
 
 extern (Objective-C) class FLAppDelegate : NSObject
@@ -428,7 +434,7 @@ extern (Objective-C) class FLAppDelegate : NSObject
 
     NSUInteger applicationShouldTerminate(NSApplication sender) @selector("applicationShouldTerminate:")
     {
-        guarded({ attempt_close_all_windows(); });
+        guarded({ attemptCloseAllWindows(); });
         return NSTerminateCancel;
     }
 
@@ -440,7 +446,7 @@ extern (Objective-C) class FLAppDelegate : NSObject
             /* Cocoa organizes the Z depth of windows on a global priority. FLTK however
              expects the window manager to organize Z level by application. The trickery
              below will change Z order during activation and deactivation. */
-            fixup_window_levels();
+            fixupWindowLevels();
             dispatch(Event.appActivate, null);
         });
     }
@@ -449,7 +455,7 @@ extern (Objective-C) class FLAppDelegate : NSObject
         @selector("applicationDidChangeScreenParameters:")
     {
         guarded({ // react to changes in screen numbers and positions
-            main_screen_height = cast(int) CGDisplayBounds(CGMainDisplayID()).size.height;
+            mainScreenHeight_ = cast(int) CGDisplayBounds(CGMainDisplayID()).size.height;
             screens_ = null;
             dispatch(Event.screenConfigurationChanged, null);
         });
@@ -518,7 +524,7 @@ extern (Objective-C) class FLaboutItemTarget : NSObject
 
     void terminate(NSObject sender) @selector("terminate:")
     {
-        guarded({ attempt_close_all_windows(); });
+        guarded({ attemptCloseAllWindows(); });
     }
 }
 
@@ -526,9 +532,9 @@ extern (Objective-C) class FLaboutItemTarget : NSObject
 /// (printing isn't ported yet). Labels are `Fl_Mac_App_Menu`'s defaults.
 private void createAppleMenu()
 {
-    static bool donethat = false;
-    if (donethat) return;
-    donethat = true;
+    static bool created = false;
+    if (created) return;
+    created = true;
 
     NSString nsappname = cast(NSString) NSBundle.mainBundle().objectForInfoDictionaryKey(nsString("CFBundleName"));
     string appname = nsappname !is null ? dString(nsappname) : dString(NSProcessInfo.processInfo().processName());
@@ -589,7 +595,7 @@ extern (Objective-C) class FLWindow : NSWindow
     override void close() @selector("close")
     {
         auto view = cast(FLView) contentView();
-        if (view !is null) view.reset_aux_bitmap();
+        if (view !is null) view.resetAuxBitmap();
         super.close();
         if (view !is null)
             while (true)
@@ -661,15 +667,15 @@ private void setSubwindowFrame(FLWindow self)
     FlWindow w = self.w;
     if (w is null || !w.visibleR()) return;
     FlWindow parent = w.window();
-    NSPoint pt = FLTKtoCocoa(w, w.x(), w.y(), w.h());
+    NSPoint pt = fltkToCocoa(w, w.x(), w.y(), w.h());
     float s = scale0();
-    int bt = parent !is null ? 0 : get_window_frame_sizes(w);
+    int bt = parent !is null ? 0 : windowFrameSizes(w);
     NSRect rp = NSMakeRect(round(pt.x), round(pt.y), round(s * w.w()), round(s * w.h()) + bt);
     if (!NSEqualRects(rp, self.frame()))
         self.setFrame(rp, false);
     if (parent !is null && self.parentWindow() is null)
     { // useful when subwin is first shown, not when moved
-        FLWindow pxid = fl_xid(parent);
+        FLWindow pxid = xidOf(parent);
         pxid.addChildWindow(self, NSWindowAbove);
         self.orderWindow(NSWindowAbove, pxid.windowNumber());
     }
@@ -695,8 +701,8 @@ private void checkSubwindowFrame(FLWindow self)
     }
     auto d = recordFor(w);
     if (d is null) return;
-    CGRect current_clip = d.hasSubRect ? d.subRect : full; // current subwindow clip
-    if (!CGRectEqualToRect(srect, current_clip))
+    CGRect currentClip = d.hasSubRect ? d.subRect : full; // current subwindow clip
+    if (!CGRectEqualToRect(srect, currentClip))
     { // if new clip differs from current clip
         if (CGRectEqualToRect(srect, full))
             d.hasSubRect = false;
@@ -708,7 +714,7 @@ private void checkSubwindowFrame(FLWindow self)
         }
         w.redraw();
         auto view = cast(FLView) self.contentView();
-        if (view.aux_bitmap) view.display(); // subwindow needs redrawn
+        if (view.auxBitmap) view.display(); // subwindow needs redrawn
     }
 }
 
@@ -723,37 +729,37 @@ private void checkSubwindowFrame(FLWindow self)
 extern (Objective-C) class FLView : NSView, NSTextInputClient
 {
     /// YES means keypress is being processed by handleEvent
-    BOOL in_key_event;
+    BOOL inKeyEvent;
     /// YES means Fl::handle(FL_KEYBOARD,) is needed after handleEvent processing
-    BOOL need_handle;
+    BOOL needHandle;
     NSRange selectedRange_;
     /// all drawing to view goes there and is finally copied to the CALayer
-    CGContextRef aux_bitmap;
+    CGContextRef auxBitmap;
 
     override static FLView alloc() @selector("alloc");
     override FLView initWithFrame(NSRect r) @selector("initWithFrame:");
 
-    BOOL did_view_resolution_change() @selector("did_view_resolution_change")
+    BOOL didViewResolutionChange() @selector("didViewResolutionChange")
     {
         // determine whether window is mapped to a retina display
         FLWindow cw = cast(FLWindow) window();
         FlWindow win = cw !is null ? cw.w : null;
         auto d = recordFor(win);
         if (d is null) return false;
-        bool previous = d.mapped_to_retina;
+        bool previous = d.mappedToRetina;
         NSSize s = convertSizeToBacking(NSMakeSize(10, 10)); // 10.7
-        d.mapped_to_retina = cast(int)(s.width + 0.5) > 10;
-        BOOL retval = d.wait_for_expose_value == 0 && previous != d.mapped_to_retina;
+        d.mappedToRetina = cast(int)(s.width + 0.5) > 10;
+        BOOL retval = d.waitForExpose == 0 && previous != d.mappedToRetina;
         if (retval)
         {
-            d.changed_resolution = true;
-            reset_aux_bitmap();
+            d.changedResolution = true;
+            resetAuxBitmap();
             win.redraw();
         }
         return retval;
     }
 
-    void create_aux_bitmap(CGContextRef gc, BOOL r) @selector("create_aux_bitmap:retina:")
+    void createAuxBitmap(CGContextRef gc, BOOL r) @selector("createAuxBitmap:retina:")
     {
         // bitmap context-related functions (e.g., CGBitmapContextGetBytesPerRow) can't be used here
         // with macOS 11.0 "Big Sur"
@@ -761,17 +767,17 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
         if (!cspace) cspace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         int W = cast(int) frame().size.width, H = cast(int) frame().size.height;
         if (r) { W *= 2; H *= 2; }
-        aux_bitmap = CGBitmapContextCreate(null, W, H, 8, 0, cspace,
+        auxBitmap = CGBitmapContextCreate(null, W, H, 8, 0, cspace,
             kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host);
-        CGContextClearRect(aux_bitmap, CGRectMake(0, 0,
-            CGBitmapContextGetWidth(aux_bitmap), CGBitmapContextGetHeight(aux_bitmap)));
-        if (r) CGContextScaleCTM(aux_bitmap, 2, 2);
+        CGContextClearRect(auxBitmap, CGRectMake(0, 0,
+            CGBitmapContextGetWidth(auxBitmap), CGBitmapContextGetHeight(auxBitmap)));
+        if (r) CGContextScaleCTM(auxBitmap, 2, 2);
     }
 
-    void reset_aux_bitmap() @selector("reset_aux_bitmap")
+    void resetAuxBitmap() @selector("resetAuxBitmap")
     {
-        if (aux_bitmap) CGContextRelease(aux_bitmap);
-        aux_bitmap = null;
+        if (auxBitmap) CGContextRelease(auxBitmap);
+        auxBitmap = null;
     }
 
     /* Used by all GL or non-GL windows.
@@ -786,26 +792,26 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
             if (win is null) return; // may happen after closing full-screen window
             auto d = recordFor(win);
             if (d is null) return;
-            if (!through_Fl_X_flush && !aux_bitmap)
+            if (!throughFlush_ && !auxBitmap)
             {
-                did_view_resolution_change();
-                if (d.wait_for_expose_value) d.wait_for_expose_value = 0;
+                didViewResolutionChange();
+                if (d.waitForExpose) d.waitForExpose = 0;
                 d.hasDamageRegion = false;
                 win.clearDamage(damageAll);
             }
             CGContextRef destination = NSGraphicsContext.currentContext().CGContext();
-            if (!aux_bitmap) create_aux_bitmap(destination, d.mapped_to_retina);
-            through_drawRect = true;
+            if (!auxBitmap) createAuxBitmap(destination, d.mappedToRetina);
+            throughDrawRect_ = true;
             if (win.damage()) drawWindow(win);
             if (destination)
             {
-                CGImageRef img = CGBitmapContextCreateImage(aux_bitmap);
+                CGImageRef img = CGBitmapContextCreateImage(auxBitmap);
                 CGContextDrawImage(destination, frame(), img);
                 CGImageRelease(img);
             }
-            q_release_context();
-            if (!through_Fl_X_flush) win.clearDamage();
-            through_drawRect = false;
+            releaseContext();
+            if (!throughFlush_) win.clearDamage();
+            throughDrawRect_ = false;
         });
     }
 
@@ -823,9 +829,9 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
          */
         if (window().firstResponder() !is this) return false;
         NSUInteger mods = theEvent.modifierFlags();
-        NSString pure_ = theEvent.charactersIgnoringModifiers();
+        NSString pureChars = theEvent.charactersIgnoringModifiers();
         // detect Function+e to open character palette
-        if ((mods & NSEventModifierFlagFunction) && pure_.isEqualToString(nsString("e")))
+        if ((mods & NSEventModifierFlagFunction) && pureChars.isEqualToString(nsString("e")))
         {
             NSApp.orderFrontCharacterPalette(this);
             return true;
@@ -837,7 +843,7 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
             NSString s = theEvent.characters();
             if ((mods & NSEventModifierFlagShift) && (mods & NSEventModifierFlagCommand))
                 s = s.uppercaseString(); // US keyboards return lowercase letter in s if cmd-shift-key is hit
-            prepareEtext(s);
+            setEventText(s);
             markComposeState(0);
             handled = dispatch(Event.keyDown, w) != 0;
             if (!handled)
@@ -845,7 +851,7 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
                 // detect Ctrl+Command+Space to open character palette, if not used before as shortcut
                 if ((mods & NSEventModifierFlagControl) && (mods & NSEventModifierFlagCommand)
                     && !(mods & (NSEventModifierFlagShift | NSEventModifierFlagOption))
-                    && pure_.isEqualToString(nsString(" ")))
+                    && pureChars.isEqualToString(nsString(" ")))
                 {
                     NSApp.orderFrontCharacterPalette(this);
                     handled = true;
@@ -923,11 +929,11 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
             FlWindow window = (cast(FLWindow) theEvent.window()).w;
             firstWindow(window);
             cocoaKeyboardHandler(theEvent);
-            in_key_event = true;
-            need_handle = false;
+            inKeyEvent = true;
+            needHandle = false;
             inputContext().handleEvent(theEvent);
-            if (need_handle) dispatch(Event.keyDown, window);
-            in_key_event = false;
+            if (needHandle) dispatch(Event.keyDown, window);
+            inKeyEvent = false;
         });
     }
 
@@ -940,7 +946,7 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
             firstWindow(window);
             cocoaKeyboardHandler(theEvent);
             NSString s = theEvent.characters();
-            if (s.length() >= 1) prepareEtext(s.substringToIndex(1));
+            if (s.length() >= 1) setEventText(s.substringToIndex(1));
             dispatch(Event.keyUp, window);
         });
     }
@@ -962,7 +968,7 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
                 eText_ = "";
                 prevMods = mods;
             }
-            mods_to_e_state(mods);
+            modsToEventState(mods);
             if (sendEvent != Event.noEvent) dispatch(sendEvent, window);
         });
     }
@@ -974,57 +980,57 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
         guarded({
             NSString s = NSApp.currentEvent().characters();
             if (s.length()) s = s.substringFromIndex(s.length() - 1);
-            prepareEtext(s); // use the last character of the event; necessary for deadkey + Tab
+            setEventText(s); // use the last character of the event; necessary for deadkey + Tab
             FlWindow target = (cast(FLWindow) window()).w;
             dispatch(Event.keyDown, target);
         });
     }
 
-    void insertText(NSObject aString, NSRange replacementRange) @selector("insertText:replacementRange:")
+    void insertText(NSObject aString, NSRange replacement) @selector("insertText:replacementRange:")
     {
         guarded({
             NSString received = aString.isKindOfClass(objc_getClass("NSAttributedString"))
                 ? (cast(NSAttributedString) aString).string() : cast(NSString) aString;
             FlWindow target = (cast(FLWindow) window()).w;
-            if (macOSVersion() >= 101400 && replacementRange.length > 0 && replacementRange.location != NSNotFound)
+            if (macOSVersion() >= 101400 && replacement.length > 0 && replacement.location != NSNotFound)
             {
                 // occurs after a key was pressed and maintained and an auxiliary window appeared
                 // prevents marking dead key from deactivation
                 inputContext().discardMarkedText();
             }
-            if (replacementRange.location != NSNotFound)
-                while (replacementRange.length--)
+            if (replacement.location != NSNotFound)
+                while (replacement.length--)
                 { // delete replacementRange.length characters before insertion point
-                    auto saved_keysym = eKeysym_;
+                    auto savedKeysym = eKeysym_;
                     eKeysym_ = backSpace;
                     dispatch(Event.keyDown, target);
-                    eKeysym_ = saved_keysym;
+                    eKeysym_ = savedKeysym;
                 }
-            if (in_key_event && next_marked_length && eText_.length)
+            if (inKeyEvent && nextMarkedLength_ && eText_.length)
             {
                 // if setMarkedText + insertText is sent during handleEvent, text cannot be concatenated
                 // in single FL_KEYBOARD event
                 dispatch(Event.keyDown, target);
                 eText_ = "";
             }
-            if (in_key_event && eText_.length) concatEtext(received);
-            else prepareEtext(received);
-            next_marked_length = 0;
+            if (inKeyEvent && eText_.length) appendEventText(received);
+            else setEventText(received);
+            nextMarkedLength_ = 0;
             // We can get called outside of key events (e.g., from the character palette, from CJK text input).
-            bool palette = !(in_key_event || composeState());
+            bool palette = !(inKeyEvent || composeState());
             if (palette) eKeysym_ = 0;
             // YES if key has text attached
-            bool has_text_key = eKeysym_ <= '~' || eKeysym_ == isoKey
+            bool hasTextKey = eKeysym_ <= '~' || eKeysym_ == isoKey
                 || (eKeysym_ >= kp && eKeysym_ <= kpLast && eKeysym_ != kpEnter);
             // insertText sent during handleEvent of a key without text cannot be processed in a single
             // FL_KEYBOARD event. Occurs with deadkey followed by non-text key. Occurs also with emoji palette.
-            if (!in_key_event || !has_text_key)
+            if (!inKeyEvent || !hasTextKey)
             {
                 dispatch(Event.keyDown, target);
                 eText_ = "";
             }
             else
-                need_handle = true;
+                needHandle = true;
             selectedRange_ = NSMakeRange(100, 0); // 100 is an arbitrary value
             // for some reason, with the palette, the window does not redraw until the next mouse move or
             // button push
@@ -1032,41 +1038,41 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
         });
     }
 
-    void setMarkedText(NSObject aString, NSRange newSelection, NSRange replacementRange)
+    void setMarkedText(NSObject aString, NSRange newSelection, NSRange replacement)
         @selector("setMarkedText:selectedRange:replacementRange:")
     {
         guarded({
             NSString received = aString.isKindOfClass(objc_getClass("NSAttributedString"))
                 ? (cast(NSAttributedString) aString).string() : cast(NSString) aString;
             FlWindow target = (cast(FLWindow) window()).w;
-            if (replacementRange.location != NSNotFound)
-                while (replacementRange.length--)
+            if (replacement.location != NSNotFound)
+                while (replacement.length--)
                 { // delete replacementRange.length characters before insertion point
                     eKeysym_ = backSpace;
                     markComposeState(0);
-                    next_marked_length = 0;
+                    nextMarkedLength_ = 0;
                     dispatch(Event.keyDown, target);
                     eKeysym_ = 'a'; // pretend a letter key was hit
                 }
-            if (in_key_event && next_marked_length && eText_.length)
+            if (inKeyEvent && nextMarkedLength_ && eText_.length)
             {
                 // if setMarkedText + setMarkedText is sent during handleEvent, text cannot be concatenated
                 // in single FL_KEYBOARD event
                 dispatch(Event.keyDown, target);
                 eText_ = "";
             }
-            if (in_key_event && eText_.length) concatEtext(received);
-            else prepareEtext(received);
-            next_marked_length = cast(int) fromStringz(received.UTF8String()).length;
-            if (!in_key_event) dispatch(Event.keyDown, target);
-            else need_handle = true;
+            if (inKeyEvent && eText_.length) appendEventText(received);
+            else setEventText(received);
+            nextMarkedLength_ = cast(int) fromStringz(received.UTF8String()).length;
+            if (!inKeyEvent) dispatch(Event.keyDown, target);
+            else needHandle = true;
             selectedRange_ = NSMakeRange(100, newSelection.length);
         });
     }
 
     void unmarkText() @selector("unmarkText")
     {
-        reset_marked_text();
+        resetMarkedText();
     }
 
     NSRange selectedRange() @selector("selectedRange")
@@ -1107,7 +1113,7 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
             if (foc is null) foc = wfocus;
             glyphRect.size.width = 0;
             int x, y, height;
-            if (insertion_point_location(x, y, height))
+            if (insertionPointLocation(x, y, height))
             {
                 glyphRect.origin.x = x;
                 glyphRect.origin.y = y;
@@ -1160,13 +1166,13 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient
 }
 
 /// `+[FLView prepareEtext:]`: fills Fl::e_text with UTF-8 encoded aString.
-private void prepareEtext(NSString aString)
+private void setEventText(NSString aString)
 {
     eText_ = dString(aString);
 }
 
 /// `+[FLView concatEtext:]`: extends Fl::e_text with aString.
-private void concatEtext(NSString aString)
+private void appendEventText(NSString aString)
 {
     eText_ ~= dString(aString);
 }
@@ -1175,14 +1181,14 @@ private void concatEtext(NSString aString)
 // FLWindowDelegate
 // ---------------------------------------------------------------------
 
-private __gshared FLWindowDelegate flwindowdelegate_instance;
+private __gshared FLWindowDelegate windowDelegate_;
 
 /// `+[FLWindowDelegate singleInstance]`: the delegate of every window.
 private FLWindowDelegate windowDelegateInstance()
 {
-    if (flwindowdelegate_instance is null)
-        flwindowdelegate_instance = FLWindowDelegate.alloc().init();
-    return flwindowdelegate_instance;
+    if (windowDelegate_ is null)
+        windowDelegate_ = FLWindowDelegate.alloc().init();
+    return windowDelegate_;
 }
 
 /// Ported from `@interface FLWindowDelegate : NSObject <NSWindowDelegate>`,
@@ -1199,24 +1205,24 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             FLWindow nsw = cast(FLWindow) notif.object();
             FlWindow window = nsw.w;
             if (window is null) return;
-            if (window.parent() is null) starting_moved_window = window;
+            if (window.parent() is null) startingMovedWindow_ = window;
             auto view = cast(FLView) nsw.contentView();
-            view.did_view_resolution_change();
-            if (window is starting_moved_window)
+            view.didViewResolutionChange();
+            if (window is startingMovedWindow_)
             {
                 // we update 'main_screen_height' here because it's wrong just after screen config changes
-                main_screen_height = cast(int) CGDisplayBounds(CGMainDisplayID()).size.height;
+                mainScreenHeight_ = cast(int) CGDisplayBounds(CGMainDisplayID()).size.height;
                 int X, Y;
-                CocoatoFLTK(window, X, Y);
+                cocoaToFltk(window, X, Y);
                 if (window.x() != X || window.y() != Y)
                 {
                     // the window is where the system put it: record that only
                     resizeBugFix_ = window;
                     window.resize(X, Y, window.w(), window.h());
                 }
-                update_e_xy_and_e_xy_root(nsw);
+                updateEventXY(nsw);
                 if (window.parent() !is null) recursivelySendToSubwindows(nsw, &checkSubwindowFrame, true);
-                starting_moved_window = null;
+                startingMovedWindow_ = null;
             }
             if (window.parent() is null)
             {
@@ -1231,7 +1237,7 @@ extern (Objective-C) class FLWindowDelegate : NSObject
     /// program called `Window.resize()` (`through_resize`), or the scale
     /// changed. fldtk's `Window.resize()` has already resized the
     /// widgets in the last two cases, before calling `resizeWindow()`.
-    void view_did_resize(NSNotification notif) @selector("view_did_resize:")
+    void viewDidResize(NSNotification notif) @selector("viewDidResize:")
     {
         if (!notif.object().isKindOfClass(objc_getClass("FLView"))) return;
         guarded({
@@ -1243,10 +1249,10 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             if (d is null) return;
 
             int X, Y, W, H;
-            d.view_resized = true;
-            if (!FlWindow.isARescale() && !d.through_resize)
+            d.viewResized = true;
+            if (!FlWindow.isARescale() && !d.throughResize)
             {
-                CocoatoFLTK(window, X, Y);
+                cocoaToFltk(window, X, Y);
                 NSRect r = view.frame();
                 float s = scale0();
                 W = cast(int) lround(r.size.width / s);
@@ -1254,9 +1260,9 @@ extern (Objective-C) class FLWindowDelegate : NSObject
                 resizeBugFix_ = window;
                 window.resize(X, Y, W, H);
             }
-            d.view_resized = false;
-            update_e_xy_and_e_xy_root(nsw);
-            view.reset_aux_bitmap();
+            d.viewResized = false;
+            updateEventXY(nsw);
+            view.resetAuxBitmap();
             window.redraw();
             if (window.parent() is null && window.border() && window.isResizable())
             {
@@ -1277,7 +1283,7 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             if (window.fullscreenActive())
             {
                 nsw.setLevel(NSNormalWindowLevel);
-                fixup_window_levels();
+                fixupWindowLevels();
             }
             // Situations such as opening a character palette produce windowDidResignKey but
             // [NSApp keyWindow] remains set to the resigning window. In that case, don't send FL_UNFOCUS
@@ -1295,7 +1301,7 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             if (w.fullscreenActive() && !(nsw.styleMask() & NSWindowStyleMaskFullScreen))
             {
                 nsw.setLevel(NSStatusWindowLevel);
-                fixup_window_levels();
+                fixupWindowLevels();
             }
             dispatch(Event.focus, w);
         });
@@ -1322,7 +1328,7 @@ extern (Objective-C) class FLWindowDelegate : NSObject
             // necessary when resolutions before miniaturization and after deminiaturization differ
             // or if GUI was resized while window was minimized
             recursivelySendToSubwindows(nsw, &setSubwindowFrame, true);
-            update_e_xy_and_e_xy_root(nsw);
+            updateEventXY(nsw);
             flushDamage(); // Process redraws set by FL_SHOW.
         });
     }
@@ -1368,7 +1374,7 @@ extern (Objective-C) class FLWindowDelegate : NSObject
                 FlWindow w = firstWindowWidget();
                 while (w !is null && (w.parent() !is null || !w.border() || !w.visible()))
                     w = nextWindowWidget(w);
-                if (w !is null) fl_xid(w).makeKeyWindow();
+                if (w !is null) xidOf(w).makeKeyWindow();
             }
         });
     }
@@ -1390,13 +1396,13 @@ extern (Objective-C) class FLWindowDelegate : NSObject
 
 /// Ported from `CocoatoFLTK()`: coordinates of the win top left in FLTK
 /// units.
-private void CocoatoFLTK(FlWindow win, out int x, out int y)
+private void cocoaToFltk(FlWindow win, out int x, out int y)
 {
-    FLWindow nsw = fl_xid(win);
+    FLWindow nsw = xidOf(win);
     NSPoint ori = nsw.convertRectToScreen(NSMakeRect(0, nsw.contentView().frame().size.height, 0, 0)).origin;
     float s = scale0();
     x = cast(int) lround(ori.x / s);
-    y = cast(int) lround((main_screen_height - ori.y) / s);
+    y = cast(int) lround((mainScreenHeight_ - ori.y) / s);
     while (win.parent() !is null)
     {
         win = win.window();
@@ -1407,7 +1413,7 @@ private void CocoatoFLTK(FlWindow win, out int x, out int y)
 
 /// Ported from `FLTKtoCocoa()`: Cocoa coordinates of the point in
 /// window win at (x,y) FLTK units.
-private NSPoint FLTKtoCocoa(FlWindow win, int x, int y, int H)
+private NSPoint fltkToCocoa(FlWindow win, int x, int y, int H)
 {
     float s = scale0();
     while (win.parent() !is null)
@@ -1416,11 +1422,11 @@ private NSPoint FLTKtoCocoa(FlWindow win, int x, int y, int H)
         x += win.x();
         y += win.y();
     }
-    return NSMakePoint(round(x * s), main_screen_height - round((y + H) * s));
+    return NSMakePoint(round(x * s), mainScreenHeight_ - round((y + H) * s));
 }
 
 /// Ported from `update_e_xy_and_e_xy_root()`.
-private void update_e_xy_and_e_xy_root(NSWindow nsw)
+private void updateEventXY(NSWindow nsw)
 {
     NSPoint pt = nsw.mouseLocationOutsideOfEventStream();
     float s = scale0();
@@ -1428,7 +1434,7 @@ private void update_e_xy_and_e_xy_root(NSWindow nsw)
     eY_ = cast(int)((nsw.contentView().frame().size.height - pt.y) / s);
     pt = NSEvent.mouseLocation();
     eXRoot_ = cast(int)(pt.x / s);
-    eYRoot_ = cast(int)((main_screen_height - pt.y) / s);
+    eYRoot_ = cast(int)((mainScreenHeight_ - pt.y) / s);
 }
 
 // ---------------------------------------------------------------------
@@ -1437,7 +1443,7 @@ private void update_e_xy_and_e_xy_root(NSWindow nsw)
 
 /// Ported from `mods_to_e_state()`: converts the current mouse chord
 /// into the FLTK modifier state.
-private EventState mods_to_e_state(NSUInteger mods)
+private EventState modsToEventState(NSUInteger mods)
 {
     EventState state = 0;
     if (mods & NSEventModifierFlagCommand) state |= stateMeta;
@@ -1493,15 +1499,15 @@ private void cocoaMagnifyHandler(NSEvent theEvent)
         eDy_ = cast(int)(theEvent.magnification() * 1000); // 10.5.2
         if (eDy_)
         {
-            mods_to_e_state(theEvent.modifierFlags());
-            update_e_xy_and_e_xy_root(theEvent.window());
+            modsToEventState(theEvent.modifierFlags());
+            updateEventXY(theEvent.window());
             dispatch(Event.zoomGesture, window);
         }
     });
 }
 
 /// `Fl::Private::e_x_down`/`e_y_down`.
-private int e_x_down, e_y_down;
+private int pushX_, pushY_;
 
 /// Ported from `cocoaMouseHandler()`.
 private void cocoaMouseHandler(NSEvent theEvent)
@@ -1549,8 +1555,8 @@ private void cocoaMouseHandler(NSEvent theEvent)
         case NSEventTypeOtherMouseDown:
             sendEvent = Event.push;
             eIsClick_ = true;
-            e_x_down = cast(int) pos.x;
-            e_y_down = cast(int) pos.y;
+            pushX_ = cast(int) pos.x;
+            pushY_ = cast(int) pos.y;
             if (theEvent.clickCount() > 1)
                 eClicks_++;
             else
@@ -1572,15 +1578,15 @@ private void cocoaMouseHandler(NSEvent theEvent)
             {
                 sendEvent = Event.move; // Fl::handle will convert into FL_DRAG
                 import std.math : fabs;
-                if (fabs(pos.x - e_x_down) > 5 || fabs(pos.y - e_y_down) > 5)
+                if (fabs(pos.x - pushX_) > 5 || fabs(pos.y - pushY_) > 5)
                     eIsClick_ = false;
             }
-            mods_to_e_state(mods);
-            update_e_xy_and_e_xy_root(theEvent.window());
+            modsToEventState(mods);
+            updateEventXY(theEvent.window());
             dispatch(sendEvent, window);
             break;
         case NSEventTypeMouseEntered:
-            if (theEvent.window() !is null) update_e_xy_and_e_xy_root(theEvent.window());
+            if (theEvent.window() !is null) updateEventXY(theEvent.window());
             dispatch(Event.enter, window);
             break;
         case NSEventTypeMouseExited:
@@ -1600,9 +1606,9 @@ private void cocoaKeyboardHandler(NSEvent theEvent)
     NSUInteger mods = theEvent.modifierFlags();
     // get the key code
     uint keyCode = theEvent.keyCode();
-    uint maskedKeyCode = keyCode & 0x7f;
-    mods_to_e_state(mods); // process modifier keys
-    Keysym sym = macKeyLookUp[maskedKeyCode];
+    uint maskedCode = keyCode & 0x7f;
+    modsToEventState(mods); // process modifier keys
+    Keysym sym = macKeyLookUp[maskedCode];
     if (sym < 0xff00)
     { // a "simple" key
         // find the result of this key without modifier
@@ -1621,7 +1627,7 @@ private void cocoaKeyboardHandler(NSEvent theEvent)
 
 /// The Mac virtual key codes (`Carbon/HIToolbox/Events.h`'s `kVK_*`) and
 /// their FLTK keysyms -- `vktab[]` of `Fl_get_key_mac.cxx`.
-private static immutable ushort[2][] vktab = [
+private immutable ushort[2][] keyTable = [
     [0x31, ' '], [0x27, '\''], [0x2B, ','], [0x1B, '-'], [0x2F, '.'], [0x2C, '/'],
     [0x1D, '0'], [0x12, '1'], [0x13, '2'], [0x14, '3'], [0x15, '4'], [0x17, '5'],
     [0x16, '6'], [0x1A, '7'], [0x1C, '8'], [0x19, '9'], [0x29, ';'], [0x18, '='],
@@ -1655,9 +1661,9 @@ private static immutable ushort[2][] vktab = [
 
 /// Ported from `Fl_Darwin_System_Driver::compute_macKeyLookUp()`: the
 /// FLTK keysym of each Mac key code.
-private static immutable ushort[128] macKeyLookUp = () {
+private immutable ushort[128] macKeyLookUp = () {
     ushort[128] table;
-    foreach (e; vktab) table[e[0]] = e[1];
+    foreach (e; keyTable) table[e[0]] = e[1];
     return table;
 }();
 
@@ -1665,10 +1671,10 @@ private static immutable ushort[128] macKeyLookUp = () {
 /// FLTK binary-searches `vktab[]`, which isn't sorted by keysym, so
 /// some keys were never found; this searches it all. Letters are looked
 /// up in either case.
-private int fltk2mac(int fltk)
+private int macKeyCode(int fltk)
 {
     if (fltk >= 'a' && fltk <= 'z') fltk -= 32;
-    foreach (e; vktab)
+    foreach (e; keyTable)
         if (e[1] == fltk) return e[0];
     return -1;
 }
@@ -1687,7 +1693,7 @@ package(fl) bool getKey(Keysym k)
         static immutable EventState[5] b = [stateButton1, stateButton2, stateButton3, stateButton4, stateButton5];
         return (eState_ & b[k - button - 1]) != 0;
     }
-    int vk = fltk2mac(k);
+    int vk = macKeyCode(k);
     if (vk < 0) return false;
     return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, cast(CGKeyCode) vk); // 10.4
 }
@@ -1744,35 +1750,35 @@ string keyName(uint key)
 // ---------------------------------------------------------------------
 
 /// Ported from `Fl_Cocoa_Screen_Driver::reset_marked_text()`.
-package(fl) void reset_marked_text()
+package(fl) void resetMarkedText()
 {
     markComposeState(0);
-    next_marked_length = 0;
-    insertion_point_location_is_valid = false;
+    nextMarkedLength_ = 0;
+    insertionValid_ = false;
 }
 
-private bool insertion_point_location(out int px, out int py, out int pheight)
+private bool insertionPointLocation(out int px, out int py, out int pheight)
 {
-    if (!insertion_point_location_is_valid) return false;
-    px = insertion_point_x;
-    py = insertion_point_y;
-    pheight = insertion_point_height;
+    if (!insertionValid_) return false;
+    px = insertionX_;
+    py = insertionY_;
+    pheight = insertionHeight_;
     return true;
 }
 
 /// Ported from `Fl_Cocoa_Screen_Driver::set_spot()`.
 package(fl) void setSpot(int font, int size, int X, int Y, int W, int H)
 {
-    insertion_point_location_is_valid = true;
-    insertion_point_x = X;
-    insertion_point_y = Y;
-    insertion_point_height = size;
+    insertionValid_ = true;
+    insertionX_ = X;
+    insertionY_ = Y;
+    insertionHeight_ = size;
 }
 
 /// Ported from `Fl_Cocoa_Screen_Driver::reset_spot()`.
 package(fl) void resetSpot()
 {
-    reset_marked_text();
+    resetMarkedText();
 }
 
 /// Ported from `Fl_Cocoa_Screen_Driver::compose()`: backs
@@ -1781,18 +1787,18 @@ package(fl) void resetSpot()
 package(fl) bool compose(out int del)
 {
     int ks = eKeysym_;
-    bool has_text_key = composeState() || ks <= '~' || ks == isoKey || ks == jisUnderscore || ks == yen
+    bool hasTextKey = composeState() || ks <= '~' || ks == isoKey || ks == jisUnderscore || ks == yen
         || (ks >= kp && ks <= kpLast && ks != kpEnter);
     bool condition = (eState_ & (stateMeta | stateCtrl)) != 0
         || (ks >= shiftL && ks <= altR) // called from flagsChanged
-        || !has_text_key;
+        || !hasTextKey;
     if (condition)
     {
         del = 0;
         return false;
     } // this stuff is to be treated as a function key
     del = composeState();
-    markComposeState(next_marked_length);
+    markComposeState(nextMarkedLength_);
     return true;
 }
 
@@ -1800,9 +1806,9 @@ package(fl) bool compose(out int del)
 // Window levels
 // ---------------------------------------------------------------------
 
-private NSInteger max_normal_window_level()
+private NSInteger maxNormalWindowLevel()
 {
-    NSInteger max_level = 0;
+    NSInteger maxLevel = 0;
     for (auto x = first_; x !is null; x = x.next)
     {
         FLWindow cw = x.xid;
@@ -1810,15 +1816,15 @@ private NSInteger max_normal_window_level()
         if (win is null || cw is null || !cw.isVisible()) continue;
         if (win.modal() || win.nonModal()) continue;
         NSInteger level = cw.level();
-        if (level >= max_level) max_level = level;
+        if (level >= maxLevel) maxLevel = level;
     }
-    return max_level;
+    return maxLevel;
 }
 
 /// appropriate window level for modal windows
-private NSInteger modal_window_level()
+private NSInteger modalWindowLevel()
 {
-    NSInteger level = max_normal_window_level();
+    NSInteger level = maxNormalWindowLevel();
     if (level < NSStatusWindowLevel) return NSStatusWindowLevel;
     // Need some room for non-modal windows
     level += 2;
@@ -1828,9 +1834,9 @@ private NSInteger modal_window_level()
 }
 
 /// appropriate window level for non-modal windows
-private NSInteger non_modal_window_level()
+private NSInteger nonModalWindowLevel()
 {
-    NSInteger level = max_normal_window_level();
+    NSInteger level = maxNormalWindowLevel();
     if (level < NSFloatingWindowLevel) return NSFloatingWindowLevel;
     level += 1;
     if (level > CGShieldingWindowLevel()) return CGShieldingWindowLevel();
@@ -1838,11 +1844,11 @@ private NSInteger non_modal_window_level()
 }
 
 /// makes sure modal and non-modal windows stay on top
-private void fixup_window_levels()
+private void fixupWindowLevels()
 {
-    NSInteger modal_level = modal_window_level();
-    NSInteger non_modal_level = non_modal_window_level();
-    FLWindow prev_modal, prev_non_modal;
+    NSInteger modalLevel = modalWindowLevel();
+    NSInteger nonModalLevel = nonModalWindowLevel();
+    FLWindow prevModal, prevNonModal;
     for (auto x = first_; x !is null; x = x.next)
     {
         FLWindow cw = x.xid;
@@ -1850,23 +1856,23 @@ private void fixup_window_levels()
         if (win is null || cw is null || !cw.isVisible()) continue;
         if (win.modal())
         {
-            if (cw.level() != modal_level)
+            if (cw.level() != modalLevel)
             {
-                cw.setLevel(modal_level);
+                cw.setLevel(modalLevel);
                 // changing level puts then in front, so make sure the
                 // stacking isn't messed up
-                if (prev_modal !is null) cw.orderWindow(NSWindowBelow, prev_modal.windowNumber());
+                if (prevModal !is null) cw.orderWindow(NSWindowBelow, prevModal.windowNumber());
             }
-            prev_modal = cw;
+            prevModal = cw;
         }
         else if (win.nonModal())
         {
-            if (cw.level() != non_modal_level)
+            if (cw.level() != nonModalLevel)
             {
-                cw.setLevel(non_modal_level);
-                if (prev_non_modal !is null) cw.orderWindow(NSWindowBelow, prev_non_modal.windowNumber());
+                cw.setLevel(nonModalLevel);
+                if (prevNonModal !is null) cw.orderWindow(NSWindowBelow, prevNonModal.windowNumber());
             }
-            prev_non_modal = cw;
+            prevNonModal = cw;
         }
     }
 }
@@ -1877,24 +1883,24 @@ private void fixup_window_levels()
 
 /// Ported from `get_window_frame_sizes()`: gets the border sizes and
 /// returns the titlebar height.
-private int get_window_frame_sizes(FlWindow win, int* pbx = null, int* pby = null)
+private int windowFrameSizes(FlWindow win, int* pbx = null, int* pby = null)
 {
     if (pbx) *pbx = 0;
     if (pby) *pby = 0;
     if (win !is null && !win.border()) return 0;
-    FLWindow flw = fl_xid(win);
+    FLWindow flw = xidOf(win);
     if (flw !is null)
         return cast(int)(flw.frame().size.height - flw.contentView().frame().size.height);
     static int top = 0, left, bottom;
     if (!top)
     {
         auto pool = NSAutoreleasePool.alloc().init();
+        scope (exit) pool.drain();
         NSRect inside = NSMakeRect(20, 20, 100, 100);
         NSRect outside = NSWindow.frameRectForContentRect(inside, NSWindowStyleMaskTitled);
         left = cast(int)(outside.origin.x - inside.origin.x);
         bottom = cast(int)(outside.origin.y - inside.origin.y);
         top = cast(int)(outside.size.height - inside.size.height) - bottom;
-        pool.drain();
     }
     if (pbx) *pbx = left;
     if (pby) *pby = bottom;
@@ -1904,14 +1910,14 @@ private int get_window_frame_sizes(FlWindow win, int* pbx = null, int* pby = nul
 /// Ported from `Fl_Cocoa_Window_Driver::decoration_sizes()`.
 package(fl) void decorationSizes(FlWindow win, out int top, out int left, out int right, out int bottom)
 {
-    top = get_window_frame_sizes(win, &left, &bottom);
+    top = windowFrameSizes(win, &left, &bottom);
     right = left;
 }
 
 /// Ported from `fake_X_wm()`: positions the window fully inside the
 /// screen its center is on, if possible, avoiding the Dock and the menu
 /// bar.
-private int fake_X_wm(FlWindow w, ref int X, ref int Y, out int bt, out int bx, out int by)
+private int fakeXWm(FlWindow w, ref int X, ref int Y, out int bt, out int bx, out int by)
 {
     int W, H, xoff, yoff, dx, dy;
     int ret = 0;
@@ -1920,7 +1926,7 @@ private int fake_X_wm(FlWindow w, ref int X, ref int Y, out int bt, out int bx, 
         int minw, minh, maxw, maxh;
         w.getSizeRange(&minw, &minh, &maxw, &maxh);
         ret = (maxw != minw || maxh != minh) ? 2 : 1;
-        bt = get_window_frame_sizes(w, &bx, &by);
+        bt = windowFrameSizes(w, &bx, &by);
     }
     if (w.parent() !is null) return 0;
     // The coordinates of the whole window, including non-client area
@@ -1942,7 +1948,7 @@ private int fake_X_wm(FlWindow w, ref int X, ref int Y, out int bt, out int bx, 
     NSScreen gd;
     bool inside(NSRect r, int px, int py)
     {
-        r.origin.y = main_screen_height - (r.origin.y + r.size.height); // use FLTK's multiscreen coordinates
+        r.origin.y = mainScreenHeight_ - (r.origin.y + r.size.height); // use FLTK's multiscreen coordinates
         return px >= r.origin.x && px <= r.origin.x + r.size.width
             && py >= r.origin.y && py <= r.origin.y + r.size.height;
     }
@@ -1964,7 +1970,7 @@ private int fake_X_wm(FlWindow w, ref int X, ref int Y, out int bt, out int bx, 
     if (gd !is null)
     {
         NSRect r = gd.visibleFrame();
-        r.origin.y = main_screen_height - (r.origin.y + r.size.height); // use FLTK's multiscreen coordinates
+        r.origin.y = mainScreenHeight_ - (r.origin.y + r.size.height); // use FLTK's multiscreen coordinates
         if (R > r.origin.x + r.size.width) X -= cast(int)(R - (r.origin.x + r.size.width));
         if (B > r.size.height + r.origin.y) Y -= cast(int)(B - (r.size.height + r.origin.y));
         if (X < r.origin.x) X = cast(int) r.origin.x;
@@ -1979,7 +1985,7 @@ private int fake_X_wm(FlWindow w, ref int X, ref int Y, out int bt, out int bx, 
 }
 
 /// Ported from `q_set_window_title()`.
-private void q_set_window_title(NSWindow nsw, string name, string mininame)
+private void setWindowTitle(NSWindow nsw, string name, string mininame)
 {
     nsw.setTitle(nsString(name));
     if (mininame.length) nsw.setMiniwindowTitle(nsString(mininame));
@@ -1992,13 +1998,13 @@ void createWindow(FlWindow w)
     auto pool = NSAutoreleasePool.alloc().init();
     scope (exit) pool.drain();
     openDisplay();
-    NSInteger winlevel = NSNormalWindowLevel;
-    NSUInteger winstyle;
+    NSInteger level = NSNormalWindowLevel;
+    NSUInteger style;
     if (w.parent() !is null)
     {
         // a subwindow has no border and can't be iconic
         FlWindow.showNextWindowIconic(false);
-        if (fl_xid(w.topWindow()) is null)
+        if (xidOf(w.topWindow()) is null)
         {
             w.setVisible();
             return;
@@ -2007,13 +2013,13 @@ void createWindow(FlWindow w)
     bool hasBorder = w.border() && w.parent() is null;
     if (hasBorder)
     {
-        winstyle = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
-        if (w.isResizable()) winstyle |= NSWindowStyleMaskResizable;
+        style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
+        if (w.isResizable()) style |= NSWindowStyleMaskResizable;
     }
     else
-        winstyle = NSWindowStyleMaskBorderless;
-    bool show_iconic = w.parent() is null && FlWindow.showNextWindowIconic();
-    if (show_iconic)
+        style = NSWindowStyleMaskBorderless;
+    bool showIconic = w.parent() is null && FlWindow.showNextWindowIconic();
+    if (showIconic)
     { // prevent window from being out of work area when created iconized
         int sx, sy, sw, sh;
         fl.core.screenWorkArea(sx, sy, sw, sh, w.x(), w.y());
@@ -2025,19 +2031,19 @@ void createWindow(FlWindow w)
 
     int xwm = xp, ywm = yp, bt, bx, by;
 
-    if (!fake_X_wm(w, xwm, ywm, bt, bx, by))
+    if (!fakeXWm(w, xwm, ywm, bt, bx, by))
     {
         // menu windows and tooltips
         if (w.modal() || w.tooltipWindow())
-            winlevel = modal_window_level();
+            level = modalWindowLevel();
     }
     if (w.modal())
     {
-        winstyle &= ~NSWindowStyleMaskMiniaturizable;
-        winlevel = modal_window_level();
+        style &= ~NSWindowStyleMaskMiniaturizable;
+        level = modalWindowLevel();
     }
     else if (w.nonModal())
-        winlevel = non_modal_window_level();
+        level = nonModalWindowLevel();
 
     if (w.forcePosition())
     {
@@ -2057,10 +2063,10 @@ void createWindow(FlWindow w)
     NSRect crect;
     float s = scale0();
     crect.origin.x = round(s * w.x()); // correct origin set later for subwindows
-    crect.origin.y = main_screen_height - round(s * (w.y() + w.h()));
+    crect.origin.y = mainScreenHeight_ - round(s * (w.y() + w.h()));
     crect.size.width = cast(int)(s * w.w());
     crect.size.height = cast(int)(s * w.h());
-    FLWindow cw = FLWindow.alloc().initWithContentRect(crect, winstyle, NSBackingStoreBuffered, false);
+    FLWindow cw = FLWindow.alloc().initWithContentRect(crect, style, NSBackingStoreBuffered, false);
     cw.w = w;
     cw.setRestorable(false);
     cw.setFrameOrigin(crect.origin);
@@ -2072,7 +2078,7 @@ void createWindow(FlWindow w)
         cw.setAcceptsMouseMovedEvents(true);
     }
     x.xid = cw;
-    x.wait_for_expose_value = 1;
+    x.waitForExpose = 1;
     if (w.parent() is null)
     {
         x.next = first_;
@@ -2091,9 +2097,9 @@ void createWindow(FlWindow w)
     FLView myview = FLView.alloc().initWithFrame(crect);
     cw.setContentView(myview);
     myview.release();
-    cw.setLevel(winlevel);
+    cw.setLevel(level);
 
-    q_set_window_title(cw, w.label(), w.iconlabel());
+    setWindowTitle(cw, w.label(), w.iconlabel());
     if (!w.forcePosition())
     {
         if (w.modal() || w.nonModal())
@@ -2105,7 +2111,7 @@ void createWindow(FlWindow w)
         }
         crect = cw.frame(); // synchronize FLTK's and the system's window coordinates
         w.resizeBoundsOnly(cast(int) round(crect.origin.x / s),
-            cast(int) round((main_screen_height - crect.origin.y) / s) - w.h(), w.w(), w.h());
+            cast(int) round((mainScreenHeight_ - crect.origin.y) / s) - w.h(), w.w(), w.h());
     }
     if (w.parent() is null)
         w.rawScreenNum(fl.core.screenNum(w.x(), w.y(), w.w(), w.h()));
@@ -2118,7 +2124,7 @@ void createWindow(FlWindow w)
     if (w.border() || (!w.modal() && !w.tooltipWindow() && !w.output()))
         dispatch(Event.focus, w);
     cw.setDelegate(windowDelegateInstance());
-    if (show_iconic)
+    if (showIconic)
     {
         FlWindow.showNextWindowIconic(false);
         w.handle(Event.show); // create subwindows if any
@@ -2130,11 +2136,11 @@ void createWindow(FlWindow w)
         // next 2 statements so a subwindow doesn't leak out of its parent window
         cw.setOpaque(false);
         cw.setBackgroundColor(NSColor.clearColor()); // transparent background color
-        starting_moved_window = w;
+        startingMovedWindow_ = w;
         setSubwindowFrame(cw);
-        starting_moved_window = null;
+        startingMovedWindow_ = null;
         // needed if top window was first displayed miniaturized
-        FLWindow pxid = fl_xid(w.topWindow());
+        FLWindow pxid = xidOf(w.topWindow());
         pxid.makeFirstResponder(pxid.contentView());
     }
     else
@@ -2143,8 +2149,8 @@ void createWindow(FlWindow w)
         else cw.orderFront(null);
         if (w.fullscreenActive()) fullscreenOn(w);
     }
-    if (!show_iconic) w.handle(Event.show);
-    if (w.parent() is null) myview.did_view_resolution_change(); // to set mapped_to_retina to its current state
+    if (!showIconic) w.handle(Event.show);
+    if (w.parent() is null) myview.didViewResolutionChange(); // to set mappedToRetina to its current state
 }
 
 /// Ported from `Fl_Cocoa_Window_Driver::show()`'s already-shown branch:
@@ -2161,7 +2167,7 @@ void raiseWindow(FlWindow win)
             win.redraw();
             i.xid.deminiaturize(null);
         }
-        if (fl_capture is null) i.xid.makeKeyAndOrderFront(null);
+        if (capture_ is null) i.xid.makeKeyAndOrderFront(null);
     }
     else
     {
@@ -2175,7 +2181,7 @@ void raiseWindow(FlWindow win)
 /// Ported from `Fl_Cocoa_Window_Driver::unmap()`.
 void unmapWindow(FlWindow win)
 {
-    FLWindow xid = fl_xid(win);
+    FLWindow xid = xidOf(win);
     if (xid is null) return;
     if (win.parent() !is null && xid.parentWindow() !is null)
         xid.parentWindow().removeChildWindow(xid); // necessary with at least 10.5
@@ -2185,13 +2191,13 @@ void unmapWindow(FlWindow win)
 /// Ported from `Fl_Cocoa_Window_Driver::iconize()`.
 package(fl) void iconizeWindow(FlWindow win)
 {
-    if (auto xid = fl_xid(win)) xid.miniaturize(null);
+    if (auto xid = xidOf(win)) xid.miniaturize(null);
 }
 
 /// Ported from `Fl_Cocoa_Window_Driver::os_id()`: the window number.
 package(fl) size_t windowNumber(const(FlWindow) win)
 {
-    auto xid = fl_xid(win);
+    auto xid = xidOf(win);
     return xid !is null ? cast(size_t) xid.windowNumber() : 0;
 }
 
@@ -2244,8 +2250,8 @@ void destroyWindow(FlWindow win)
     fl.core.throwFocus(win);
     win.handle(Event.hide);
 
-    q_release_context(ip);
-    if (ip.xid is fl_window) fl_window = null;
+    releaseContext(ip);
+    if (ip.xid is currentXid_) currentXid_ = null;
     if (ip.cursor !is null) ip.cursor.release();
     FLWindow xid = ip.xid;
     if (xid.parentWindow() !is null) xid.parentWindow().removeChildWindow(xid); // necessary until 10.6 at least
@@ -2260,15 +2266,15 @@ package(fl) void resizeWindow(FlWindow win, int X, int Y, int W, int H, bool isM
     int exactDevX = int.min, int exactDevY = int.min)
 {
     auto d = recordFor(win);
-    if (d is null || d.view_resized || !win.visibleR() || d.through_resize) return;
-    NSPoint pt = FLTKtoCocoa(win, X, Y, H);
+    if (d is null || d.viewResized || !win.visibleR() || d.throughResize) return;
+    NSPoint pt = fltkToCocoa(win, X, Y, H);
     FLWindow xid = d.xid;
-    d.through_resize = true;
+    d.throughResize = true;
     if (isResize)
     {
         NSRect r;
         float s = scale0();
-        int bt = get_window_frame_sizes(win);
+        int bt = windowFrameSizes(win);
         r.origin = pt;
         r.size.width = round(W * s);
         r.size.height = round(H * s) + bt;
@@ -2282,12 +2288,12 @@ package(fl) void resizeWindow(FlWindow win, int X, int Y, int W, int H, bool isM
     }
     else
     {
-        if (win.parent() !is null) starting_moved_window = win;
+        if (win.parent() !is null) startingMovedWindow_ = win;
         if (!NSEqualPoints(xid.frame().origin, pt))
             xid.setFrameOrigin(pt); // set cocoa coords to FLTK position
-        if (win.parent() !is null) starting_moved_window = null;
+        if (win.parent() !is null) startingMovedWindow_ = null;
     }
-    d.through_resize = false;
+    d.throughResize = false;
 
     // make sure subwindow doesn't leak outside parent
     if (win.parent() !is null) checkSubwindowFrame(xid);
@@ -2300,7 +2306,7 @@ package(fl) void sizeRangeChanged(FlWindow win)
     auto i = recordFor(win);
     if (i is null) return;
     float s = scale0();
-    int bt = get_window_frame_sizes(win);
+    int bt = windowFrameSizes(win);
     int minw, minh, maxw, maxh;
     win.getSizeRange(&minw, &minh, &maxw, &maxh);
     NSSize minSize = NSMakeSize(cast(int)(minw * s + .5), cast(int)(minh * s + .5) + bt);
@@ -2312,7 +2318,7 @@ package(fl) void sizeRangeChanged(FlWindow win)
 /// Ported from `Fl_Cocoa_Window_Driver::label()`.
 package(fl) void updateWindowLabel(FlWindow win)
 {
-    if (auto xid = fl_xid(win)) q_set_window_title(xid, win.label(), win.iconlabel());
+    if (auto xid = xidOf(win)) setWindowTitle(xid, win.label(), win.iconlabel());
 }
 
 /// Window icons aren't ported yet (FLTK puts them in the title bar's
@@ -2328,44 +2334,44 @@ package(fl) void applyWindowShapeMask(FlWindow win, int w, int h, const(ubyte)[]
 }
 
 /// Ported from `calc_win_style()`.
-private NSUInteger calc_win_style(FlWindow win)
+private NSUInteger windowStyle(FlWindow win)
 {
-    NSUInteger winstyle;
+    NSUInteger style;
     if (win.border() && !win.fullscreenActive())
     {
-        winstyle = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
-        if (win.isResizable()) winstyle |= NSWindowStyleMaskResizable;
-        if (!win.modal()) winstyle |= NSWindowStyleMaskMiniaturizable;
+        style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
+        if (win.isResizable()) style |= NSWindowStyleMaskResizable;
+        if (!win.modal()) style |= NSWindowStyleMaskMiniaturizable;
     }
     else
-        winstyle = NSWindowStyleMaskBorderless;
-    return winstyle;
+        style = NSWindowStyleMaskBorderless;
+    return style;
 }
 
-private bool fullscreen_screen_border; // the multi-screened window had a border before
-private int noFullscreenX_, noFullscreenY_, noFullscreenW_, noFullscreenH_;
+private bool fullscreenScreenBorder_; // the multi-screened window had a border before
 
 /// Ported from `Fl_Cocoa_Window_Driver::fullscreen_on()`: a bordered
 /// window goes to a full-screen space of its own; a borderless one, or
 /// one spanning several screens, covers its screens.
 package(fl) void fullscreenOn(FlWindow win)
 {
-    FLWindow nswin = fl_xid(win);
-    if (nswin is null) return;
+    auto rec = recordFor(win);
+    if (rec is null) return;
+    FLWindow nswin = rec.xid;
     win.setFullscreenFlag();
-    bool has_border = win.border();
-    if (win.fullscreenScreenTop() >= 0 && has_border)
+    bool hasBorder = win.border();
+    if (win.fullscreenScreenTop() >= 0 && hasBorder)
     {
-        fullscreen_screen_border = true;
-        has_border = false;
+        fullscreenScreenBorder_ = true;
+        hasBorder = false;
     }
-    if (has_border)
+    if (hasBorder)
     {
-        if (fullscreen_screen_border)
+        if (fullscreenScreenBorder_)
         { // from "All Screens" fullscreen to single-screen fullscreen
             win.clearFullscreenFlag();
             nswin.setLevel(NSNormalWindowLevel);
-            nswin.setStyleMask(calc_win_style(win)); //10.6
+            nswin.setStyleMask(windowStyle(win)); //10.6
             win.setFullscreenFlag();
         }
         nswin.toggleFullScreen(null);
@@ -2375,19 +2381,14 @@ package(fl) void fullscreenOn(FlWindow win)
         if (nswin.styleMask() & NSWindowStyleMaskFullScreen)
         {
             // from single-screen fullscreen to "All Screens" fullscreen, with border
-            bool allscreens_on = (nswin.collectionBehavior() & NSWindowCollectionBehaviorFullScreenNone) != 0;
-            if (allscreens_on)
+            bool allScreensOn = (nswin.collectionBehavior() & NSWindowCollectionBehaviorFullScreenNone) != 0;
+            if (allScreensOn)
                 nswin.setCollectionBehavior(nswin.collectionBehavior() & ~NSWindowCollectionBehaviorFullScreenNone);
             nswin.toggleFullScreen(null);
-            if (allscreens_on)
+            if (allScreensOn)
                 nswin.setCollectionBehavior(nswin.collectionBehavior() | NSWindowCollectionBehaviorFullScreenNone);
-            if (noFullscreenW_ == 0)
-            {
-                noFullscreenX_ = win.x();
-                noFullscreenY_ = win.y();
-                noFullscreenW_ = win.w();
-                noFullscreenH_ = win.h();
-            }
+            if (rec.noFullscreen.w == 0)
+                rec.noFullscreen = Rect(win.x(), win.y(), win.w(), win.h());
             win.setFullscreenFlag();
         }
         nswin.setStyleMask(NSWindowStyleMaskBorderless); // 10.6
@@ -2396,13 +2397,13 @@ package(fl) void fullscreenOn(FlWindow win)
             if (nswin.level() != NSStatusWindowLevel)
             {
                 nswin.setLevel(NSStatusWindowLevel);
-                fixup_window_levels();
+                fixupWindowLevels();
             }
         }
         else if (nswin.level() != NSNormalWindowLevel)
         {
             nswin.setLevel(NSNormalWindowLevel);
-            fixup_window_levels();
+            fixupWindowLevels();
         }
         int sx, sy, sw, sh, X, Y, W, H;
         int top = win.fullscreenScreenTop();
@@ -2430,58 +2431,57 @@ package(fl) void fullscreenOn(FlWindow win)
 /// Ported from `Fl_Cocoa_Window_Driver::fullscreen_off()`.
 package(fl) void fullscreenOff(FlWindow win, int X, int Y, int W, int H)
 {
-    FLWindow nswin = fl_xid(win);
-    if (nswin is null) return;
+    auto rec = recordFor(win);
+    if (rec is null) return;
+    FLWindow nswin = rec.xid;
     win.clearFullscreenFlag();
     if (nswin.styleMask() & NSWindowStyleMaskFullScreen)
     {
         nswin.toggleFullScreen(null);
-        if (noFullscreenW_)
+        if (rec.noFullscreen.w)
         {
-            win.resize(noFullscreenX_, noFullscreenY_, noFullscreenW_, noFullscreenH_);
-            noFullscreenW_ = 0;
+            with (rec.noFullscreen) win.resize(x, y, w, h);
+            rec.noFullscreen = Rect.init;
         }
     }
     else
     {
         // Transition from multi-screen fullscreen mode to normal mode
         NSInteger level = NSNormalWindowLevel;
-        if (win.modal()) level = modal_window_level();
-        else if (win.nonModal()) level = non_modal_window_level();
+        if (win.modal()) level = modalWindowLevel();
+        else if (win.nonModal()) level = nonModalWindowLevel();
         /* Hide (orderOut) and later show (orderFront) the window to avoid a crash that
          occurs in a very specific situation: the dock is at bottom and
          H is larger than the maximum value for the display.
          See "Crashing regression in MacOS code" in fltk.coredev.
          */
-        bool has_focus = nswin.isKeyWindow();
+        bool hasFocus = nswin.isKeyWindow();
         nswin.orderOut(null);
         nswin.setLevel(level);
-        nswin.setStyleMask(calc_win_style(win)); //10.6
-        q_set_window_title(nswin, win.label(), win.iconlabel());
+        nswin.setStyleMask(windowStyle(win)); //10.6
+        setWindowTitle(nswin, win.label(), win.iconlabel());
         win.resize(X, Y, W, H);
-        if (has_focus) nswin.makeKeyAndOrderFront(null);
+        if (hasFocus) nswin.makeKeyAndOrderFront(null);
         else nswin.orderFront(null);
     }
     dispatch(Event.fullscreen, win);
-    fullscreen_screen_border = false;
+    fullscreenScreenBorder_ = false;
 }
 
 /// Ported from `Fl_Cocoa_Window_Driver::maximize()`; a borderless
 /// window covers its screen's work area (`Fl_Window_Driver::maximize()`).
 package(fl) void maximizeOn(FlWindow win)
 {
-    auto xid = fl_xid(win);
-    if (xid is null) return;
+    auto rec = recordFor(win);
+    if (rec is null) return;
+    FLWindow xid = rec.xid;
     if (win.border())
         xid.performZoom(null);
     else
     {
         int X, Y, W, H;
         fl.core.screenWorkArea(X, Y, W, H, win.screenNum());
-        noFullscreenX_ = win.x();
-        noFullscreenY_ = win.y();
-        noFullscreenW_ = win.w();
-        noFullscreenH_ = win.h();
+        rec.unmaximized = Rect(win.x(), win.y(), win.w(), win.h());
         win.resize(X, Y, W, H);
         win.setMaximizedFlag();
     }
@@ -2490,16 +2490,17 @@ package(fl) void maximizeOn(FlWindow win)
 /// Ported from `Fl_Cocoa_Window_Driver::un_maximize()`.
 package(fl) void maximizeOff(FlWindow win)
 {
-    auto xid = fl_xid(win);
-    if (xid is null) return;
+    auto rec = recordFor(win);
+    if (rec is null) return;
+    FLWindow xid = rec.xid;
     if (win.border())
         xid.performZoom(null);
     else
     {
         win.clearMaximizedFlag();
-        if (noFullscreenW_)
-            win.resize(noFullscreenX_, noFullscreenY_, noFullscreenW_, noFullscreenH_);
-        noFullscreenW_ = 0;
+        if (rec.unmaximized.w)
+            with (rec.unmaximized) win.resize(x, y, w, h);
+        rec.unmaximized = Rect.init;
     }
 }
 
@@ -2519,24 +2520,24 @@ package(fl) void waitForExpose(FlWindow win)
 /// origin at the top left of the (sub)window.
 package(fl) void makeCurrent(FlWindow win)
 {
-    q_release_context();
+    releaseContext();
     auto i = recordFor(win);
     if (i is null) return;
-    fl_window = i.xid;
-    quartzDriver_.high_resolution(i.mapped_to_retina);
+    currentXid_ = i.xid;
+    quartzDriver_.highResolution(i.mappedToRetina);
 
-    FLView view = cast(FLView) fl_window.contentView();
-    if (!through_drawRect) // detect direct calls from the app
+    FLView view = cast(FLView) currentXid_.contentView();
+    if (!throughDrawRect_) // detect direct calls from the app
         view.setNeedsDisplay(true);
-    if (!view.aux_bitmap) view.create_aux_bitmap(null, i.mapped_to_retina);
-    CGContextRef gc = view.aux_bitmap;
+    if (!view.auxBitmap) view.createAuxBitmap(null, i.mappedToRetina);
+    CGContextRef gc = view.auxBitmap;
     i.gc = gc;
     CGContextSaveGState(gc); // native context
     // antialiasing must be deactivated because it applies to rectangles too
     // and escapes even clipping!!!
     // it gets activated when needed (e.g., draw text)
     CGContextSetShouldAntialias(gc, false);
-    CGFloat hgt = fl_window.contentView().frame().size.height;
+    CGFloat hgt = currentXid_.contentView().frame().size.height;
     float s = scale0();
     CGContextTranslateCTM(gc, 0.5f * s, hgt - 0.5f * s);
     CGContextScaleCTM(gc, 1.0f, -1.0f); // now 0,0 is top-left point of the window
@@ -2548,13 +2549,13 @@ package(fl) void makeCurrent(FlWindow win)
     // this is the context with origin at top left of (sub)window
     CGContextSaveGState(gc);
     quartzDriver_.gc(gc); // fl_clip_region(0)
-    quartzDriver_.restore_clip();
+    quartzDriver_.restoreClip();
     fl.core.currentScale(s);
 }
 
 /// Ported from `Fl_Cocoa_Window_Driver::q_release_context()`: gives the
 /// Quartz context back to the system.
-private void q_release_context(WindowRecord* x = null)
+private void releaseContext(WindowRecord* x = null)
 {
     if (quartzDriver_ is null) return;
     CGContextRef gc = quartzDriver_.gc();
@@ -2597,10 +2598,10 @@ private void drawWindow(FlWindow win)
 /// display, which sends it `drawRect:`.
 private void flushWindow(WindowRecord* rec)
 {
-    through_Fl_X_flush = true;
+    throughFlush_ = true;
     NSView view = rec.xid.contentView();
     view.display();
-    through_Fl_X_flush = false;
+    throughFlush_ = false;
 }
 
 /// Ported from `Fl::flush()`: draws every window with damage.
@@ -2662,9 +2663,9 @@ package(fl) ubyte[] captureWindowPixels(FlWindow win, int x, int y, int w, int h
     auto rec = recordFor(win);
     if (rec is null || w <= 0 || h <= 0) return null;
     auto view = cast(FLView) rec.xid.contentView();
-    if (view is null || !view.aux_bitmap) return null;
-    int k = rec.mapped_to_retina ? 2 : 1;
-    auto big = fldraw.readPixelsFromDrawable(cast(size_t) view.aux_bitmap, x * k, y * k, w * k, h * k, 0);
+    if (view is null || !view.auxBitmap) return null;
+    int k = rec.mappedToRetina ? 2 : 1;
+    auto big = fldraw.readPixelsFromDrawable(cast(size_t) view.auxBitmap, x * k, y * k, w * k, h * k, 0);
     if (big is null || big.length < cast(size_t) w * h * 3 * k * k) return null;
     if (k == 1) return big;
     auto pixels = new ubyte[w * h * 3];
@@ -2736,10 +2737,10 @@ bool setCursorImage(FlWindow win, const(RGBImage) image, int hotx, int hoty)
     if (d < 1 || d > 4 || ready.array.length == 0) return false;
     CGImageRef cgimg = QuartzGraphicsDriver.createCGImage(ready.array.ptr, ready.dataW(), ready.dataH(), d, ready.ld());
     if (!cgimg) return false;
+    scope (exit) CGImageRelease(cgimg);
     NSImage nsimage = NSImage.alloc().initWithCGImage(cgimg, NSMakeSize(image.w(), image.h())); // 10.6
-    CGImageRelease(cgimg);
+    scope (exit) nsimage.release();
     i.cursor = NSCursor.alloc().initWithImage(nsimage, NSMakePoint(hotx, hoty));
-    nsimage.release();
     i.xid.invalidateCursorRectsForView(i.xid.contentView());
     return true;
 }
@@ -2749,7 +2750,7 @@ bool setCursorImage(FlWindow win, const(RGBImage) image, int hotx, int hoty)
 // ---------------------------------------------------------------------
 
 /// Ported from `[FLApplication sendEvent:]`.
-private void flApplicationSendEvent(NSEvent theEvent)
+private void applicationSendEvent(NSEvent theEvent)
 {
     if (fl.core.sendSystemHandlers(cast(void*) theEvent)) return;
     NSEventType type = theEvent.type();
@@ -2816,11 +2817,11 @@ private enum double fdPollInterval = 0.05;
 
 /// Ported from `do_queued_events()`: dispatches the events arriving
 /// within `time` seconds.
-private bool do_queued_events(double time)
+private bool doQueuedEvents(double time)
 {
     import core.time : dur;
 
-    bool got_events = false;
+    bool gotEvents = false;
     if (pollFds()) time = 0;
     // Elapse timeouts and calculate waiting time
     processTimeouts();
@@ -2833,38 +2834,34 @@ private bool do_queued_events(double time)
     while ((event = NSApp.nextEventMatchingMask(NSEventMaskAny, NSDate.dateWithTimeIntervalSinceNow(time),
         NSDefaultRunLoopMode, true)) !is null)
     {
-        got_events = true;
+        gotEvents = true;
         lockForWait();
-        flApplicationSendEvent(event); // will then call [NSApplication sendevent:]
+        applicationSendEvent(event); // will then call [NSApplication sendevent:]
         unlockForWait();
         time = 0;
     }
     lockForWait();
-    return got_events;
+    return gotEvents;
 }
 
 /// Ported from `Fl_Darwin_System_Driver::wait()`: runs the pending
 /// timeouts, checks and idle callback, draws what needs drawing, then
-/// waits at most `time_to_wait` seconds for events and dispatches them.
-double wait(double time_to_wait)
+/// waits at most `seconds` for events and dispatches them.
+double wait(double seconds)
 {
     openDisplay();
     auto pool = NSAutoreleasePool.alloc().init();
+    scope (exit) pool.drain();
     doWidgetDeletion();
     processTimeouts();
     runChecks();
     runIdle();
-    if (first_ is null && fdEntries().length == 0)
-    {
-        pool.drain();
-        return 0.0;
-    }
+    if (first_ is null && fdEntries().length == 0) return 0.0;
     flushDamage();
     if (idleActive()) // 'idle' may have been set within flush()
-        time_to_wait = 0.0;
-    bool retval = do_queued_events(time_to_wait);
-    q_release_context();
-    pool.drain();
+        seconds = 0.0;
+    bool retval = doQueuedEvents(seconds);
+    releaseContext();
     drainAwakeQueue();
     doWidgetDeletion();
     return retval ? 1.0 : 0.0;
@@ -2904,13 +2901,13 @@ void beep(Beep type)
 /// another grabbing window) is up, the first window stays the key window.
 package(fl) void grabPointer(FlWindow win)
 {
-    if (fl_capture is null)
+    if (capture_ is null)
     {
         auto first = firstWindowWidget();
-        if (first !is null && fl_xid(first) !is null)
+        if (first !is null && xidOf(first) !is null)
         {
-            fl_capture = fl_xid(first);
-            fl_xid(first).makeKeyWindow();
+            capture_ = xidOf(first);
+            xidOf(first).makeKeyWindow();
         }
     }
 }
@@ -2918,7 +2915,7 @@ package(fl) void grabPointer(FlWindow win)
 /// ditto, the grab ends.
 package(fl) void ungrabPointer()
 {
-    fl_capture = null;
+    capture_ = null;
 }
 
 // ---------------------------------------------------------------------
@@ -2928,7 +2925,7 @@ package(fl) void ungrabPointer()
 private struct ScreenInfo
 {
     int x, y, width, height;
-    float dpi_h, dpi_v;
+    float dpiH, dpiV;
 }
 
 private ScreenInfo[] screens_;
@@ -2950,8 +2947,8 @@ private void initScreens()
         s.width = cast(int) r.size.width;
         s.height = cast(int) r.size.height;
         CGSize mm = CGDisplayScreenSize(displays[i]); // from 10.3
-        s.dpi_h = mm.width > 0 ? s.width / (mm.width / 25.4) : 75;
-        s.dpi_v = mm.height > 0 ? s.height / (mm.height / 25.4) : 75;
+        s.dpiH = mm.width > 0 ? s.width / (mm.width / 25.4) : 75;
+        s.dpiV = mm.height > 0 ? s.height / (mm.height / 25.4) : 75;
         screens_ ~= s;
     }
     if (screens_.length == 0) screens_ ~= ScreenInfo(0, 0, 1024, 768, 75, 75);
@@ -2986,7 +2983,7 @@ void screenWorkArea(out int X, out int Y, out int W, out int H, int n)
     NSRect r = (cast(NSScreen) a.objectAtIndex(n)).visibleFrame();
     float s = scale0();
     X = cast(int)(cast(int) r.origin.x / s);
-    Y = cast(int)((main_screen_height - cast(int)(r.origin.y + r.size.height)) / s);
+    Y = cast(int)((mainScreenHeight_ - cast(int)(r.origin.y + r.size.height)) / s);
     W = cast(int)(cast(int) r.size.width / s);
     H = cast(int)(cast(int) r.size.height / s);
 }
@@ -2998,8 +2995,8 @@ void screenDpi(out float h, out float v, int n)
     h = v = 0;
     if (n >= 0 && n < screens_.length)
     {
-        h = screens_[n].dpi_h;
-        v = screens_[n].dpi_v;
+        h = screens_[n].dpiH;
+        v = screens_[n].dpiV;
     }
 }
 
@@ -3025,7 +3022,7 @@ int getMouse(out int x, out int y)
     NSPoint pt = NSEvent.mouseLocation();
     float s = scale0();
     x = cast(int)(pt.x / s);
-    y = cast(int)((main_screen_height - pt.y) / s);
+    y = cast(int)((mainScreenHeight_ - pt.y) / s);
     return screenNum(x, y);
 }
 
@@ -3040,17 +3037,17 @@ private NSInteger ownChangeCount_ = -1;
 /// clipboard, and the clipboard notify handlers run.
 package(fl) void clipboardCheck()
 {
-    static NSInteger oldcount = -1;
+    static NSInteger lastCount = -1;
     if (NSApp is null) return;
-    NSInteger newcount = NSPasteboard.generalPasteboard().changeCount();
-    if (ownChangeCount_ >= 0 && newcount != ownChangeCount_)
+    NSInteger newCount = NSPasteboard.generalPasteboard().changeCount();
+    if (ownChangeCount_ >= 0 && newCount != ownChangeCount_)
     {
         ownChangeCount_ = -1;
         clearSelectionOwnership(1);
     }
-    if (newcount == oldcount) return;
-    bool first = oldcount < 0;
-    oldcount = newcount;
+    if (newCount == lastCount) return;
+    bool first = lastCount < 0;
+    lastCount = newCount;
     if (!first) triggerClipboardNotify(1);
 }
 
@@ -3062,12 +3059,12 @@ package(fl) void setSelectionOwner(int clipboard)
     if (!clipboard) return;
     openDisplay();
     auto pool = NSAutoreleasePool.alloc().init();
+    scope (exit) pool.drain();
     NSPasteboard clip = NSPasteboard.generalPasteboard();
     clip.clearContents();
     clip.setString(nsString(clipboardContents(1)), NSPasteboardTypeString);
     ownChangeCount_ = clip.changeCount();
     markSelectionOwned(1);
-    pool.drain();
 }
 
 /// Ported from `get_plain_text_from_clipboard()`.

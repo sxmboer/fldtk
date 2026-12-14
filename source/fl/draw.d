@@ -297,6 +297,15 @@ package(fl) void drawImageScaled(const(ubyte)* buf, int dataW, int dataH, int d,
         currentDriver.drawImageScaled(buf, dataW, dataH, d, l, x, y, w, h);
 }
 
+/// ditto, for an image whose driver-side copy `cache` holds (see
+/// `GraphicsDriver.drawImageCached()`).
+package(fl) void drawImageCached(const(ubyte)* buf, int dataW, int dataH, int d, int l,
+    int x, int y, int w, int h, ref Object cache)
+{
+    if (drawsResolutionIndependent())
+        currentDriver.drawImageCached(buf, dataW, dataH, d, l, x, y, w, h, cache);
+}
+
 version (Windows)
 {
     import fl.gdi_graphics_driver : GdiGraphicsDriver;
@@ -1548,7 +1557,7 @@ version (Windows)
 version (OSX)
 {
     import fl.quartz;
-    import fl.quartz_graphics_driver : QuartzGraphicsDriver, ClipLevel;
+    import fl.quartz_graphics_driver : QuartzGraphicsDriver;
 
     alias Offscreen = CGContextRef;
 
@@ -1601,7 +1610,7 @@ version (OSX)
     private struct OffscreenFrame
     {
         CGContextRef ctx, savedGc;
-        ClipLevel[] savedClips;
+        CGRect[] savedClips;
         bool savedHighRes;
     }
     private OffscreenFrame[] offscreenStack_;
@@ -1614,7 +1623,7 @@ version (OSX)
         auto driver = quartzDriver();
         if (ctx is null) return;
         offscreenScaleBegin(ctx);
-        offscreenStack_ ~= OffscreenFrame(ctx, driver.gc(), driver.saveClipStack(), driver.high_resolution());
+        offscreenStack_ ~= OffscreenFrame(ctx, driver.gc(), driver.saveClipStack(), driver.highResolution());
         float s = currentScale();
         auto H = CGBitmapContextGetHeight(ctx);
         CGContextSaveGState(ctx);
@@ -1624,8 +1633,8 @@ version (OSX)
         CGContextSetShouldAntialias(ctx, false);
         CGContextSaveGState(ctx);
         driver.gc(ctx);
-        driver.high_resolution(s > 1);
-        driver.restore_clip();
+        driver.highResolution(s > 1);
+        driver.restoreClip();
     }
 
     /// Ported from `Fl_Quartz_Image_Surface_Driver::end_current()`.
@@ -1640,9 +1649,9 @@ version (OSX)
         auto driver = quartzDriver();
         driver.gc(frame.savedGc);
         driver.restoreClipStack(frame.savedClips);
-        driver.high_resolution(frame.savedHighRes);
+        driver.highResolution(frame.savedHighRes);
         offscreenScaleEnd();
-        if (frame.savedGc) driver.restore_clip();
+        if (frame.savedGc) driver.restoreClip();
     }
 
     /// Copies `(w, h)` device pixels of `src` from `(srcX, srcY)` to
@@ -1650,7 +1659,7 @@ version (OSX)
     void copyOffscreen(Offscreen src, int srcX, int srcY, int w, int h, int destX, int destY)
     {
         float s = currentScale();
-        quartzDriver().copy_offscreen(cast(int)(destX / s), cast(int)(destY / s), cast(int)(w / s),
+        quartzDriver().copyOffscreen(cast(int)(destX / s), cast(int)(destY / s), cast(int)(w / s),
             cast(int)(h / s), src, cast(int)(srcX / s), cast(int)(srcY / s), s);
     }
 }
@@ -1714,7 +1723,7 @@ void copyOffscreen(int x, int y, int w, int h, Offscreen pixmap, int srcx, int s
     {
         // Quartz draws in FLTK units: hand the buffer's own scale over
         // (Fl_Quartz_Graphics_Driver::copy_offscreen()).
-        quartzDriver().copy_offscreen(x, y, w, h, pixmap, srcx, srcy,
+        quartzDriver().copyOffscreen(x, y, w, h, pixmap, srcx, srcy,
             info !is null ? info.scale : currentScale());
         return;
     }
@@ -11381,12 +11390,50 @@ else
     /// not a binary clip mask) instead, so nothing is missing in
     /// practice -- these exist only for the `currentDriver is null`
     /// legacy-GC path, which has no Windows equivalent to be null in.
-    ulong createBitmask(int dataW, int dataH, const(ubyte)* bits) { return 0; }
-    void freeBitmask(ulong id) { }
-    void drawBitmapFixed(ref ulong id, int dataW, int dataH, const(ubyte)* bits,
-        int X, int Y, int W, int H, int cx, int cy)
+    version (OSX)
     {
-        if (currentDriver !is null) currentDriver.drawBitmap(bits, dataW, dataH, X, Y, W, H, cx, cy);
+        import fl.quartz : CGImageRef, CGImageRelease;
+        import fl.quartz_graphics_driver : QuartzGraphicsDriver;
+
+        /// A bitmap's mask for the Quartz driver: a CGImage mask
+        /// (`Fl_Quartz_Graphics_Driver::cache(Fl_Bitmap*)`), kept in the
+        /// bitmap's `id` slot between draws.
+        ulong createBitmask(int dataW, int dataH, const(ubyte)* bits)
+        {
+            return cast(ulong) QuartzGraphicsDriver.createBitmask(dataW, dataH, bits);
+        }
+
+        /// Frees a mask made by `createBitmask()`; does nothing for 0.
+        void freeBitmask(ulong id)
+        {
+            if (id) CGImageRelease(cast(CGImageRef) id);
+        }
+
+        /// Ported from `Fl_Quartz_Graphics_Driver::draw_bitmap()`: draws
+        /// the bitmap through its cached mask, made on first use. Another
+        /// driver (an SVG or PostScript surface) gets the bits.
+        void drawBitmapFixed(ref ulong id, int dataW, int dataH, const(ubyte)* bits,
+            int X, int Y, int W, int H, int cx, int cy)
+        {
+            auto quartz = cast(QuartzGraphicsDriver) currentDriver;
+            if (quartz is null)
+            {
+                if (currentDriver !is null) currentDriver.drawBitmap(bits, dataW, dataH, X, Y, W, H, cx, cy);
+                return;
+            }
+            if (id == 0) id = createBitmask(dataW, dataH, bits);
+            if (id) quartz.drawCGImage(cast(CGImageRef) id, X, Y, W, H, cx, cy, dataW, dataH);
+        }
+    }
+    else
+    {
+        ulong createBitmask(int dataW, int dataH, const(ubyte)* bits) { return 0; }
+        void freeBitmask(ulong id) { }
+        void drawBitmapFixed(ref ulong id, int dataW, int dataH, const(ubyte)* bits,
+            int X, int Y, int W, int H, int cx, int cy)
+        {
+            if (currentDriver !is null) currentDriver.drawBitmap(bits, dataW, dataH, X, Y, W, H, cx, cy);
+        }
     }
 
     version (Windows)
@@ -11865,10 +11912,10 @@ else
             }
             auto driver = quartzDriver();
             fl_color(white);
-            driver.overlay_rect(ovX_, ovY_, ovW_, ovH_);
+            driver.overlayRect(ovX_, ovY_, ovW_, ovH_);
             fl_color(black);
             lineStyle(lineDot);
-            driver.overlay_rect(ovX_, ovY_, ovW_, ovH_);
+            driver.overlayRect(ovX_, ovY_, ovW_, ovH_);
             lineStyle(lineSolid);
         }
 
@@ -11877,7 +11924,7 @@ else
             auto driver = quartzDriver();
             foreach (ref strip; ovStrips_)
                 if (strip.img !is null)
-                    driver.draw_CGImage(strip.img, strip.x, strip.y, strip.w, strip.h, 0, 0, strip.w, strip.h);
+                    driver.drawCGImage(strip.img, strip.x, strip.y, strip.w, strip.h, 0, 0, strip.w, strip.h);
             overlayFreeStrips();
         }
 
