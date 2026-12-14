@@ -13,10 +13,8 @@
 // The clicks need the Accessibility permission for the terminal running
 // it, and move the mouse cursor: don't touch the mouse while it runs.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/shapes.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_shapes && build/check_shapes
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=shapes
 import std.format : format;
 import std.math : sqrt;
 import std.stdio;

@@ -451,7 +451,9 @@ they were, now in the `version (OSX) else` branch.
 
 - `dub.sdl`: a `macos-default` configuration, a static `libfldtk.a`
   linking the frameworks through dub's `frameworks` key (the dub of DMD
-  2.112 or later). The other configurations are unchanged.
+  2.112 or later), and the `macos-checks` subpackage
+  (`source/macos-checks/dub.sdl`, see "Checks"). The other configurations
+  are unchanged.
 - `buildsamples.d`: on macOS, links `libfldtk.a` and the frameworks,
   without `-link-defaultlib-shared`, with Cairo off, and skips the
   programs in `skipMacOS` with their reason.
@@ -502,7 +504,7 @@ they were, now in the `version (OSX) else` branch.
   affected; it showed when a demo program's last window was closed with
   its close button. FLTK only calls `[xid close]`, and so does fldtk now.
   The automated checks hadn't caught it: they hid their window and exited
-  without running the event loop again. `docs/macos-checks/closing.d`
+  without running the event loop again. `source/macos-checks/closing.d`
   covers it.
 - **The trackpad pinch didn't zoom `touch_test`'s square.** The backend
   set what FLTK's Cocoa driver sets for `FL_ZOOM_GESTURE`, `event_dy()`
@@ -533,7 +535,7 @@ they were, now in the `version (OSX) else` branch.
   focused one after the other. fldtk's Windows backend had met the same
   bug (see `platform_win32.d`'s `WM_SETFOCUS`), and the macOS backend now
   calls `fl.core.fixFocus()` as the Windows and X11 ones do. Found while
-  writing `docs/macos-checks/input_methods.d`; the other checks pass
+  writing `source/macos-checks/input_methods.d`; the other checks pass
   after the fix, and every sample still starts.
 - **Cmd+Q didn't quit.** FLTK installs, when it creates the application
   menu (`Fl_MacOS_Sys_Menu_Bar_Driver::driver()`, called last by
@@ -542,7 +544,7 @@ they were, now in the `version (OSX) else` branch.
   the system menu bar, so Cmd+Q, Cmd+H and Cmd+Option+H did nothing. They
   now reach the menu: Cmd+Q closes every window, and the program ends
   with its last one, as with the Quit item. Until it was found, this had
-  been recorded as behavior kept from FLTK. `docs/macos-checks/menubar.d`
+  been recorded as behavior kept from FLTK. `source/macos-checks/menubar.d`
   and `interaction.d` cover it.
 
 ## Deviations from FLTK
@@ -689,23 +691,23 @@ What was checked, and how:
 | Every built program run for 2 seconds | all keep running, except two that exit printing their usage (they need a file argument) |
 | Every built program closed with its title bar's close button (System Events) | no crash among the 152 (before the system menu bar) |
 | `menubar` and `sudoku` (they use a `SysMenuBar`) run for 3 seconds | both keep running |
-| `docs/macos-checks/widgets.d` | the window, captured, shows every widget correctly; font and screen metrics are sensible |
-| `docs/macos-checks/drawing.d` | the capture shows every primitive, image and widget correctly |
-| `docs/macos-checks/input.d` | a click reaches a button's callback; a click focuses an input; typed `H`, `é`, `1`, `2`, Backspace leave `Hé1` |
-| `docs/macos-checks/closing.d` | closing the window as its close button does (`performClose:`) ends `run()` normally |
-| `docs/macos-checks/features.d` | 30 checks pass (including FLTK's wait, help and diagonal cursor pixmaps as the current cursor): maximize, unmaximize, fullscreen, fullscreen off, iconize and show (fldtk's state and AppKit's agree, and the size comes back to 400 x 300); `border(false)` and `border(true)` on the shown window (title bar, title and icon back), refused while fullscreen; the text clipboard both ways with `pbcopy` and `pbpaste`; `awake()` from another thread; `addFd()` on a pipe; cursors set; a subwindow's red box seen in `captureWindow()` |
-| `docs/macos-checks/interaction.d` | 10 checks pass, driven through System Events: the full-screen and minimize buttons, typing, Option+E then E typing `é`, Cmd+A, Cmd+C and Cmd+V, a scroll wheel event scrolling a `Scroll`, Cmd+Q closing the window |
-| `docs/macos-checks/file_chooser.d` | 35 checks pass (the last 8: three files chosen with Down and Shift+Down, `browseSaveDirectory` with its name, a subwindow dimmed while the panel is up and back after, no main window then the panel run modally with Return and Escape typed from another thread; a watchdog ends a panel still up after 12 seconds), on real panels shown as sheets, pressed with Return and Escape through System Events: an open panel's title (its message), the filter popup's items, its delegate showing `.txt` files and folders, then `.c` files, then all files, "Show hidden files", OK choosing the preset file, the chosen filter kept, Cancel; `browseMultiFile`'s multiple selection; `browseDirectory` choosing the preset folder; a save panel's preset name and folder, its filter popup on `filterValue()`, `useFilterExt` changing `notes.md` to `notes.txt`, the saved path; the save delegate's answer for an existing file, with and without `saveasConfirm` |
-| `docs/macos-checks/dnd.d` | 11 checks pass: through the window view's dragging methods, with a stand-in `NSDraggingInfo`: a text drop (`\r\n` turned into `\n`), a drop of two files (paths, one per line, `%20` decoded), a refusing widget (None, no drop), a drag leaving the window (`dndLeave`); with mouse events posted from another thread: selected text dragged from one `Input` to another, the source getting the release, `dnd()` returning before the drag ends |
-| `docs/macos-checks/popups.d` | 17 checks pass, with posted mouse and key events: a modal window is `modal()`, above the main window, which can't become key and ignores a click while the modal window takes one, and both are undone when it hides; a popup menu's window is in front of the main window and not key, Down then Return pick the first item, Escape picks nothing, the menu window goes; a tooltip shows when the mouse rests on its widget, above the main window and not key, and goes when the mouse leaves |
-| `docs/macos-checks/windows.d` | 13 checks pass: three windows stack in the order shown (`orderedIndex`), `show()` brings the first back to the front and key, `firstWindow()` follows; a window moved to the second screen is on it for fldtk and AppKit, keeps its size, and comes back; a subwindow moved and resized has the AppKit frame fldtk says, and follows its parent; an idle callback runs while the loop waits and stops once removed |
-| `docs/macos-checks/opengl.d` | 14 checks pass, reading frames back with `GlWindow.capture()`: a legacy 2.1 context, `pixelsPerUnit()` 2 on the Retina screen, the clear color, a child widget over the scene, `gl_draw()` text, a resize drawn at the new size, `swapInterval()`, `mode()` on the shown window (a new context), a GL subwindow in a plain window, a `modeOpengl3` window (a 4.1 core profile, its transparent GL1 view, the clear color) |
-| `docs/macos-checks/menu_items.d` | 17 checks pass, running items through AppKit: Hide (Cmd+H) hides the program, which comes back; Hide Others (Cmd+Option+H) and Show All have their actions; with "Prefer tabs: Always", the two windows are tabbed when shown, Move Tab To New Window takes one out; the tab items' enabled states before and after Merge All Windows; Show Next Tab and Show Previous Tab switch tabs, with the Window menu's checked entry following; Minimize |
-| `docs/macos-checks/images.d` | 11 checks pass, reading what the view draws: a `Bitmap` in the label color with its unset bits not drawn, a `Pixmap`'s color and its transparent part; `overlayRect()`'s dotted edges, gone after `overlayClear()`; a TIFF put on the clipboard with `sips` and `osascript`: `clipboardContains(clipboardImage)`, `paste()` delivering a 40 x 30 blue `RGBImage` |
-| `docs/macos-checks/shapes.d` | 12 checks pass (the last 4: a `Pixmap` shape; real clicks (`CGEventPost`) on the opaque part reaching the shaped window, on the transparent part the window below; the shadow on), reading what each shaped window's view draws (`cacheDisplayInRect:toBitmapImageRep:`): an RGBA disc shape removes the border, makes the window transparent, alpha 255 inside, 0 outside, partly transparent on the disc's soft edge; a `Bitmap` shape (left half); an RGB shape (white inside, black outside); the shape scaled when the window doubles in size |
-| `docs/macos-checks/icons.d` | 13 checks pass, reading the title bar's document icon button through AppKit and the color at the middle of its image: a window's own icon, `/<label>` represented, the icon at the button's size, the title unchanged; an RGB icon; the default icon for a window without one, not replacing a window's own; no icon without a label or a border; `icon()` and `freeIcons()` on a shown window, falling back to the default icon, then to none; the icon back after fullscreen |
-| `docs/macos-checks/input_methods.d` | 7 checks pass, asking Carbon's text input functions about the active document: its input sources aren't limited at first; `disableIm()` leaves only keyboard layouts, also for a second window focused afterwards; typed `abc` arrives; `enableIm()` removes the limit |
-| `docs/macos-checks/menubar.d` | 33 checks pass, reading the native menus through AppKit: the menus and their items, separators, key equivalents, disabled and invisible items; Open, Toggle and Radio B run from the native menu, with the `MenuItem` values and check marks following; a synthesized Cmd+O typed in the window; `add()`, `replace()` and `remove()` reaching the native menu; the Window menu's entries for an opened, renamed, chosen and hidden window; About's callback; a custom application menu item; a synthesized Cmd+Q closing every window |
+| `source/macos-checks/widgets.d` | the window, captured, shows every widget correctly; font and screen metrics are sensible |
+| `source/macos-checks/drawing.d` | the capture shows every primitive, image and widget correctly |
+| `source/macos-checks/input.d` | a click reaches a button's callback; a click focuses an input; typed `H`, `é`, `1`, `2`, Backspace leave `Hé1` |
+| `source/macos-checks/closing.d` | closing the window as its close button does (`performClose:`) ends `run()` normally |
+| `source/macos-checks/features.d` | 30 checks pass (including FLTK's wait, help and diagonal cursor pixmaps as the current cursor): maximize, unmaximize, fullscreen, fullscreen off, iconize and show (fldtk's state and AppKit's agree, and the size comes back to 400 x 300); `border(false)` and `border(true)` on the shown window (title bar, title and icon back), refused while fullscreen; the text clipboard both ways with `pbcopy` and `pbpaste`; `awake()` from another thread; `addFd()` on a pipe; cursors set; a subwindow's red box seen in `captureWindow()` |
+| `source/macos-checks/interaction.d` | 10 checks pass, driven through System Events: the full-screen and minimize buttons, typing, Option+E then E typing `é`, Cmd+A, Cmd+C and Cmd+V, a scroll wheel event scrolling a `Scroll`, Cmd+Q closing the window |
+| `source/macos-checks/file_chooser.d` | 35 checks pass (the last 8: three files chosen with Down and Shift+Down, `browseSaveDirectory` with its name, a subwindow dimmed while the panel is up and back after, no main window then the panel run modally with Return and Escape typed from another thread; a watchdog ends a panel still up after 12 seconds), on real panels shown as sheets, pressed with Return and Escape through System Events: an open panel's title (its message), the filter popup's items, its delegate showing `.txt` files and folders, then `.c` files, then all files, "Show hidden files", OK choosing the preset file, the chosen filter kept, Cancel; `browseMultiFile`'s multiple selection; `browseDirectory` choosing the preset folder; a save panel's preset name and folder, its filter popup on `filterValue()`, `useFilterExt` changing `notes.md` to `notes.txt`, the saved path; the save delegate's answer for an existing file, with and without `saveasConfirm` |
+| `source/macos-checks/dnd.d` | 11 checks pass: through the window view's dragging methods, with a stand-in `NSDraggingInfo`: a text drop (`\r\n` turned into `\n`), a drop of two files (paths, one per line, `%20` decoded), a refusing widget (None, no drop), a drag leaving the window (`dndLeave`); with mouse events posted from another thread: selected text dragged from one `Input` to another, the source getting the release, `dnd()` returning before the drag ends |
+| `source/macos-checks/popups.d` | 17 checks pass, with posted mouse and key events: a modal window is `modal()`, above the main window, which can't become key and ignores a click while the modal window takes one, and both are undone when it hides; a popup menu's window is in front of the main window and not key, Down then Return pick the first item, Escape picks nothing, the menu window goes; a tooltip shows when the mouse rests on its widget, above the main window and not key, and goes when the mouse leaves |
+| `source/macos-checks/windows.d` | 13 checks pass: three windows stack in the order shown (`orderedIndex`), `show()` brings the first back to the front and key, `firstWindow()` follows; a window moved to the second screen is on it for fldtk and AppKit, keeps its size, and comes back; a subwindow moved and resized has the AppKit frame fldtk says, and follows its parent; an idle callback runs while the loop waits and stops once removed |
+| `source/macos-checks/opengl.d` | 14 checks pass, reading frames back with `GlWindow.capture()`: a legacy 2.1 context, `pixelsPerUnit()` 2 on the Retina screen, the clear color, a child widget over the scene, `gl_draw()` text, a resize drawn at the new size, `swapInterval()`, `mode()` on the shown window (a new context), a GL subwindow in a plain window, a `modeOpengl3` window (a 4.1 core profile, its transparent GL1 view, the clear color) |
+| `source/macos-checks/menu_items.d` | 17 checks pass, running items through AppKit: Hide (Cmd+H) hides the program, which comes back; Hide Others (Cmd+Option+H) and Show All have their actions; with "Prefer tabs: Always", the two windows are tabbed when shown, Move Tab To New Window takes one out; the tab items' enabled states before and after Merge All Windows; Show Next Tab and Show Previous Tab switch tabs, with the Window menu's checked entry following; Minimize |
+| `source/macos-checks/images.d` | 11 checks pass, reading what the view draws: a `Bitmap` in the label color with its unset bits not drawn, a `Pixmap`'s color and its transparent part; `overlayRect()`'s dotted edges, gone after `overlayClear()`; a TIFF put on the clipboard with `sips` and `osascript`: `clipboardContains(clipboardImage)`, `paste()` delivering a 40 x 30 blue `RGBImage` |
+| `source/macos-checks/shapes.d` | 12 checks pass (the last 4: a `Pixmap` shape; real clicks (`CGEventPost`) on the opaque part reaching the shaped window, on the transparent part the window below; the shadow on), reading what each shaped window's view draws (`cacheDisplayInRect:toBitmapImageRep:`): an RGBA disc shape removes the border, makes the window transparent, alpha 255 inside, 0 outside, partly transparent on the disc's soft edge; a `Bitmap` shape (left half); an RGB shape (white inside, black outside); the shape scaled when the window doubles in size |
+| `source/macos-checks/icons.d` | 13 checks pass, reading the title bar's document icon button through AppKit and the color at the middle of its image: a window's own icon, `/<label>` represented, the icon at the button's size, the title unchanged; an RGB icon; the default icon for a window without one, not replacing a window's own; no icon without a label or a border; `icon()` and `freeIcons()` on a shown window, falling back to the default icon, then to none; the icon back after fullscreen |
+| `source/macos-checks/input_methods.d` | 7 checks pass, asking Carbon's text input functions about the active document: its input sources aren't limited at first; `disableIm()` leaves only keyboard layouts, also for a second window focused afterwards; typed `abc` arrives; `enableIm()` removes the limit |
+| `source/macos-checks/menubar.d` | 33 checks pass, reading the native menus through AppKit: the menus and their items, separators, key equivalents, disabled and invisible items; Open, Toggle and Radio B run from the native menu, with the `MenuItem` values and check marks following; a synthesized Cmd+O typed in the window; `add()`, `replace()` and `remove()` reaching the native menu; the Window menu's entries for an opened, renamed, chosen and hidden window; About's callback; a custom application menu item; a synthesized Cmd+Q closing every window |
 | Linux and Windows, semantic check with `-unittest` | 0 errors, as on `v1.1.3` |
 
 Not tried: the features listed under "Status" as ported but not tried.
@@ -717,15 +719,19 @@ The checks that use System Events need the Accessibility permission.
 
 ## Checks
 
-`docs/macos-checks/` holds twenty check programs. Build and run each from
-the fldtk folder, after `dub build`; for example:
+`source/macos-checks/` holds twenty check programs, in the `macos-checks`
+subpackage: one dub configuration per program, named after its file.
+From the fldtk folder, this builds the library if needed, then builds and
+runs one:
 
-    mkdir -p build
-    ldc2 -Isource docs/macos-checks/widgets.d libfldtk.a -L-framework -LCocoa \
-        -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_widgets && build/check_widgets
+    dub run :macos-checks --compiler=ldc2 --config=widgets
 
-The same command, with another name for `widgets`, runs the others (each
-program's header has it):
+`dub build` instead of `dub run` only builds it, as `build/check_widgets`;
+`dub build :macos-checks --print-configs` lists them. The programs run
+from the fldtk folder, where `widgets` and `drawing` save their captures
+in `build/`. `--compiler=ldc2` matters: dub's default compiler on this
+Mac is dmd, which would rebuild `libfldtk.a` with dmd too. Each
+program's header has the command with its own name:
 
 | Program | What it does | Care |
 |---|---|---|

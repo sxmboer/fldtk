@@ -10,10 +10,8 @@
 // a few letters through System Events (only while it is the active
 // program). Don't touch the keyboard while it runs.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/input_methods.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_input_methods && build/check_input_methods
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=input_methods
 import std.format : format;
 import std.process : execute;
 import std.stdio;

@@ -11,10 +11,8 @@
 // first and don't touch the mouse or keyboard while it runs (see
 // docs/MACOS_PORT.md's "Checks").
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/interaction.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_interaction && build/check_interaction
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=interaction
 import std.format : format;
 import std.process : execute, pipeProcess, tryWait, Redirect, thisProcessID;
 import std.stdio;

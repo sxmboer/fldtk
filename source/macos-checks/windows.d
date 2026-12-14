@@ -10,10 +10,8 @@
 //   removed.
 // The screen steps are skipped with one screen.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/windows.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_windows && build/check_windows
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=windows
 import std.format : format;
 import std.math : abs;
 import std.stdio;

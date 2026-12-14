@@ -249,7 +249,7 @@ unsubscribes it.
   pressure, tilt, twist, the eraser and barrel buttons; a pen's ID is its
   proximity event's vendor ID, and its traits are found from its first
   five events, as in FLTK. Tried with synthesized tablet events
-  (`docs/macos-checks/pen.d`), and with a Wacom tablet: pressure, tilt
+  (`source/macos-checks/pen.d`), and with a Wacom tablet: pressure, tilt
   and the eraser.
 - `fl.pen` dispatches for every driver: the widget under the pen is found
   by walking the window's widget tree, a widget destroyed while handling
@@ -1359,7 +1359,7 @@ at their own size.
   `Fl_PDF_Cocoa_File_Surface`. `beginJob()` shows the system's PDF panel
   (`NSPDFPanel`, page size and orientation) as a sheet on the front
   window, and returns 1 when there is no window or the panel gives no
-  file. The unittest doesn't run on macOS; `docs/macos-checks/printing.d`
+  file. The unittest doesn't run on macOS; `source/macos-checks/printing.d`
   writes and reads back documents.
 - `scale()` moves the origin back to the top left of the printable area,
   so `origin()` is called after it.
@@ -2217,7 +2217,7 @@ ddn-fltk's `startInteractive()`, which used a C++ shim.
 - Windows: `startInteractive()` throws; ConPTY isn't used.
 - Linux: `forkpty()` is in glibc 2.34 and later; older systems need
   `-lutil`. Checked by cross-compiling only; the run checks are
-  macOS's (`docs/macos-checks/interactive_terminal.d`).
+  macOS's (`source/macos-checks/interactive_terminal.d`).
 
 ## Valuators
 

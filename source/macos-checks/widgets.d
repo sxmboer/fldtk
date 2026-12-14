@@ -3,11 +3,8 @@
 // build/check_widgets.png and prints the metrics of font 0 at size 14, the
 // screens and the window's geometry.
 //
-// Build and run from the fldtk folder, after `dub build` (see
-// docs/MACOS_PORT.md's "Checks"):
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/widgets.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_widgets && build/check_widgets
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=widgets
 import fl;
 import fl.png_image : writePng;
 import fl.draw : fl_font, width, height, descent;

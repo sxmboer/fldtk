@@ -18,10 +18,8 @@
 // Settings > Privacy & Security > Accessibility), to post mouse events. It
 // moves the mouse cursor: don't touch the mouse while it runs.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/dnd.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_dnd && build/check_dnd
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=dnd
 import core.attribute : selector;
 import core.thread : Thread;
 import core.time : msecs;

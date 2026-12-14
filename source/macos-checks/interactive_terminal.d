@@ -9,11 +9,8 @@
 //   change when the widget is resized; typing (key events posted to the
 //   window) reaching a shell.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/interactive_terminal.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz \
-//       -of=build/check_interactive_terminal && build/check_interactive_terminal
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=interactive_terminal
 import std.algorithm.searching : canFind, count;
 import std.format : format;
 import std.stdio;

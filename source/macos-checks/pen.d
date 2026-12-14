@@ -18,10 +18,8 @@
 // Posts events to its own window only: the real mouse and keyboard
 // aren't used, and no permission is needed.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/pen.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_pen && build/check_pen
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=pen
 import core.attribute : selector;
 import std.algorithm.searching : canFind, countUntil;
 import std.format : format;

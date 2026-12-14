@@ -3,11 +3,8 @@
 // end, as in the demo programs. A window released twice on closing made
 // this crash (SIGSEGV) when an autorelease pool drained.
 //
-// Build and run from the fldtk folder, after `dub build` (see
-// docs/MACOS_PORT.md's "Checks"):
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/closing.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_closing && build/check_closing
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=closing
 import fl;
 import std.stdio;
 

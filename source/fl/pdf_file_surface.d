@@ -652,7 +652,7 @@ version (PdfOutput)
 
 // Not on Windows, where writing a document goes through the system's
 // "Microsoft Print to PDF" printer, nor on macOS, where it opens the
-// display (docs/macos-checks/printing.d writes one there).
+// display (source/macos-checks/printing.d writes one there).
 version (PdfGdi) { } else version (PdfQuartz) { } else
 unittest
 {

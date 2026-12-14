@@ -8,11 +8,8 @@
 //   a modeOpengl3 window: a core profile (3.2 or later), and the
 //   transparent GL1 view above it for its widgets.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/opengl.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz \
-//       -of=build/check_opengl && build/check_opengl
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=opengl
 import std.format : format;
 import std.stdio;
 import std.string : fromStringz;

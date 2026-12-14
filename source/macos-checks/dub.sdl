@@ -1,0 +1,127 @@
+name "macos-checks"
+description "The macOS backend's check programs (see docs/MACOS_PORT.md's \"Checks\")"
+license "BSL-1.0"
+dependency "fldtk" version="*" path="../../"
+// dub.selections.json next to this file is needed: without it dub
+// considers each check out of date and relinks it on every build.
+
+// One program per check, each a configuration named after its file,
+// built with LDC as the library is on macOS (see the root dub.sdl):
+//   dub run :macos-checks --compiler=ldc2 --config=printing
+//   dub build :macos-checks --compiler=ldc2 --config=printing   (build/check_printing)
+// from the fldtk folder. The list of configurations:
+//   dub build :macos-checks --print-configs
+// All of them, or some, built at once: rdmd buildchecks.d [name...]
+// Each program's header says what it checks and what to take care of
+// while it runs (some move the mouse, type keys or replace the
+// clipboard).
+//
+// No source directory: each configuration compiles its one file.
+// The programs land in the fldtk folder's build/, and run from the fldtk
+// folder, where some save their window captures (build/check_*.png).
+targetType "executable"
+targetPath "../../build"
+workingDirectory "../.."
+sourcePaths
+importPaths
+
+configuration "closing" {
+    targetName "check_closing"
+    sourceFiles "closing.d"
+    mainSourceFile "closing.d"
+}
+configuration "dnd" {
+    targetName "check_dnd"
+    sourceFiles "dnd.d"
+    mainSourceFile "dnd.d"
+}
+configuration "drawing" {
+    targetName "check_drawing"
+    sourceFiles "drawing.d"
+    mainSourceFile "drawing.d"
+}
+configuration "features" {
+    targetName "check_features"
+    sourceFiles "features.d"
+    mainSourceFile "features.d"
+}
+configuration "file_chooser" {
+    targetName "check_file_chooser"
+    sourceFiles "file_chooser.d"
+    mainSourceFile "file_chooser.d"
+}
+configuration "icons" {
+    targetName "check_icons"
+    sourceFiles "icons.d"
+    mainSourceFile "icons.d"
+}
+configuration "images" {
+    targetName "check_images"
+    sourceFiles "images.d"
+    mainSourceFile "images.d"
+}
+configuration "input" {
+    targetName "check_input"
+    sourceFiles "input.d"
+    mainSourceFile "input.d"
+}
+configuration "input_methods" {
+    targetName "check_input_methods"
+    sourceFiles "input_methods.d"
+    mainSourceFile "input_methods.d"
+}
+configuration "interaction" {
+    targetName "check_interaction"
+    sourceFiles "interaction.d"
+    mainSourceFile "interaction.d"
+}
+configuration "interactive_terminal" {
+    targetName "check_interactive_terminal"
+    sourceFiles "interactive_terminal.d"
+    mainSourceFile "interactive_terminal.d"
+}
+configuration "menu_items" {
+    targetName "check_menu_items"
+    sourceFiles "menu_items.d"
+    mainSourceFile "menu_items.d"
+}
+configuration "menubar" {
+    targetName "check_menubar"
+    sourceFiles "menubar.d"
+    mainSourceFile "menubar.d"
+}
+configuration "opengl" {
+    targetName "check_opengl"
+    sourceFiles "opengl.d"
+    mainSourceFile "opengl.d"
+}
+configuration "pen" {
+    targetName "check_pen"
+    sourceFiles "pen.d"
+    mainSourceFile "pen.d"
+}
+configuration "popups" {
+    targetName "check_popups"
+    sourceFiles "popups.d"
+    mainSourceFile "popups.d"
+}
+configuration "printing" {
+    targetName "check_printing"
+    sourceFiles "printing.d"
+    mainSourceFile "printing.d"
+}
+configuration "shapes" {
+    targetName "check_shapes"
+    sourceFiles "shapes.d"
+    mainSourceFile "shapes.d"
+}
+configuration "widgets" {
+    targetName "check_widgets"
+    sourceFiles "widgets.d"
+    mainSourceFile "widgets.d"
+}
+configuration "windows" {
+    targetName "check_windows"
+    sourceFiles "windows.d"
+    mainSourceFile "windows.d"
+}

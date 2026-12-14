@@ -23,10 +23,8 @@
 // type Return and Escape; it types them only while it is the active
 // program. Don't touch the keyboard while it runs.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/file_chooser.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_file_chooser && build/check_file_chooser
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=file_chooser
 import core.attribute : selector;
 import std.file : exists, mkdirRecurse, rmdirRecurse, write;
 import std.format : format;

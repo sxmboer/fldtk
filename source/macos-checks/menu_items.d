@@ -11,10 +11,8 @@
 //   select the other tab; Move Tab To New Window takes a tab out; Minimize
 //   minimizes the main window.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/menu_items.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_menu_items && build/check_menu_items
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=menu_items
 import std.format : format;
 import std.stdio;
 import std.string : fromStringz;

@@ -4,11 +4,8 @@
 // text editor, a tree, a formatted browser) in one window; saves the window
 // to build/check_drawing.png.
 //
-// Build and run from the fldtk folder, after `dub build` (see
-// docs/MACOS_PORT.md's "Checks"):
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/drawing.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_drawing && build/check_drawing
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=drawing
 import fl;
 import fl.draw;
 import fl.png_image : writePng;

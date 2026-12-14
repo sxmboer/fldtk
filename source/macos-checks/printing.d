@@ -18,10 +18,8 @@
 // It replaces the clipboard with an image, and writes and removes files
 // in /tmp/fldtk_print_check. No permission needed.
 //
-// Build and run from the fldtk folder, after `dub build`:
-//   mkdir -p build
-//   ldc2 -Isource docs/macos-checks/printing.d libfldtk.a -L-framework -LCocoa \
-//       -L-framework -LCoreText -L-framework -LOpenGL -L-lz -of=build/check_printing && build/check_printing
+// Build and run from the fldtk folder (see docs/MACOS_PORT.md's "Checks"):
+//   dub run :macos-checks --compiler=ldc2 --config=printing
 import std.file : exists, mkdirRecurse, rmdirRecurse, read;
 import std.format : format;
 import std.stdio;

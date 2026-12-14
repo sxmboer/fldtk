@@ -183,7 +183,10 @@ configuration "program" {
 }
 
 // Fluid and fldtk-options: `dub build :fluid`, `dub build :options`;
-// the demo programs: `dub run :demo` (see source/demo/app.d)
+// the demo programs: `dub run :demo` (see source/demo/app.d);
+// the macOS backend's checks: `dub run :macos-checks --compiler=ldc2 --config=<check>`
+// (see source/macos-checks/dub.sdl)
 subPackage "source/fluid"
 subPackage "source/options"
 subPackage "source/demo"
+subPackage "source/macos-checks"
