@@ -364,6 +364,10 @@ extern class NSEvent : NSObject
     NSWindow window() @selector("window");
     NSInteger buttonNumber() @selector("buttonNumber");
     NSInteger clickCount() @selector("clickCount");
+    /// A gesture's phase: began 1, stationary 2, changed 4, ended 8, cancelled 16.
+    NSUInteger phase() @selector("phase");
+    /// A rotation gesture's degrees, counterclockwise positive.
+    float rotation() @selector("rotation");
     BOOL hasPreciseScrollingDeltas() @selector("hasPreciseScrollingDeltas");
     CGFloat scrollingDeltaX() @selector("scrollingDeltaX");
     CGFloat scrollingDeltaY() @selector("scrollingDeltaY");
@@ -374,6 +378,10 @@ extern class NSEvent : NSObject
     static NSEvent otherEventWithType(NSEventType type, NSPoint location, NSUInteger flags,
         NSTimeInterval time, NSInteger wNum, NSObject context, short subtype, NSInteger d1, NSInteger d2)
         @selector("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:");
+    static NSEvent mouseEventWithType(NSEventType type, NSPoint location, NSUInteger flags,
+        NSTimeInterval time, NSInteger wNum, NSObject context, NSInteger eventNumber, NSInteger clickCount,
+        float pressure)
+        @selector("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:");
     static NSEvent keyEventWithType(NSEventType type, NSPoint location, NSUInteger flags,
         NSTimeInterval time, NSInteger wNum, NSObject context, NSString characters,
         NSString charactersIgnoringModifiers, BOOL isARepeat, ushort keyCode)
@@ -402,6 +410,8 @@ extern class NSMenu : NSObject
     void setAutoenablesItems(BOOL b) @selector("setAutoenablesItems:");
     BOOL performKeyEquivalent(NSEvent e) @selector("performKeyEquivalent:");
     void performActionForItemAtIndex(NSInteger i) @selector("performActionForItemAtIndex:");
+    /// Validates the items (their enabled state), as AppKit does before showing the menu.
+    void update() @selector("update");
 }
 
 extern class NSMenuItem : NSObject
@@ -466,6 +476,9 @@ extern class NSApplication : NSResponder
     void orderFrontCharacterPalette(NSObject sender) @selector("orderFrontCharacterPalette:");
     void orderFrontStandardAboutPanel(NSObject sender) @selector("orderFrontStandardAboutPanel:");
     NSAppearance effectiveAppearance() @selector("effectiveAppearance");
+    BOOL isHidden() @selector("isHidden");
+    void hide(NSObject sender) @selector("hide:");
+    void unhide(NSObject sender) @selector("unhide:");
 }
 
 extern class NSAppearance : NSObject
@@ -496,6 +509,9 @@ extern class NSCursor : NSObject
 {
     override static NSCursor alloc() @selector("alloc");
     static NSCursor arrowCursor() @selector("arrowCursor");
+    /// The program's current cursor.
+    static NSCursor currentCursor() @selector("currentCursor");
+    NSImage image() @selector("image");
     static NSCursor crosshairCursor() @selector("crosshairCursor");
     static NSCursor IBeamCursor() @selector("IBeamCursor");
     static NSCursor pointingHandCursor() @selector("pointingHandCursor");
@@ -574,6 +590,10 @@ extern class NSWindow : NSResponder
     /// The sheet shown on the window, or null.
     NSWindow attachedSheet() @selector("attachedSheet");
     BOOL isOpaque() @selector("isOpaque");
+    /// The window's place, front to back, among the program's windows (0 is the frontmost).
+    NSInteger orderedIndex() @selector("orderedIndex");
+    NSScreen screen() @selector("screen");
+    NSRect contentRectForFrameRect(NSRect frame) @selector("contentRectForFrameRect:");
     NSButton standardWindowButton(NSUInteger button) @selector("standardWindowButton:");
     void setRepresentedFilename(NSString path) @selector("setRepresentedFilename:");
     NSString representedFilename() @selector("representedFilename");
@@ -605,6 +625,7 @@ extern class NSWindow : NSResponder
     void deminiaturize(NSObject sender) @selector("deminiaturize:");
     void performZoom(NSObject sender) @selector("performZoom:");
     void setHasShadow(BOOL b) @selector("setHasShadow:");
+    BOOL hasShadow() @selector("hasShadow");
     void setAcceptsMouseMovedEvents(BOOL b) @selector("setAcceptsMouseMovedEvents:");
     void setOpaque(BOOL b) @selector("setOpaque:");
     void setBackgroundColor(NSColor c) @selector("setBackgroundColor:");
@@ -616,6 +637,9 @@ extern class NSWindow : NSResponder
     void setTabbingMode(NSInteger m) @selector("setTabbingMode:");
     void invalidateCursorRectsForView(NSView v) @selector("invalidateCursorRectsForView:");
     NSArray tabbedWindows() @selector("tabbedWindows");
+    /// The user's "Prefer tabs when opening documents" setting:
+    /// 0 manually (never), 1 always, 2 in full screen.
+    static NSInteger userTabbingPreference() @selector("userTabbingPreference");
     NSInteger tabbingMode() @selector("tabbingMode");
     void selectPreviousTab(NSObject sender) @selector("selectPreviousTab:");
     void selectNextTab(NSObject sender) @selector("selectNextTab:");

@@ -805,7 +805,8 @@ What differs from Linux:
   the Window menu, `MacAppMenu`, Cmd+Q), drag and drop (text and files
   dropped on widgets, text dragged with `dnd()`), the native file
   chooser (`NativeFileChooser` shows `NSOpenPanel`/`NSSavePanel`), window
-  icons (the title bar's document icon), window shapes, and drawing, text and
+  icons (the title bar's document icon), window shapes, `border()` on a
+  shown window, and drawing, text and
   images through Quartz and CoreText, offscreens and `ImageSurface`
   included.
 - **Not yet**: OpenGL windows (the OpenGL demos are skipped), printing,

@@ -2,9 +2,12 @@
 // of steps, each checked against both fldtk's state and AppKit's (through
 // the window's NSWindow), and prints PASS or FAIL for each:
 //   maximize/unMaximize, fullscreen/fullscreenOff, iconize/show,
+//   border(false)/border(true) on a shown window (refused while fullscreen),
 //   copy to and paste from the general pasteboard (it overwrites the
 //   clipboard: save it first, see docs/MACOS_PORT.md's "Checks"),
-//   awake() from another thread, addFd() on a pipe, cursors,
+//   awake() from another thread, addFd() on a pipe, cursors (FLTK's
+//   pixmaps for wait, help and the diagonal arrows; it moves the mouse
+//   cursor over the window),
 //   a subwindow's pixels in a capture of its window.
 //
 // Build and run from the fldtk folder, after `dub build`:
@@ -18,7 +21,10 @@ import std.process : execute, pipeProcess, Redirect, wait;
 import std.stdio;
 
 import fl;
-import fl.cocoa : NSApplication, NSWindow, NSWindowStyleMaskFullScreen;
+import fl.cocoa : NSApplication, NSWindow, NSWindowStyleMaskFullScreen, NSWindowStyleMaskTitled,
+    NSWindowDocumentIconButton, NSCursor, CGPoint;
+
+extern (C) int CGWarpMouseCursorPosition(CGPoint p);
 
 int failures;
 
@@ -99,6 +105,34 @@ void main()
     settle(1.5);
     check("show: the NSWindow is deminiaturized", !nsw.isMiniaturized());
 
+    // -- border() on a shown window -----------------------------------
+    {
+        import std.string : fromStringz;
+
+        auto iconPixels = new ubyte[16 * 16 * 4];
+        iconPixels[] = 255;
+        win.icon(new RGBImage(iconPixels, 16, 16, 4));
+        settle(0.3);
+        win.border(false);
+        settle(0.5);
+        check("border(false): the title bar goes", !(nsw.styleMask() & NSWindowStyleMaskTitled));
+        win.border(true);
+        settle(0.5);
+        check("border(true): the title bar is back", (nsw.styleMask() & NSWindowStyleMaskTitled) != 0);
+        string title = fromStringz(nsw.title().UTF8String()).idup;
+        check("border(true): with the window's title", title == "features check", title);
+        auto button = nsw.standardWindowButton(NSWindowDocumentIconButton);
+        check("border(true): with the window's icon", button !is null && button.image() !is null);
+        win.fullscreen();
+        settle(2.5);
+        win.border(false);
+        check("border(false) while fullscreen is refused", win.border());
+        win.fullscreenOff();
+        settle(2.5);
+        check("after fullscreen: still titled", (nsw.styleMask() & NSWindowStyleMaskTitled) != 0
+            && win.w() == 400 && win.h() == 300, format("%sx%s", win.w(), win.h()));
+    }
+
     // -- clipboard ---------------------------------------------------
     enum copied = "fldtk clipboard check \u00e9\u00e0\u00fc";
     copy(copied, 1);
@@ -150,7 +184,22 @@ void main()
 
     // -- cursors -----------------------------------------------------
     win.cursor(Cursor.hand);
-    win.cursor(Cursor.wait); // macOS has none: fldtk draws it
+    // macOS has no wait, help or diagonal cursors: FLTK's pixmaps are drawn
+    // (fallbackCursor()); the mouse must be over the window for them to show
+    CGWarpMouseCursorPosition(CGPoint(win.x() + 200, win.y() + 150));
+    settle(0.3);
+    foreach (c; [Cursor.wait, Cursor.help, Cursor.nwse, Cursor.nesw])
+    {
+        win.cursor(c);
+        settle(0.4);
+        auto image = NSCursor.currentCursor().image();
+        auto size = image !is null ? image.size() : typeof(image.size()).init;
+        int[2] want = c == Cursor.wait ? [13, 18] : c == Cursor.help ? [16, 27] : [15, 15];
+        check(format("cursor(%s): FLTK's %sx%s pixmap is the cursor", c, want[0], want[1]),
+            cast(int) size.width == want[0] && cast(int) size.height == want[1],
+            format("%sx%s", size.width, size.height));
+    }
+    win.cursor(Cursor.wait);
     auto px = new ubyte[16 * 16 * 4];
     foreach (k; 0 .. 16 * 16) px[k * 4 .. k * 4 + 4] = [255, 0, 0, 255];
     win.cursor(new RGBImage(px, 16, 16, 4), 8, 8);

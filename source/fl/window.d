@@ -1234,7 +1234,64 @@ class Window : FlGroup
 
         version (linux) platform.setCursor(this, c);
         version (Windows) platformWin32.setCursor(this, c);
-        version (OSX) platformMac.setCursor(this, c);
+        version (OSX)
+        {
+            if (!shown()) return;
+            if (!platformMac.setCursor(this, c)) fallbackCursor(c);
+        }
+    }
+
+    /**
+     * Ported from `fallback_cursor()` (`src/fl_cursor.cxx`): the cursor
+     * FLTK draws itself for a shape the platform refused -- wait, help,
+     * the two diagonal resize arrows and none, from FLTK's own pixmaps
+     * (`fl.cursor_pixmaps`) -- or the arrow for any other. Only the macOS
+     * backend refuses shapes, as only FLTK's Cocoa driver does among
+     * fldtk's platforms; X11 and Windows draw every shape themselves.
+     */
+    private void fallbackCursor(Cursor c)
+    {
+        import fl.cursor_pixmaps;
+
+        immutable(string)[] xpm;
+        int hotx, hoty;
+        // The standard arrow is our final fallback, so something is broken
+        // if we get called back here with that as an argument.
+        if (c == Cursor.arrow) return;
+        switch (c)
+        {
+            case Cursor.wait:
+                xpm = flCursorWaitXpm;
+                hotx = 7;
+                hoty = 9;
+                break;
+            case Cursor.help:
+                xpm = flCursorHelpXpm;
+                hotx = 1;
+                hoty = 3;
+                break;
+            case Cursor.nwse:
+                xpm = flCursorNwseXpm;
+                hotx = 7;
+                hoty = 7;
+                break;
+            case Cursor.nesw:
+                xpm = flCursorNeswXpm;
+                hotx = 7;
+                hoty = 7;
+                break;
+            case Cursor.none:
+                xpm = flCursorNoneXpm;
+                hotx = 0;
+                hoty = 0;
+                break;
+            default:
+                cursor(Cursor.arrow);
+                return;
+        }
+        auto pxm = new Pixmap(xpm);
+        auto image = new RGBImage(pxm);
+        cursor(image, hotx, hoty);
     }
 
     /**
@@ -1419,7 +1476,10 @@ class Window : FlGroup
      * `fl.platform_x11.createWindow()`'s `_MOTIF_WM_HINTS` handling;
      * FLTK's X11 `use_border()` re-sends the hints instead
      * (`sendxjunk()`), and this port's hints can only turn decorations
-     * off, not back on.
+     * off, not back on. On macOS the window gets the new style at once
+     * (`fl.platform_macos.useBorder()`, FLTK's Cocoa `use_border()`),
+     * except while it is fullscreen or maximized, when the change is
+     * refused, as in FLTK.
      */
     bool border() const { return (flags() & Flag.noBorder) == 0; }
     /// ditto
@@ -1436,6 +1496,7 @@ class Window : FlGroup
                 show();
             }
         }
+        version (OSX) platformMac.useBorder(this);
     }
     /// ditto -- FLTK's fast inline spelling for `border(false)`.
     void clearBorder() { setFlag(Flag.noBorder); }

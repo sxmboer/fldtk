@@ -51,7 +51,7 @@ import fl.enumerations : Event, Keysym, EventState, stateShift, stateCtrl, state
     end, insert, deleteKey, capsLock, numLock, shiftL, shiftR, kp, kpEnter, kpLast,
     controlL, controlR, altL, altR, metaL, metaR, menu, help, f, fLast, isoKey,
     volumeDown, volumeMute, volumeUp, kana, eisu, yen, jisUnderscore, pause, scrollLock, print,
-    Beep, CursorShape = Cursor, damageAll, damageOverlay, fdRead;
+    Beep, CursorShape = Cursor, damageAll, damageOverlay, fdRead, GesturePhase;
 import fl.image : Image, RGBImage;
 import fl.bitmap : Bitmap;
 import fl.pixmap : Pixmap;
@@ -1095,6 +1095,7 @@ extern (Objective-C) class FLView : NSView, NSTextInputClient, NSDraggingSource
     void otherMouseDragged(NSEvent e) @selector("otherMouseDragged:") { cocoaMouseHandler(e); }
     void scrollWheel(NSEvent e) @selector("scrollWheel:") { cocoaMouseWheelHandler(e); }
     void magnifyWithEvent(NSEvent e) @selector("magnifyWithEvent:") { cocoaMagnifyHandler(e); }
+    void rotateWithEvent(NSEvent e) @selector("rotateWithEvent:") { cocoaRotateHandler(e); }
 
     // -- drag and drop: the destination (NSDraggingDestination) --------------
 
@@ -1764,12 +1765,58 @@ private void cocoaMagnifyHandler(NSEvent theEvent)
         if (window is null || !window.shown()) return;
         firstWindow(window);
         eDy_ = cast(int)(theEvent.magnification() * 1000); // 10.5.2
-        if (eDy_)
+        // fldtk's gesture fields, which FLTK doesn't have: the zoom factor,
+        // the fingers and the phase, as the other backends set them
+        eZoom_ = 1 + theEvent.magnification();
+        eFingers_ = 2; // a trackpad pinch
+        ePhase_ = gesturePhase(theEvent);
+        // FLTK sends only the changes; fldtk also sends the beginning and
+        // the end of the gesture, which carry no change
+        if (eDy_ || ePhase_ != GesturePhase.update)
         {
             modsToEventState(theEvent.modifierFlags());
             updateEventXY(theEvent.window());
             dispatch(Event.zoomGesture, window);
         }
+        eZoom_ = 1;
+    });
+}
+
+/// The `GesturePhase` of a gesture event (`NSEvent.phase`).
+private GesturePhase gesturePhase(NSEvent theEvent)
+{
+    switch (theEvent.phase())
+    {
+        case 1: return GesturePhase.begin;   // NSEventPhaseBegan
+        case 8: return GesturePhase.end;     // NSEventPhaseEnded
+        case 16: return GesturePhase.cancel; // NSEventPhaseCancelled
+        default: return GesturePhase.update; // changed, stationary
+    }
+}
+
+/**
+ * Sends `Event.rotateGesture` for two fingers turning on the trackpad,
+ * with `eventRotation()` in degrees, clockwise positive (AppKit's are
+ * counterclockwise). FLTK doesn't handle `rotateWithEvent:`; fldtk's
+ * other backends send this event for the same gesture.
+ */
+private void cocoaRotateHandler(NSEvent theEvent)
+{
+    guarded({
+        auto nsw = cast(FLWindow) theEvent.window();
+        FlWindow window = nsw !is null ? nsw.w : null;
+        if (window is null || !window.shown()) return;
+        firstWindow(window);
+        eRotation_ = -theEvent.rotation();
+        eFingers_ = 2;
+        ePhase_ = gesturePhase(theEvent);
+        if (eRotation_ != 0 || ePhase_ != GesturePhase.update)
+        {
+            modsToEventState(theEvent.modifierFlags());
+            updateEventXY(theEvent.window());
+            dispatch(Event.rotateGesture, window);
+        }
+        eRotation_ = 0;
     });
 }
 
@@ -2936,6 +2983,35 @@ package(fl) void fullscreenOff(FlWindow win, int X, int Y, int W, int H)
     }
     dispatch(Event.fullscreen, win);
     fullscreenScreenBorder_ = false;
+}
+
+/// Ported from `Fl_Cocoa_Window_Driver::use_border()`: gives a shown
+/// top-level window the style of its `border()`, with its title and icon
+/// back when the border comes back. A fullscreen or maximized window
+/// keeps its border: the change is undone.
+package(fl) void useBorder(FlWindow win)
+{
+    FLWindow nswin = xidOf(win);
+    if (nswin is null || win.parent() !is null) return;
+    if (win.fullscreenActive() || win.maximizeActive())
+    {
+        // prevent changing border while window is fullscreen or maximized
+        static bool active = false;
+        if (!active)
+        {
+            active = true;
+            win.border(!win.border());
+            active = false;
+        }
+        return;
+    }
+    nswin.setStyleMask(windowStyle(win)); // 10.6
+    if (win.border())
+    { // restore_window_title_and_icon()
+        setWindowTitle(nswin, win.label(), win.iconlabel());
+        setIcons(win);
+    }
+    win.redraw();
 }
 
 /// Ported from `Fl_Cocoa_Window_Driver::maximize()`; a borderless

@@ -11,7 +11,12 @@
 //   name, a filter, useFilterExt changing the extension, and the save
 //   delegate's answer for an existing file with and without saveasConfirm
 //   (called directly: on macOS 26 the panel asks before replacing a file
-//   whatever the delegate answers, see docs/MACOS_PORT.md).
+//   whatever the delegate answers, see docs/MACOS_PORT.md); several files
+//   chosen with Down then Shift+Down (Cmd+A doesn't select the files in
+//   the panel's list here); browseSaveDirectory; the subwindows of the window
+//   under the sheet dimmed while it is up; and, with no main window, the
+//   panel run modally (runModal), the keys then typed from another thread,
+//   since fldtk's timeouts don't run in a modal loop.
 //
 // It creates /tmp/fldtk_fnfc_check and files in it, and removes them at the
 // end. Needs the Accessibility permission for the terminal running it, to
@@ -76,6 +81,18 @@ string str(NSString s)
 
 NSString ns(string s) { return NSString.stringWithUTF8String(s.toStringz); }
 
+/// `[view alphaValue]`: a CGFloat result, which `performSelector:` can't return.
+double performSelectorDouble(NSView view, string selector)
+{
+    import core.attribute : selector;
+
+    static extern (Objective-C) extern class AlphaView : NSObject
+    {
+        double alphaValue() @selector("alphaValue");
+    }
+    return (cast(AlphaView) cast(void*) view).alphaValue();
+}
+
 /// The methods of the panels' delegates, called as the panel calls them.
 extern (Objective-C) extern class PanelDelegate : NSObject
 {
@@ -123,6 +140,13 @@ void pressKey(NSSavePanel panel, int keyCode)
         format(`tell application "System Events" to key code %s`, keyCode)]);
 }
 
+/// Types the key of `keyCode`, with Shift if `shift`, without waiting.
+void typeKey(int keyCode, bool shift = false)
+{
+    keyPresses ~= spawnProcess(["osascript", "-e",
+        format(`tell application "System Events" to key code %s%s`, keyCode, shift ? " using shift down" : "")]);
+}
+
 void ok(NSSavePanel panel) { pressKey(panel, 36); }
 void cancel(NSSavePanel panel) { pressKey(panel, 53); }
 
@@ -130,7 +154,7 @@ void cancel(NSSavePanel panel) { pressKey(panel, 53); }
 /// returns show()'s result.
 int showDriven(NativeFileChooser chooser, void delegate(NSSavePanel panel) drive)
 {
-    bool driven;
+    bool driven, stuck;
     void poll()
     {
         NSWindow main = NSApplication.sharedApplication().mainWindow();
@@ -141,11 +165,20 @@ int showDriven(NativeFileChooser chooser, void delegate(NSSavePanel panel) drive
             return;
         }
         driven = true;
-        drive(cast(NSSavePanel) cast(void*) sheet);
+        auto panel = cast(NSSavePanel) cast(void*) sheet;
+        drive(panel);
+        // a watchdog: a panel still up 12 seconds later is ended, so that the
+        // check doesn't hang with a panel open
+        fl.core.addTimeout(12.0, () {
+            if (main.attachedSheet() is null || cast(void*) main.attachedSheet() !is cast(void*) panel) return;
+            stuck = true;
+            main.endSheet(panel, NSModalResponseCancel);
+        });
     }
     fl.core.addTimeout(1.0, &poll);
     int r = chooser.show();
     if (!driven) check("the panel showed as a sheet on the main window", false);
+    if (stuck) check("the panel closed by itself (it was still up 12 seconds later: ended with Cancel)", false);
     settle(0.5); // the sheet's closing animation
     return r;
 }
@@ -291,7 +324,91 @@ void main()
         });
     }
 
+    // -- several files ----------------------------------------------------------
+    auto several = new NativeFileChooser(BrowseType.browseMultiFile);
+    several.directory(dir ~ "/sub");
+    foreach (n; ["one.txt", "two.txt", "three.txt"]) write(dir ~ "/sub/" ~ n, n);
+    r = showDriven(several, (NSSavePanel panel) {
+        typeKey(125); // Down: the first file
+        fl.core.addTimeout(0.5, () { typeKey(125, true); }); // Shift+Down: and the next
+        fl.core.addTimeout(1.0, () { typeKey(125, true); });
+        fl.core.addTimeout(1.6, () { ok(panel); });
+    });
+    {
+        import std.algorithm.sorting : sort;
+        import std.path : baseName;
+
+        string[] names;
+        foreach (i; 0 .. several.count()) names ~= baseName(several.filename(i));
+        names.sort();
+        check("browseMultiFile: Down, Shift+Down twice, Return choose the three files", r == 0
+            && names == ["one.txt", "three.txt", "two.txt"], format("%s, %s", r, names));
+    }
+
+    // -- browseSaveDirectory ---------------------------------------------------
+    auto saveDir = new NativeFileChooser(BrowseType.browseSaveDirectory);
+    saveDir.presetFile(dir ~ "/new folder");
+    r = showDriven(saveDir, (NSSavePanel panel) {
+        check("browseSaveDirectory: a save panel that can create folders",
+            !panel.isKindOfClass(objc_getClass("NSOpenPanel")) && panel.canCreateDirectories());
+        ok(panel);
+    });
+    {
+        import std.path : baseName, dirName;
+
+        check("browseSaveDirectory: the chosen name", r == 0 && baseName(saveDir.filename()) == "new folder"
+            && resolved(dirName(saveDir.filename())) == resolved(dir), format("%s, '%s'", r, saveDir.filename()));
+    }
+
+    // -- the subwindows of the window under the sheet are dimmed -------------
+    auto subwin = new Window(250, 40, 120, 80);
+    subwin.end();
+    win.add(subwin);
+    subwin.show();
+    settle(0.5);
+    auto subview = NSApplication.sharedApplication().windowWithWindowNumber(cast(NSInteger) subwin.osId()).contentView();
+    double alphaDuring = -1;
+    size_t viewsDuring;
+    auto dimmed = new NativeFileChooser(BrowseType.browseFile);
+    r = showDriven(dimmed, (NSSavePanel panel) {
+        alphaDuring = subview.performSelectorDouble("alphaValue");
+        viewsDuring = subview.subviews().count();
+        cancel(panel);
+    });
+    check("while the panel is up, a subwindow is dimmed (alpha 0.5, a dimming view)",
+        alphaDuring == 0.5 && viewsDuring >= 1, format("alpha %s, %s subviews", alphaDuring, viewsDuring));
+    check("after, it is back (alpha 1, no dimming view)", subview.performSelectorDouble("alphaValue") == 1
+        && subview.subviews().count() == viewsDuring - 1,
+        format("alpha %s, %s subviews", subview.performSelectorDouble("alphaValue"), subview.subviews().count()));
+    subwin.hide();
+
+    // -- no main window: the panel runs modally ---------------------------------
     win.hide();
+    settle(0.5);
+    NSApplication.sharedApplication().activateIgnoringOtherApps(true);
+    check("there is no main window", NSApplication.sharedApplication().mainWindow() is null);
+    foreach (keyCode, expected; [36: 0, 53: 1])
+    {
+        auto modal = new NativeFileChooser(BrowseType.browseFile);
+        modal.presetFile(dir ~ "/a.txt");
+        // fldtk's timeouts don't run in the panel's modal loop: type from a thread
+        import core.thread : Thread;
+        import core.time : msecs;
+        auto typist = new Thread({
+            Thread.sleep(2000.msecs);
+            import std.process : execute;
+            execute(["osascript", "-e", format(`tell application "System Events" to key code %s`, keyCode)]);
+        });
+        typist.start();
+        r = modal.show();
+        typist.join();
+        if (keyCode == 36)
+            check("runModal: Return chooses the preset file", r == 0
+                && resolved(modal.filename()) == resolved(dir ~ "/a.txt"), format("%s, '%s'", r, modal.filename()));
+        else
+            check("runModal: Escape cancels", r == 1, format("%s", r));
+    }
+
     foreach (pid; keyPresses)
     {
         import std.process : wait;

@@ -1114,6 +1114,16 @@ Deviations from FLTK:
   `id` slot of `fl.draw.drawBitmapFixed()`.
 - Line dash lengths are doubles: FLTK keeps them in a `char`, which wraps
   for line widths of 43 and more.
+- Trackpad gestures also set fldtk's gesture fields (`eventZoom()`,
+  `eventFingers()`, `eventGesturePhase()`, `eventRotation()`), which
+  FLTK's Cocoa driver doesn't have, and two fingers turning send
+  `Event.rotateGesture`, as on fldtk's other platforms.
+- `Window.cursor()` draws FLTK's fallback cursors (wait, help, the
+  diagonal arrows, none) when the backend refuses the shape, as
+  `Fl_Window::cursor()` does.
+- `border()` on a shown window takes effect at once
+  (`Fl_Cocoa_Window_Driver::use_border()`), refused while the window is
+  fullscreen or maximized, as in FLTK.
 - Window shapes: `Window.shape()` gives the image to the backend, which
   makes FLTK's Core Graphics mask (8 bits for an image) and clips
   `Window.draw()` to it, as `draw_begin()`/`draw_end()` do.

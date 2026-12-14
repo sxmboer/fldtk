@@ -5,7 +5,13 @@
 //   a shape from an RGBA image: no border, a transparent window, opaque
 //   inside the shape, transparent outside, partly transparent where the
 //   image's alpha is; a shape from a Bitmap; a shape from an RGB image
-//   (black is outside); the shape scaled with the window.
+//   (black is outside); the shape scaled with the window; a shape from a
+//   Pixmap; real clicks (CGEventPost) on the shape's transparent part
+//   reaching the window below, on its opaque part the shaped window; the
+//   window's shadow on (how the shadow looks isn't checked).
+//
+// The clicks need the Accessibility permission for the terminal running
+// it, and move the mouse cursor: don't touch the mouse while it runs.
 //
 // Build and run from the fldtk folder, after `dub build`:
 //   mkdir -p build
@@ -14,6 +20,31 @@
 import std.format : format;
 import std.math : sqrt;
 import std.stdio;
+import core.thread : Thread;
+import core.time : msecs;
+
+extern (C) nothrow @nogc
+{
+    int CGWarpMouseCursorPosition(CGPoint p);
+    void* CGEventCreateMouseEvent(void* source, uint type, CGPoint p, uint button);
+    void CGEventPost(uint tap, void* event);
+    void CFRelease(const(void)* cf);
+}
+
+/// A real click at (x, y) of the screen, in FLTK units, as the mouse
+/// would make: the window server chooses the window it goes to.
+void realClick(int x, int y)
+{
+    CGWarpMouseCursorPosition(CGPoint(x, y));
+    Thread.sleep(100.msecs);
+    foreach (type; [1u, 2u]) // left mouse down, up
+    {
+        auto e = CGEventCreateMouseEvent(null, type, CGPoint(x, y), 0);
+        CGEventPost(0, e);
+        CFRelease(e);
+        Thread.sleep(50.msecs);
+    }
+}
 
 import fl;
 import fl.cocoa;
@@ -138,6 +169,51 @@ void main()
     check("a resized window's shape is scaled with it", a[0] == 255 && a[1] == 0 && a[2] > 60 && a[2] < 200,
         format("center %s, corner %s, soft edge %s", a[0], a[1], a[2]));
 
-    foreach (w; [rgba, bitmap, rgb]) w.hide();
+    // -- a Pixmap ------------------------------------------------------------
+    string[] xpm = ["200 200 2 1", "x c #ffffff", ". c None"];
+    foreach (y; 0 .. size)
+    {
+        char[] row;
+        foreach (x; 0 .. size)
+            row ~= ((x - 100) * (x - 100) + (y - 100) * (y - 100) < 80 * 80) ? 'x' : '.';
+        xpm ~= row.idup;
+    }
+    auto byPixmap = shaped(100, 360, new Pixmap(xpm), "Pixmap shape");
+    settle(0.8);
+    a = alphaAt(byPixmap, [[100, 100], [5, 5]]);
+    check("Pixmap shape: its colors inside, None outside", a[0] == 255 && a[1] == 0,
+        format("center %s, corner %s", a[0], a[1]));
+
+    // -- clicks on the transparent part go to the window below ---------------
+    int belowClicks, shapedClicks;
+    auto below = new Window(350, 360, 300, 300, "below the shaped window");
+    auto belowButton = new Button(0, 0, 300, 300, "below");
+    belowButton.callback((Widget w) { belowClicks++; });
+    below.end();
+    below.show();
+    settle(0.5);
+    auto onTop = new Window(400, 410, size, size, "clickable shape");
+    auto topButton = new Button(0, 0, size, size, "shaped");
+    topButton.callback((Widget w) { shapedClicks++; });
+    onTop.end();
+    onTop.shape(disc(4));
+    onTop.show();
+    NSApplication.sharedApplication().activateIgnoringOtherApps(true);
+    settle(0.8);
+    // the opaque part first: a click on the window below raises it above the shaped one
+    realClick(onTop.x() + 100, onTop.y() + 100); // the center
+    settle(0.5);
+    check("a click on the shape's opaque part reaches the shaped window", shapedClicks == 1 && belowClicks == 0,
+        format("below %s, shaped %s", belowClicks, shapedClicks));
+    realClick(onTop.x() + 8, onTop.y() + 8); // a corner: outside the disc
+    settle(0.5);
+    check("a click on its transparent part reaches the window below", belowClicks == 1 && shapedClicks == 1,
+        format("below %s, shaped %s", belowClicks, shapedClicks));
+
+    // -- the shadow --------------------------------------------------------------
+    check("a shaped window has a shadow", NSApplication.sharedApplication()
+        .windowWithWindowNumber(cast(NSInteger) onTop.osId()).hasShadow());
+
+    foreach (w; [rgba, bitmap, rgb, byPixmap, onTop, below]) w.hide();
     writeln(failures ? format("%s failure(s)", failures) : "all passed");
 }
