@@ -149,8 +149,8 @@ class QuartzGraphicsDriver : GraphicsDriver
     /// see `fl.draw.pushClip()`). An empty rectangle clips everything away.
     private CGRect[] clipStack_;
 
-    /// `has_feature(PRINTER)`: true for a driver drawing to a printed
-    /// page or PDF (not ported yet: always false).
+    /// `has_feature(PRINTER)`: true for a `QuartzPrinterGraphicsDriver`,
+    /// which draws to a printed page or to the clipboard's PDF.
     protected bool printer_;
 
     // -- Fl_Quartz_Graphics_Driver.cxx --------------------------------
@@ -1197,4 +1197,12 @@ class QuartzGraphicsDriver : GraphicsDriver
             if (image) CGImageRelease(image);
         }
     }
+}
+
+/// Ported from `Fl_Quartz_Printer_Graphics_Driver`: the Quartz driver of
+/// `fl.printer.Printer` and `fl.widget_surface.CopySurface`. Lines are
+/// antialiased, and solid lines get square caps.
+class QuartzPrinterGraphicsDriver : QuartzGraphicsDriver
+{
+    this() { printer_ = true; }
 }

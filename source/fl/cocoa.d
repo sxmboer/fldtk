@@ -73,6 +73,7 @@ extern (C) nothrow @nogc
     const(char)* sel_getName(SEL sel);
 
     void NSBeep();
+    void NSRectFill(NSRect rect);
 }
 
 // ---------------------------------------------------------------------
@@ -213,6 +214,17 @@ enum : NSInteger
     NSOpenGLContextParameterSurfaceOpacity = 236,
 }
 enum NSInteger NSModalResponseOK = 1;
+/// `NSPrintPanelOptions`.
+enum : NSUInteger
+{
+    NSPrintPanelShowsCopies = 1 << 0,
+    NSPrintPanelShowsPageRange = 1 << 1,
+    NSPrintPanelShowsPaperSize = 1 << 2,
+    NSPrintPanelShowsOrientation = 1 << 3,
+    NSPrintPanelShowsPageSetupAccessory = 1 << 8,
+}
+/// `NSPaperOrientation`.
+enum : NSInteger { NSPaperOrientationPortrait = 0, NSPaperOrientationLandscape = 1 }
 enum NSInteger NSModalResponseCancel = 0;
 enum NSUInteger NSButtonTypeSwitch = 3;
 enum NSUInteger NSBelowTop = 3; // NSTitlePosition
@@ -235,6 +247,8 @@ extern (C) extern __gshared
     NSString NSPasteboardTypeString;
     NSString NSPasteboardTypeTIFF;
     NSString NSPasteboardTypePDF;
+    NSString NSDeviceRGBColorSpace;
+    NSString NSCocoaErrorDomain;
     NSString NSPasteboardTypeFileURL;
     NSString NSWindowWillCloseNotification;
     NSString NSViewFrameDidChangeNotification;
@@ -456,6 +470,9 @@ extern class NSMenuItem : NSObject
     void setTag(NSInteger tag) @selector("setTag:");
     NSInteger state() @selector("state");
     void setState(NSInteger state) @selector("setState:");
+    void setTitle(NSString title) @selector("setTitle:");
+    NSObject representedObject() @selector("representedObject");
+    void setRepresentedObject(NSObject o) @selector("setRepresentedObject:");
     BOOL isEnabled() @selector("isEnabled");
     void setEnabled(BOOL b) @selector("setEnabled:");
     void setTarget(NSObject target) @selector("setTarget:");
@@ -519,6 +536,11 @@ extern class NSAppearance : NSObject
 extern class NSGraphicsContext : NSObject
 {
     static NSGraphicsContext currentContext() @selector("currentContext");
+    static void setCurrentContext(NSGraphicsContext context) @selector("setCurrentContext:");
+    static void saveGraphicsState() @selector("saveGraphicsState");
+    static void restoreGraphicsState() @selector("restoreGraphicsState");
+    static NSGraphicsContext graphicsContextWithBitmapImageRep(NSBitmapImageRep bitmapRep)
+        @selector("graphicsContextWithBitmapImageRep:");
     CGContextRef CGContext() @selector("CGContext");
 }
 
@@ -560,6 +582,7 @@ extern class NSColor : NSObject
 {
     static NSColor clearColor() @selector("clearColor");
     static NSColor blackColor() @selector("blackColor");
+    void set_() @selector("set");
     NSColor colorWithAlphaComponent(CGFloat alpha) @selector("colorWithAlphaComponent:");
     CGColorRef CGColor() @selector("CGColor");
 }
@@ -573,6 +596,8 @@ extern class NSImage : NSObject
 {
     override static NSImage alloc() @selector("alloc");
     NSImage initWithCGImage(CGImageRef image, NSSize size) @selector("initWithCGImage:size:");
+    NSImage initWithData(NSData data) @selector("initWithData:");
+    void drawInRect(NSRect rect) @selector("drawInRect:");
     NSSize size() @selector("size");
     void setSize(NSSize size) @selector("setSize:");
     NSData TIFFRepresentation() @selector("TIFFRepresentation");
@@ -844,6 +869,8 @@ extern class NSScreen : NSObject
 extern class NSPasteboard : NSObject
 {
     static NSPasteboard generalPasteboard() @selector("generalPasteboard");
+    NSInteger declareTypes(NSArray newTypes, NSObject newOwner) @selector("declareTypes:owner:");
+    BOOL setData(NSData data, NSString type) @selector("setData:forType:");
     NSInteger clearContents() @selector("clearContents");
     BOOL setString(NSString s, NSString type) @selector("setString:forType:");
     NSString stringForType(NSString type) @selector("stringForType:");
@@ -892,6 +919,12 @@ extern class NSBitmapImageRep : NSObject
 {
     override static NSBitmapImageRep alloc() @selector("alloc");
     NSBitmapImageRep initWithData(NSData d) @selector("initWithData:");
+    NSBitmapImageRep initWithBitmapDataPlanes(ubyte** planes, NSInteger width, NSInteger height,
+        NSInteger bps, NSInteger spp, BOOL alpha, BOOL isPlanar, NSString colorSpaceName,
+        NSInteger rBytes, NSInteger pBits)
+        @selector("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:");
+    NSData TIFFRepresentation() @selector("TIFFRepresentation");
+    void setSize(NSSize size) @selector("setSize:");
     ubyte* bitmapData() @selector("bitmapData");
     NSInteger bitsPerPixel() @selector("bitsPerPixel");
     NSInteger bytesPerRow() @selector("bytesPerRow");
@@ -919,4 +952,57 @@ interface NSTextInputClient
         @selector("firstRectForCharacterRange:actualRange:");
     NSUInteger characterIndexForPoint(NSPoint p) @selector("characterIndexForPoint:");
     void doCommandBySelector(SEL sel) @selector("doCommandBySelector:");
+}
+
+// ---------------------------------------------------------------------
+// Printing and PDF documents
+// ---------------------------------------------------------------------
+
+extern class NSError : NSObject
+{
+    static NSError errorWithDomain(NSString domain, NSInteger code, NSDictionary dict)
+        @selector("errorWithDomain:code:userInfo:");
+    NSString localizedDescription() @selector("localizedDescription");
+}
+
+extern class NSPDFInfo : NSObject
+{
+    override static NSPDFInfo alloc() @selector("alloc");
+    override NSPDFInfo init() @selector("init");
+    NSURL URL() @selector("URL");
+    void setURL(NSURL url) @selector("setURL:");
+    void setPaperSize(NSSize size) @selector("setPaperSize:");
+    void setOrientation(NSInteger orientation) @selector("setOrientation:");
+}
+
+extern class NSPrintInfo : NSObject
+{
+    static NSPrintInfo sharedPrintInfo() @selector("sharedPrintInfo");
+    /// A `PMPrintSession`.
+    void* PMPrintSession() @selector("PMPrintSession");
+    /// A `PMPageFormat`.
+    void* PMPageFormat() @selector("PMPageFormat");
+    /// A `PMPrintSettings`.
+    void* PMPrintSettings() @selector("PMPrintSettings");
+    void takeSettingsFromPDFInfo(NSPDFInfo info) @selector("takeSettingsFromPDFInfo:");
+}
+
+extern class NSPrintPanel : NSObject
+{
+    static NSPrintPanel printPanel() @selector("printPanel");
+    void setOptions(NSUInteger options) @selector("setOptions:");
+    void beginSheetWithPrintInfo(NSPrintInfo printInfo, NSWindow docWindow, NSObject delegate_,
+        SEL didEndSelector, void* contextInfo)
+        @selector("beginSheetWithPrintInfo:modalForWindow:delegate:didEndSelector:contextInfo:");
+    NSInteger runModalWithPrintInfo(NSPrintInfo printInfo) @selector("runModalWithPrintInfo:");
+}
+
+extern class NSPDFPanel : NSObject
+{
+    static NSPDFPanel panel() @selector("panel");
+    void setDefaultFileName(NSString name) @selector("setDefaultFileName:");
+    void setOptions(NSUInteger options) @selector("setOptions:");
+    /// `completionHandler` is a block taking the `NSInteger` answer.
+    void beginSheetWithPDFInfo(NSPDFInfo pdfInfo, NSWindow docWindow, void* completionHandler)
+        @selector("beginSheetWithPDFInfo:modalForWindow:completionHandler:");
 }

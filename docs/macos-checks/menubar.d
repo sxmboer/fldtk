@@ -229,9 +229,11 @@ void main()
     appMenu.performActionForItemAtIndex(0);
     settle(0.2);
     check("SysMenuBar.about() sets About's callback", about == 1, format("%s", about));
-    check("custom items come after About and a separator", appMenu.itemAtIndex(1).isSeparatorItem()
-        && str(appMenu.itemAtIndex(2).title()) == "Preferences…", str(appMenu.itemAtIndex(2).title()));
-    appMenu.performActionForItemAtIndex(2);
+    // after About, a separator, the two Print Front Window items and a separator, as in FLTK
+    check("custom items come after About and the Print Front Window items", appMenu.itemAtIndex(1).isSeparatorItem()
+        && str(appMenu.itemAtIndex(2).title()) == MacAppMenu.print && appMenu.itemAtIndex(4).isSeparatorItem()
+        && str(appMenu.itemAtIndex(5).title()) == "Preferences…", str(appMenu.itemAtIndex(5).title()));
+    appMenu.performActionForItemAtIndex(5);
     settle(0.2);
     check("choosing a custom item runs its callback", preferences == 1, format("%s", preferences));
     check("the application menu has Quit", indexOf(appMenu, "Quit " ~ appName) >= 0);

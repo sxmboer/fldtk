@@ -26,11 +26,11 @@
  * (`fl.quartz_graphics_driver`) at the bitmap.
  *
  * Milestone 1 of the port left out, compared with FLTK: drag and drop,
- * the system menu bar and enabling/disabling input methods
- * (`enable_im()`), all ported since, window icons and
- * shapes, OpenGL windows, printing, pen and touch input, window capture,
- * and the `add_fd()` select() thread (file descriptors are polled
- * between events instead, as on Windows).
+ * the system menu bar, enabling/disabling input methods
+ * (`enable_im()`), window icons and shapes, OpenGL windows and printing
+ * (`fl.printer_macos`), all ported since; pen and touch input, the
+ * capture of title bars, and the `add_fd()` select() thread (file
+ * descriptors are polled between events instead, as on Windows).
  */
 module fl.platform_macos;
 
@@ -298,10 +298,13 @@ private enum void* RTLD_DEFAULT = cast(void*) -2;
 private enum int RTLD_LAZY = 1;
 
 /// The Objective-C classes fldtk defines.
-private immutable string[9] objcClasses =
+private immutable string[11] objcClasses =
     ["FLWindow", "FLView", "FLWindowDelegate", "FLAppDelegate", "FLaboutItemTarget", "FLMenuItem",
+     "PrintWithTitlebarItem",
      // fl.macos_native_file_chooser's
-     "FLopenDelegate", "FLsaveDelegate", "FLHiddenFilesAction"];
+     "FLopenDelegate", "FLsaveDelegate", "FLHiddenFilesAction",
+     // fl.printer_macos's
+     "print_panel_delegate"];
 
 /**
  * Registers this module's Objective-C classes with the runtime. LDC
@@ -561,8 +564,43 @@ extern (Objective-C) class FLAppDelegate : NSObject
     }
 }
 
+/// Ported from `PrintWithTitlebarItem`: the application menu's item
+/// toggling whether "Print Front Window" prints the title bar. Its
+/// represented object is the "Print Front Window" item, which it renames.
+extern (Objective-C) class PrintWithTitlebarItem : NSMenuItem
+{
+    override static PrintWithTitlebarItem alloc() @selector("alloc");
+    override PrintWithTitlebarItem initWithTitle(NSString title, SEL action, NSString key)
+        @selector("initWithTitle:action:keyEquivalent:");
+
+    void toggleCallback() @selector("toggleCallback")
+    {
+        auto item = cast(NSMenuItem) representedObject();
+        string title;
+        if (state() == NSControlStateValueOn)
+        {
+            setState(NSControlStateValueOff);
+            title = MacAppMenu.printNoTitlebar;
+        }
+        else
+        {
+            setState(NSControlStateValueOn);
+            title = MacAppMenu.print;
+        }
+        item.setTitle(localizedWithName(title, ""));
+    }
+}
+
+private __gshared PrintWithTitlebarItem printWithTitlebarItem_;
+
+/// What the "Print Front Window" item does: `fl.printer_macos`'s
+/// `printOrCopyWindow()`, given by that module (importing it here would
+/// make a cycle of modules with module constructors). The item is only
+/// shown when it is set.
+package(fl) __gshared int function(FlWindow win, bool grabDecoration, int mode) printOrCopyWindow_;
+
 /// Ported from `FLaboutItemTarget`: the target of the Apple menu's
-/// About and Quit items.
+/// About, Print Front Window and Quit items.
 extern (Objective-C) class FLaboutItemTarget : NSObject
 {
     override static FLaboutItemTarget alloc() @selector("alloc");
@@ -580,14 +618,21 @@ extern (Objective-C) class FLaboutItemTarget : NSObject
         NSApp.orderFrontStandardAboutPanel(null);
     }
 
+    void printPanel() @selector("printPanel")
+    {
+        bool grabDecoration = printWithTitlebarItem_.state() == NSControlStateValueOn;
+        guarded({ printOrCopyWindow_(fl.core.firstWindow(), grabDecoration, 1); });
+    }
+
     void terminate(NSObject sender) @selector("terminate:")
     {
         guarded({ attemptCloseAllWindows(); });
     }
 }
 
-/// Ported from `createAppleMenu()`, without the Print Front Window items
-/// (printing isn't ported yet). Labels are those of `MacAppMenu`.
+/// Ported from `createAppleMenu()`. Labels are those of `MacAppMenu`.
+/// The Print Front Window items are there when `fl.printer_macos` is in
+/// the program (it sets `printOrCopyWindow_`).
 private void createAppleMenu()
 {
     static bool created = false;
@@ -602,6 +647,24 @@ private void createAppleMenu()
         sel_registerName("showPanel"), nsString(""));
     menuItem.setTarget(about);
     appleMenu.addItem(NSMenuItem.separatorItem());
+    // Print front window
+    NSString title = localizedWithName(MacAppMenu.print, appname);
+    if (title.length() > 0 && printOrCopyWindow_ !is null)
+    {
+        menuItem = appleMenu.addItemWithTitle(title, sel_registerName("printPanel"), nsString(""));
+        menuItem.setTarget(about);
+        menuItem.setEnabled(true);
+        // Toggle "Print Window with titlebar" / "Print Window"
+        title = localizedWithName(MacAppMenu.toggleTitlebarPrint, appname);
+        printWithTitlebarItem_ = PrintWithTitlebarItem.alloc().initWithTitle(title,
+            sel_registerName("toggleCallback"), nsString(""));
+        appleMenu.addItem(printWithTitlebarItem_);
+        printWithTitlebarItem_.setTarget(printWithTitlebarItem_);
+        printWithTitlebarItem_.setRepresentedObject(menuItem);
+        printWithTitlebarItem_.setState(NSControlStateValueOn);
+        printWithTitlebarItem_.setEnabled(true);
+        appleMenu.addItem(NSMenuItem.separatorItem());
+    }
     // Services Menu
     NSMenu services = NSMenu.alloc().initWithTitle(nsString(""));
     menuItem = appleMenu.addItemWithTitle(localizedWithName(MacAppMenu.services, appname), null, nsString(""));
@@ -810,6 +873,31 @@ package(fl) NSObject hiddenFilesTarget(NSSavePanel panel, NSButton button)
     target.panel = panel;
     target.button = button;
     return target;
+}
+
+
+// ---------------------------------------------------------------------
+// The print panel's delegate (Fl_Cocoa_Printer_Driver.mm)
+// ---------------------------------------------------------------------
+
+/// Ported from `print_panel_delegate`: stores the print panel's answer,
+/// when it was a sheet, where its context info points.
+extern (Objective-C) class print_panel_delegate : NSObject
+{
+    override static print_panel_delegate alloc() @selector("alloc");
+    override print_panel_delegate init() @selector("init");
+
+    void printPanelDidEnd(NSPrintPanel printPanel, NSInteger returnCode, NSInteger* contextInfo)
+        @selector("printPanelDidEnd:returnCode:contextInfo:")
+    {
+        *contextInfo = returnCode;
+    }
+}
+
+/// A new `print_panel_delegate`, retained, for `fl.printer_macos`.
+package(fl) NSObject newPrintPanelDelegate()
+{
+    return print_panel_delegate.alloc().init();
 }
 
 // ---------------------------------------------------------------------
@@ -3180,7 +3268,7 @@ package(fl) void makeCurrent(FlWindow win)
 
 /// Ported from `Fl_Cocoa_Window_Driver::q_release_context()`: gives the
 /// Quartz context back to the system.
-private void releaseContext(WindowRecord* x = null)
+package(fl) void releaseContext(WindowRecord* x = null)
 {
     if (quartzDriver_ is null) return;
     CGContextRef gc = quartzDriver_.gc();

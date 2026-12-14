@@ -21,7 +21,8 @@ selection), in these steps:
    Window menu), drag and drop, the native file chooser, enabling and
    disabling input methods, window icons, window shapes, then changing
    a shown window's border and trying the rest of what was ported.
-4. **Milestone 3**, in progress: OpenGL windows.
+4. **Milestone 3**, in progress: OpenGL windows, then printing and PDF
+   output through Quartz.
 
 ## Status
 
@@ -124,8 +125,14 @@ of different scales by the program itself (only dragging was tried);
 nested modal windows and non-modal windows; `dnd(true)` (local-only)
 drags, used by Fluid only.
 
-Not ported yet: printing and PDF output through Quartz, pen and touch
-input, Cairo, and Fluid on macOS. OpenGL windows are ported and were
+Not ported yet: pen and touch input, Cairo, Fluid on macOS, and the
+capture of a window's title bar (printing a window "with its title bar"
+prints the window only). Printing and PDF output are ported: the
+`printing` check covers writing PDF documents, a `Printer`'s pages (in a
+session saving to a file), the print and PDF panels shown and cancelled,
+the clipboard's PDF and TIFF from a `CopySurface`, and the application
+menu's Print Front Window items; printing on paper, or saving from the
+print and PDF panels, wasn't tried. OpenGL windows are ported and were
 looked at by hand: `cube`, `fractals`, `glpuzzle`, `shape`, `CubeView`,
 `gl_text`, `OpenGL3test`, `OpenGL3_glut_test`, `gl_overlay` and
 `gl_image` draw and animate as they should, and a GL window stays
@@ -143,6 +150,9 @@ sharp and sized when moved between the Retina screen and a 1x one.
 | `src/Fl_Native_File_Chooser_MAC.mm` (`NSOpenPanel`, `NSSavePanel`) | `fl.macos_native_file_chooser`, which `fl.native_file_chooser.NativeFileChooser` forwards to on macOS; `FLopenDelegate`, `FLsaveDelegate` and `FLHiddenFilesAction` are in `fl.platform_macos` |
 | `src/drivers/Quartz/Fl_Quartz_Graphics_Driver*.cxx`, `Fl_Font.H` | `fl.quartz_graphics_driver` |
 | `src/drivers/Quartz/Fl_Quartz_Image_Surface_Driver.cxx` | the `version (OSX)` offscreen block of `fl.draw` |
+| `src/drivers/Cocoa/Fl_Cocoa_Printer_Driver.mm` (`Fl_Cocoa_Printer_Driver`: the print panel, a `PMPrintSession`'s pages), `src/print_button.cxx`'s `fl_print_or_copy_window()` | `fl.printer_macos` (`QuartzPagedDevice`, `Printer`), which `fl.printer` picks on macOS; `print_panel_delegate` and the menu's `PrintWithTitlebarItem` are in `fl.platform_macos` |
+| `Fl_Cocoa_Printer_Driver.mm`'s `Fl_PDF_Cocoa_File_Surface` (`NSPDFPanel`, `NSPDFInfo`) | the `version (PdfQuartz)` branches of `fl.pdf_file_surface.PdfFileSurface`, on `QuartzPagedDevice` |
+| `src/drivers/Quartz/Fl_Quartz_Copy_Surface_Driver.cxx`, `Fl_cocoa.mm`'s copy surface destructor and `pdf_to_nsbitmapimagerep()` | the `version (OSX)` branches of `fl.widget_surface.CopySurface` |
 | AppKit and Foundation headers | `fl.cocoa` (`extern (Objective-C)` declarations) |
 | CoreFoundation, CoreGraphics and CoreText headers | `fl.quartz` (C declarations) |
 
@@ -158,7 +168,8 @@ The Objective-C classes of `Fl_cocoa.mm` are D classes with
 `extern (Objective-C)` linkage (https://dlang.org/spec/objc_interface.html),
 keeping FLTK's class names: `FLWindow : NSWindow`, `FLView : NSView,
 NSTextInputClient`, `FLWindowDelegate`, `FLAppDelegate`,
-`FLaboutItemTarget` and `FLMenuItem : NSMenuItem`.
+`FLaboutItemTarget`, `FLMenuItem : NSMenuItem` and
+`PrintWithTitlebarItem : NSMenuItem`.
 
 ### The system menu bar
 
@@ -385,6 +396,22 @@ they were, now in the `version (OSX) else` branch.
 
 - `Widget.asGlWindow()` and `WidgetSurface`'s GL-window capture branch
   exist on every platform since OpenGL is ported to macOS.
+- `CopySurface` has `version (OSX)` branches (`Fl_Quartz_Copy_Surface_Driver`):
+  it draws into a PDF context with its own `QuartzPrinterGraphicsDriver`.
+
+### Printing (`printer.d`, `pdf_file_surface.d`, `quartz_graphics_driver.d`)
+
+- `fl.printer` picks `fl.printer_macos` on macOS; `fl.printer_posix`
+  is still built there.
+- `PdfFileSurface` on macOS: `version (PdfQuartz)`, with `PdfOutput`. Its
+  unittest doesn't run on macOS (it would open the display); the
+  `printing` check writes documents instead.
+- `QuartzPrinterGraphicsDriver` (FLTK's `Fl_Quartz_Printer_Graphics_Driver`)
+  sets `printer_`, which antialiases lines and squares solid lines' caps.
+- `fl.macos_native_file_chooser`'s sheet completion block is shared
+  through `sheetCompletionHandler()`/`sheetAnswer()`, for the PDF panel.
+- `fl.platform_macos.releaseContext()` is `package(fl)`, for the print
+  and PDF panels.
 
 ### The OpenGL modules (`gl_window_driver.d`, `gl_window.d`, `gl.d`, `glew.d`, `gl_choice.d`, ...)
 
@@ -499,7 +526,15 @@ Listed in `PORTING.md`'s `FL/mac.H` entry too:
 - An unbundled program becomes a regular application with
   `setActivationPolicy:` instead of the deprecated Carbon
   `TransformProcessType()`.
-- The Apple menu has no Print Front Window items (printing isn't ported).
+- The application menu's Print Front Window items are there only when
+  `fl.printer_macos` is in the program (any program importing `fl` or
+  `fl.printer`): `fl.platform_macos` can't import it (a cycle of modules
+  with module constructors), so that module's constructor gives it
+  `printOrCopyWindow()`.
+- While a printer page or a PDF page is current, `fl.core.currentScale()`
+  is 1, as on Windows.
+- `PdfFileSurface.beginJob()` returns 1 when the PDF panel ends without
+  a file (FLTK would read a null URL).
 - Dropped files are read as each pasteboard item's file URL string,
   turned into a path; FLTK reads them as `NSURL` objects
   (`readObjectsForClasses:options:`). The text delivered is the same.
@@ -642,7 +677,7 @@ The checks that use System Events need the Accessibility permission.
 
 ## Checks
 
-`docs/macos-checks/` holds seventeen check programs. Build and run each from
+`docs/macos-checks/` holds nineteen check programs. Build and run each from
 the fldtk folder, after `dub build`; for example:
 
     mkdir -p build
@@ -671,8 +706,10 @@ program's header has it):
 | `file_chooser` | shows file panels as sheets, and once without a main window, checks how they were set up, types keys in them; prints PASS or FAIL for each | needs the Accessibility permission; types into the panels (only while it is the active program) for about 50 seconds: don't touch the keyboard; creates and removes `/tmp/fldtk_fnfc_check` |
 | `dnd` | drops a text and files on widgets through the view's dragging methods, then drags text between two `Input`s with posted mouse events; prints PASS or FAIL for each | needs the Accessibility permission; moves the mouse cursor and drags with it for about 5 seconds: don't touch the mouse |
 | `menubar` | builds a `SysMenuBar`, reads and runs the native menus through AppKit (not System Events), the Window menu, About, a custom application menu item, synthesized Cmd+O and Cmd+Q; prints PASS or FAIL for each | replaces the menu bar while it runs; ends by closing its windows with Cmd+Q |
+| `interactive_terminal` | runs programs in an `InteractiveTerminal`: output, input, exit statuses, signals, the pseudo-terminal's size, posted key events typed into a shell; prints PASS or FAIL for each | |
+| `printing` | writes PDF documents with `PdfFileSurface` and a `Printer` (a session saving to a file) and renders them back; shows the print and PDF panels as sheets and cancels them through AppKit; copies a window with `CopySurface`; runs the application menu's Print Front Window items; prints PASS or FAIL for each | replaces the clipboard with an image; shows the print panel three times for a moment; writes and removes `/tmp/fldtk_print_check` |
 
-Before `features` or `interaction`, save the clipboard, and restore it
+Before `features`, `interaction`, `images` or `printing`, save the clipboard, and restore it
 afterwards (text only: anything else on the clipboard is lost):
 
     pbpaste > /tmp/clip_backup.txt
@@ -696,6 +733,7 @@ tests cover the same ground on macOS.
   remains: CJK input and the few items left under "Status"'s "ported
   but not tried".
 - **Milestone 3:** OpenGL windows are ported (`Fl_Cocoa_Gl_Window_Driver.mm`;
-  the 14 OpenGL samples build and start); still to do: printing and PDF through Quartz
-  (`Fl_Cocoa_Printer_Driver.mm`), pen and touch input
+  the 14 OpenGL samples build and start), and printing and PDF output
+  through Quartz (`Fl_Cocoa_Printer_Driver.mm`); still to do: printing
+  on paper and saving from the panels by hand, pen and touch input
   (`Fl_Cocoa_Pen_Driver.mm`), and Fluid on macOS.

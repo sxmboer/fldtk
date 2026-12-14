@@ -656,6 +656,18 @@ private __gshared immutable BlockDescriptor sheetDoneDescriptor_ = BlockDescript
 private __gshared BlockLiteral sheetDone_ =
     BlockLiteral(&_NSConcreteGlobalBlock, blockIsGlobal, 0, &sheetDoneInvoke, &sheetDoneDescriptor_);
 
+/// The completion handler of a sheet whose answer `sheetAnswer()` then
+/// gives, -1 until the sheet ends. `fl.printer_macos`'s PDF panel uses
+/// it too.
+package(fl) void* sheetCompletionHandler()
+{
+    sheetResponse_ = -1;
+    return &sheetDone_;
+}
+
+/// ditto
+package(fl) NSInteger sheetAnswer() { return sheetResponse_; }
+
 unittest
 {
     auto c = new QuartzNativeFileChooser(BrowseType.browseFile);

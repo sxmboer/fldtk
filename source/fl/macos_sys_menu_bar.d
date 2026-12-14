@@ -80,7 +80,8 @@ abstract final class MacAppMenu
 {
     /// The "About xxx" item.
     static string about = "About %@";
-    /// The "Print Front Window" item (printing isn't ported: not shown).
+    /// The "Print Front Window" item, and the item toggling whether it
+    /// prints the title bar. An empty `print` removes both.
     static string print = "Print Front Window & Titlebar";
     /// ditto
     static string printNoTitlebar = "Print Front Window";

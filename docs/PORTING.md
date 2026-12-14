@@ -1189,6 +1189,10 @@ Draws into an offscreen buffer and, when destroyed, puts the picture on
 the clipboard as `image/bmp`. `translate()`/`untranslate()` use
 `fl.draw`'s `pushTranslate()`/`popTranslate()` stack.
 
+- **macOS:** draws into a one-page PDF with its own
+  `QuartzPrinterGraphicsDriver`, and puts the PDF and a TIFF of it at
+  twice the size on the clipboard (`Fl_Quartz_Copy_Surface_Driver`).
+
 ### `FL/Fl_Image_Surface.H`
 
 **Status:** Complete — `fl.image_surface.ImageSurface`
@@ -1247,8 +1251,9 @@ Windows printer and PDF).
 **Status:** Complete — `fl.printer.Printer`
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Printer.H))
 
-`fl.printer` picks `fl.printer_win32.Printer` on Windows and
-`fl.printer_posix.Printer` elsewhere. `fl.printer_posix` compiles on
+`fl.printer` picks `fl.printer_win32.Printer` on Windows,
+`fl.printer_macos.Printer` on macOS and `fl.printer_posix.Printer`
+elsewhere. `fl.printer_posix` compiles on
 every platform, so `smoke-tests/printer_fltk_dialog.d` can show its
 dialog on Windows too (without printers: it uses `lpstat`/`lp`/`lpr`).
 
@@ -1286,6 +1291,20 @@ printer's `HDC` with its own `GdiGraphicsDriver`.
 - `printableRect()` is computed in `beginPage()`/`scale()` and cached.
 - `beginPage()` resets `fl.draw`'s clip stack, which all surfaces share.
 
+**macOS.** `fl.printer_macos.Printer` extends `QuartzPagedDevice`, the
+page handling of `Fl_Cocoa_Printer_Driver`. `beginJob()` shows the
+system's print panel, as a sheet on the front window when there is one,
+and starts the `PMPrintSession`; each page is drawn by a
+`QuartzPrinterGraphicsDriver` into the session's CoreGraphics context,
+whose matrix `scale()`, `origin()` and `rotate()` change.
+
+- While a page is current, `fl.core.currentScale()` is 1, as on Windows.
+- The application menu's Print Front Window items print the front
+  window (`fl_print_or_copy_window()`). With the title bar toggled on,
+  the window is printed without it: title bars aren't captured on macOS.
+- The `dialog*`/`property*` texts exist, unused (the panel is the
+  system's).
+
 ### `FL/Fl_PDF_File_Surface.H`
 
 **Status:** Complete — `fl.pdf_file_surface.PdfFileSurface`
@@ -1319,6 +1338,13 @@ at their own size.
   a custom size, which the PDF printer may not honor. Without that
   printer, `beginDocument()` returns 2 with a message. The module's
   unittest doesn't run on Windows (it would print).
+- **macOS:** a printing session saving to the file, drawn by Quartz
+  through `fl.printer_macos.QuartzPagedDevice`, as FLTK's
+  `Fl_PDF_Cocoa_File_Surface`. `beginJob()` shows the system's PDF panel
+  (`NSPDFPanel`, page size and orientation) as a sheet on the front
+  window, and returns 1 when there is no window or the panel gives no
+  file. The unittest doesn't run on macOS; `docs/macos-checks/printing.d`
+  writes and reads back documents.
 - `scale()` moves the origin back to the top left of the printable area,
   so `origin()` is called after it.
 

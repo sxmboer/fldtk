@@ -1,13 +1,15 @@
 /*
  * Bindings to the macOS C graphics APIs the Quartz backend uses:
  * CoreFoundation (strings, dictionaries, arrays, data), CoreGraphics
- * (contexts, paths, images, color spaces, displays) and CoreText (fonts
- * and text lines). The macOS counterpart of `fl.xlib`/`fl.xft`.
+ * (contexts, paths, images, color spaces, displays, PDF contexts),
+ * CoreText (fonts and text lines) and, from ApplicationServices, the
+ * printing system (PrintCore) and the Accessibility API. The macOS
+ * counterpart of `fl.xlib`/`fl.xft`.
  *
- * Only the functions and constants that `fl.quartz_graphics_driver` and
- * `fl.platform_macos` call are declared, with their C signatures from
- * the macOS SDK headers (`CoreFoundation/*.h`, `CoreGraphics/*.h`,
- * `CoreText/*.h`). The inline SDK helpers (`CGRectMake()`,
+ * Only the functions and constants the macOS backend calls are declared,
+ * with their C signatures from the macOS SDK headers
+ * (`CoreFoundation/*.h`, `CoreGraphics/*.h`, `CoreText/*.h`,
+ * `PrintCore/*.h`). The inline SDK helpers (`CGRectMake()`,
  * `CFRangeMake()`, ...) are written here in D.
  */
 module fl.quartz;
@@ -114,6 +116,8 @@ CFIndex CFArrayGetCount(CFArrayRef theArray);
 const(void)* CFArrayGetValueAtIndex(CFArrayRef theArray, CFIndex idx);
 
 CFDataRef CFDataCreate(CFAllocatorRef allocator, const(UInt8)* bytes, CFIndex length);
+alias CFMutableDataRef = __CFData*;
+CFMutableDataRef CFDataCreateMutable(CFAllocatorRef allocator, CFIndex capacity);
 CFIndex CFDataGetLength(CFDataRef theData);
 const(UInt8)* CFDataGetBytePtr(CFDataRef theData);
 
@@ -246,6 +250,68 @@ CGImageRef CGImageMaskCreate(size_t width, size_t height, size_t bitsPerComponen
 void CGImageRelease(CGImageRef image);
 size_t CGImageGetWidth(CGImageRef image);
 size_t CGImageGetHeight(CGImageRef image);
+
+// ---------------------------------------------------------------------
+// CoreGraphics: PDF contexts
+// ---------------------------------------------------------------------
+
+struct CGDataConsumer;
+alias CGDataConsumerRef = CGDataConsumer*;
+
+CGDataConsumerRef CGDataConsumerCreateWithCFData(CFMutableDataRef data);
+void CGDataConsumerRelease(CGDataConsumerRef consumer);
+CGContextRef CGPDFContextCreate(CGDataConsumerRef consumer, const(CGRect)* mediaBox, CFDictionaryRef auxiliaryInfo);
+void CGPDFContextClose(CGContextRef context);
+void CGContextBeginPage(CGContextRef c, const(CGRect)* mediaBox);
+void CGContextEndPage(CGContextRef c);
+
+// ---------------------------------------------------------------------
+// ApplicationServices: the printing system (PrintCore, PMPrintSession)
+// ---------------------------------------------------------------------
+
+alias OSStatus = int;
+enum OSStatus noErr = 0;
+
+struct OpaquePMPrintSession;
+struct OpaquePMPageFormat;
+struct OpaquePMPrintSettings;
+struct OpaquePMPaper;
+alias PMPrintSession = OpaquePMPrintSession*;
+alias PMPageFormat = OpaquePMPageFormat*;
+alias PMPrintSettings = OpaquePMPrintSettings*;
+alias PMPaper = OpaquePMPaper*;
+
+struct PMRect
+{
+    double top;
+    double left;
+    double bottom;
+    double right;
+}
+
+alias PMPaperMargins = PMRect;
+alias PMOrientation = ushort;
+enum : PMOrientation
+{
+    kPMPortrait = 1,
+    kPMLandscape = 2,
+    kPMReversePortrait = 3,
+    kPMReverseLandscape = 4,
+}
+
+OSStatus PMGetFirstPage(PMPrintSettings printSettings, uint* first);
+OSStatus PMGetLastPage(PMPrintSettings printSettings, uint* last);
+OSStatus PMSessionBeginCGDocumentNoDialog(PMPrintSession printSession, PMPrintSettings printSettings,
+    PMPageFormat pageFormat);
+OSStatus PMSessionEndDocumentNoDialog(PMPrintSession printSession);
+OSStatus PMSessionBeginPageNoDialog(PMPrintSession printSession, PMPageFormat pageFormat, const(PMRect)* pageFrame);
+OSStatus PMSessionEndPageNoDialog(PMPrintSession printSession);
+OSStatus PMSessionGetCGGraphicsContext(PMPrintSession printSession, CGContextRef* context);
+OSStatus PMSessionError(PMPrintSession printSession);
+OSStatus PMGetPageFormatPaper(PMPageFormat format, PMPaper* paper);
+OSStatus PMPaperGetMargins(PMPaper paper, PMPaperMargins* paperMargins);
+OSStatus PMGetOrientation(PMPageFormat pageFormat, PMOrientation* orientation);
+OSStatus PMGetAdjustedPageRect(PMPageFormat pageFormat, PMRect* pageRect);
 
 // ---------------------------------------------------------------------
 // CoreGraphics: displays, window levels, keyboard state
