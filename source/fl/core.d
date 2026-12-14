@@ -1880,19 +1880,22 @@ private HandlerLink* handlers_;
  * nothing else claims an event, each registered handler is tried (most
  * recently added first) until one returns nonzero; if none do, the
  * event is ignored. Ported from `Fl::add_handler(Fl_Event_Handler)`
- * (`src/Fl.cxx`) -- this port's own `handle()` only reaches this for
- * `Event.shortcut` (an unclaimed shortcut key -- lets app code install
- * global accelerator keys) and `Event.mouseWheel` (a wheel event no
- * widget wanted), matching FLTK's own two real call sites exactly
- * (`send_handlers(FL_SHORTCUT)` in the `FL_SHORTCUT` case, and the
- * shared fallthrough tail `FL_MOUSEWHEEL` reaches via `default: break;`
- * in FLTK's C++ switch -- ported here as an explicit call instead,
- * see that case's own comment). FLTK's own doc comment lists
- * several other trigger events (`FL_SCREEN_CONFIGURATION_CHANGED`,
- * `FL_ZOOM_EVENT`, `FL_APP_ACTIVATE`/`FL_APP_DEACTIVATE`, unrecognized
- * system events) that don't exist as `Event` values in this port at
- * all yet -- nothing to wire up until those subsystems themselves are
- * ported.
+ * (`src/Fl.cxx`). As in FLTK's `Fl::handle_()`, `handle()` tries the
+ * handlers for:
+ *  - `Event.shortcut`, a shortcut key no widget took: global accelerator
+ *    keys;
+ *  - the window-less events: `Event.appActivate`/`appDeactivate` (the
+ *    program became, or stopped being, the active one) and
+ *    `Event.screenConfigurationChanged` (a screen was added, removed or
+ *    rearranged), which the platform modules send with no window;
+ *  - every other event without a case of its own in `handle()` that the
+ *    window didn't take (`mouseWheel`, the gestures, `paste`,
+ *    `fullscreen`, `zoomEvent`, the drag-and-drop events, ...).
+ * Not for enter, leave, focus, unfocus, show, hide, key-up, push,
+ * release or close, which FLTK's `Fl::handle_()` doesn't give the
+ * handlers either. One difference: FLTK also tries the handlers for a
+ * move or drag sent to the widget the mouse pushed when it didn't take
+ * it; fldtk doesn't.
  */
 void addHandler(EventHandler ha)
 {
@@ -4673,11 +4676,25 @@ int handle(Event e, Widget window)
         if (wi !is null && sendEvent(e, wi, window)) return 1;
         return sendHandlers(e);
 
-    default:
-        // FL_ENTER/FL_LEAVE/FL_FOCUS/FL_UNFOCUS/etc: send straight to
-        // the window and let fl.group's already-ported handle() sort
-        // out the details (child hit-testing, belowmouse() tracking, ...).
+    case Event.enter, Event.leave, Event.focus, Event.unfocus, Event.show, Event.hide, Event.keyUp:
+        // Events FLTK's `Fl::handle_()` has cases of their own for, which
+        // return without trying the handlers: send straight to the
+        // window and let fl.group's handle() sort out the details (child
+        // hit-testing, belowmouse() tracking, ...).
         return wi !is null ? sendEvent(e, wi, window) : 0;
+
+    default:
+        // Ported from the end of `Fl::handle_()`, which every event
+        // without a case of its own reaches (`default: break;`): the
+        // window first, then the handlers -- `if (wi && send_event(e,
+        // wi, window)) return 1; return send_handlers(e);`. That is how
+        // window-less events reach `addHandler()`'s handlers:
+        // `appActivate`/`appDeactivate` and `screenConfigurationChanged`,
+        // which the platform modules send with no window, as FLTK's do
+        // (`Fl::handle(FL_APP_ACTIVATE, nullptr)`), and an event no
+        // window took (`paste`, `fullscreen`, `zoomEvent`, ...).
+        if (wi !is null && sendEvent(e, wi, window)) return 1;
+        return sendHandlers(e);
     }
 }
 
@@ -7881,6 +7898,29 @@ unittest
 
     removeHandler(h1);
     assert(lastHandler() is null);
+    resetForTest();
+}
+
+unittest
+{
+    // handle() tries the handlers for the events FLTK's Fl::handle_()
+    // lets fall through: the window-less ones (appActivate,
+    // screenConfigurationChanged) and any other event without a case of
+    // its own; not for the events it has cases for, such as focus.
+    resetForTest();
+
+    Event[] seen;
+    EventHandler h = (e) { seen ~= e; return e == Event.appActivate; };
+    addHandler(h);
+
+    assert(handle(Event.appActivate, null) == 1); // claimed by the handler
+    assert(handle(Event.appDeactivate, null) == 0);
+    assert(handle(Event.screenConfigurationChanged, null) == 0);
+    assert(handle(Event.focus, null) == 0);
+    assert(handle(Event.enter, null) == 0);
+    assert(seen == [Event.appActivate, Event.appDeactivate, Event.screenConfigurationChanged]);
+
+    removeHandler(h);
     resetForTest();
 }
 

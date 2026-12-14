@@ -328,6 +328,11 @@ Bitmap masks use the existing per-bitmap `id` slot of
 - `captureWindow()`: the GL-window branch is compiled on GL platforms
   only (`version (FldtkGl)`, set as in the GL modules); the non-GL branch
   is unchanged.
+- `handle()`: an event without a case of its own goes to the window,
+  then to the `addHandler()` handlers, as at the end of FLTK's
+  `Fl::handle_()` (see "Bugs found after the idiomatic pass"). Enter,
+  leave, focus, unfocus, show, hide and key-up keep going to the window
+  only. `addHandler()`'s doc comment lists what reaches the handlers.
 
 ### `window.d`
 
@@ -457,6 +462,37 @@ they were, now in the `version (OSX) else` branch.
   It is built on macOS since the system menu bar was ported.
 
 ## Bugs found after the idiomatic pass
+
+- **Window-less events never reached the handlers (`addHandler()`).**
+  The platform modules send `Event.appActivate`, `appDeactivate` and
+  `screenConfigurationChanged` with no window, as FLTK's do
+  (`Fl::handle(FL_APP_ACTIVATE, nullptr)` in `Fl_cocoa.mm`, `Fl_x.cxx`
+  and `Fl_win32.cxx`). FLTK's `Fl::handle_()` gives any event without a
+  case of its own to the window, then to the handlers
+  (`if (wi && send_event(e, wi, window)) return 1; return
+  send_handlers(e);`); fldtk's `handle()` sent it to the window only,
+  and dropped it when there was none. The gap dated from before those
+  events existed in fldtk: `addHandler()`'s doc comment said they
+  "don't exist as `Event` values in this port at all yet -- nothing to
+  wire up", and it wasn't revisited when the platform modules started
+  sending them. Fluid's auto-mergeback, which waits for
+  `Event.appActivate` in a handler, never ran; neither did a program's
+  own `appActivate` handler (found with a clipboard manager that
+  repositions its window when it is activated). `handle()` now ends as
+  `Fl::handle_()` does. The events `Fl::handle_()` has cases for
+  (enter, leave, focus, unfocus, show, hide, key-up) still go to the
+  window only: making `default:` as a whole try the handlers would have
+  given the handlers events FLTK doesn't. Every handler fldtk and its
+  samples install checks the event type, so none behaves differently;
+  Fluid's auto-mergeback now runs when Fluid is activated, as in FLTK.
+  A unittest in `core.d` covers it. `dub test` on macOS fails as before
+  the change (in `svg_file_surface`, `postscript`, `multi_label`, then a
+  crash in `markdown_view`), so the change was checked with a program
+  calling `handle()` with no window, and the `menubar`, `popups`,
+  `features`, `menu_items`, `windows` and `pen` checks. The `windows`
+  failures (stacking order) happen without the change too, and the
+  `pen` failure is the real cursor moving a widget out from under the
+  pen (it passes on reruns).
 
 - **Closing a window crashed the program (SIGSEGV).** `destroyWindow()`
   called `release()` after `close()`, but `close()` already releases a
