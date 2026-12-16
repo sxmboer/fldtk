@@ -16,13 +16,13 @@ selection), in these steps:
 2. **The idiomatic pass**: the same code in fldtk's style (naming,
    `scope (exit)`, GC arrays), with image caching added. Behavior is
    unchanged; the checks below give identical results before and after.
-3. **Milestone 2, system integration**, in progress: trying what was
+3. **Milestone 2, system integration**: trying what was
    ported, then the system menu bar (`SysMenuBar`, `MacAppMenu`, the
    Window menu), drag and drop, the native file chooser, enabling and
    disabling input methods, window icons, window shapes, then changing
    a shown window's border and trying the rest of what was ported.
-4. **Milestone 3**, in progress: OpenGL windows, printing and PDF
-   output through Quartz, then pen input.
+4. **Milestone 3**: OpenGL windows, printing and PDF output through
+   Quartz, pen input.
 
 ## Status
 
@@ -125,11 +125,13 @@ of different scales by the program itself (only dragging was tried);
 nested modal windows and non-modal windows; `dnd(true)` (local-only)
 drags, used by Fluid only.
 
-Not ported yet: touch input, Cairo, Fluid on macOS, and the
-capture of a window's title bar (printing a window "with its title bar"
-prints the window only). Printing and PDF output are ported: the
-`printing` check covers writing PDF documents, a `Printer`'s pages (in a
-session saving to a file), the print and PDF panels shown and cancelled,
+Not ported yet: touch input, Cairo, and the capture of a window's title
+bar (printing a window "with its title bar" prints the window only).
+Fluid builds and runs on macOS, but hasn't been tried much; the
+instability found by hand so far was fixed. Printing and PDF output are
+ported: the `printing` check covers writing PDF documents, a `Printer`'s
+pages (in a session saving to a file), the print and PDF panels shown
+and cancelled,
 the clipboard's PDF and TIFF from a `CopySurface`, and the application
 menu's Print Front Window items; printing on paper, or saving from the
 print and PDF panels, wasn't tried. Pen input is ported, tried with
@@ -818,10 +820,12 @@ tests cover the same ground on macOS.
   rectangle, pasting images and more of the shapes were tried. What
   remains: CJK input and the few items left under "Status"'s "ported
   but not tried".
-- **Milestone 3:** OpenGL windows are ported (`Fl_Cocoa_Gl_Window_Driver.mm`;
-  the 14 OpenGL samples build and start), and printing and PDF output
+- **Milestone 3:** done: OpenGL windows (`Fl_Cocoa_Gl_Window_Driver.mm`;
+  the 14 OpenGL samples build and start), printing and PDF output
   through Quartz (`Fl_Cocoa_Printer_Driver.mm`), and pen input
   (`Fl_Cocoa_Pen_Driver.mm`, with synthesized events and a Wacom
-  tablet); still to do:
-  printing on paper and saving from the panels by hand, and Fluid on
-  macOS.
+  tablet); still to do by hand:
+  printing on paper and saving from the panels.
+- **Fluid on macOS:** it builds and runs, but hasn't been tried much;
+  the instability found by hand so far was fixed. Trying Fluid on macOS
+  is next.

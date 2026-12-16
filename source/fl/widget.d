@@ -1220,8 +1220,8 @@ abstract class Widget
         // (Fl_System_Driver::need_test_shortcut_extra(), overridden only
         // by the Darwin driver) that re-derives c from event_key() when
         // Alt is down, so underline shortcuts behave like Windows/Linux.
-        // macOS is out of scope for this port (see CONVENTIONS.md), and the
-        // default -- what X11/Wayland/Windows use too -- is a no-op, so
+        // Not ported on macOS yet; the
+        // default -- what X11/Wayland/Windows use -- is a no-op, so
         // it's skipped rather than faked.
         if (c == 0) return false;
 

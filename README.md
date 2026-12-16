@@ -165,8 +165,10 @@ Every change in this and earlier releases is in
 ## Status
 
 The library and Fluid run stably on **Linux/X11**, **Linux/Wayland** and
-**Windows**; Linux binaries pick Wayland or X11 at run time. macOS is out
-of scope for now because I don't have the hardware to test it.
+**Windows**; Linux binaries pick Wayland or X11 at run time. The library
+runs on **macOS** too (most of it, see
+[`docs/MACOS_PORT.md`](docs/MACOS_PORT.md)); Fluid builds and runs there,
+but hasn't been tried much yet.
 
 [`docs/PORTING.md`](docs/PORTING.md) lists the state of every part of the
 library that came from FLTK. Bugs found in FLTK itself are collected in the

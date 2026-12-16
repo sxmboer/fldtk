@@ -807,10 +807,15 @@ What differs from Linux:
   chooser (`NativeFileChooser` shows `NSOpenPanel`/`NSSavePanel`), window
   icons (the title bar's document icon), window shapes, `border()` on a
   shown window, OpenGL windows (`GlWindow`, legacy and 3.2+ core
-  profiles), and drawing, text and
+  profiles), printing and PDF output through Quartz (`Printer`,
+  `PdfFileSurface`, the print and PDF panels), pen input, and drawing,
+  text and
   images through Quartz and CoreText, offscreens and `ImageSurface`
-  included.
-- **Not yet**: printing, pen and touch input, and Cairo. Fluid isn't built on macOS yet either.
+  included. Printing and PDF output are covered by the `printing` check;
+  pen input by the `pen` check.
+- **Not yet**: touch input, and Cairo (Pango with it). Fluid builds and
+  runs on macOS, but hasn't been tried much; the instability found by
+  hand so far was fixed.
 - **Shortcuts use Command**: `stateCommand` is the Command key and
   `stateControl` the Control key, as in FLTK on macOS, and shortcut labels
   read ⌘, ⌥, ⇧ and ⌃.

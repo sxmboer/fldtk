@@ -347,9 +347,9 @@ and **macOS** is in progress: X11, Wayland, Windows and Cocoa drivers exist,
 the Cocoa one without some of the others' features yet (see
 `docs/BUILDING.md`'s "macOS" section).
 
-This applies to GL too: `fl.gl_window`/`fl.gl_window_driver` cover Linux/X11
-(GLX), Linux/Wayland (EGL, `fl.wayland_gl_window_driver`) and Windows
-(WGL). Cocoa (NSOpenGL) isn't ported yet.
+This applies to GL too: `fl.gl_window`/`fl.gl_window_driver` cover
+Linux/X11 (GLX), Linux/Wayland (EGL, `fl.wayland_gl_window_driver`),
+Windows (WGL) and macOS (NSOpenGL).
 
 ## Build commands
 
