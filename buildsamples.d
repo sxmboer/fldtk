@@ -104,6 +104,10 @@ else
     enum exeSuffix = "";
     enum isWindows = false;
 }
+version (OSX)
+    enum isMacOS = true;
+else
+    enum isMacOS = false;
 
 /// Programs that are known not to build, with the reason. Each is a real,
 /// documented gap rather than a regression -- see CONVENTIONS.md's "Deferred:
@@ -121,6 +125,11 @@ enum string[string] skip = null;
 /// `fl.gl_window_driver`'s own real GLX-vs-WGL split for GL.
 enum string[string] skipWindows = [
     "list_visuals": "dumps real X11 Visuals (Xlib-only, no Windows equivalent)",
+];
+
+/// Programs not built on macOS, with the reason.
+enum string[string] skipMacOS = [
+    "list_visuals": "dumps real X11 Visuals (Xlib-only, no macOS equivalent)",
 ];
 
 /// Binary names that deliberately differ from the name of the .d file
@@ -243,6 +252,8 @@ int main(string[] args)
     bool noCairo = args.canFind("--no-cairo");
     version (Windows)
         bool cairo = args.canFind("--cairo");
+    else version (OSX)
+        bool cairo = false; // no Cairo support on macOS yet
     else
         bool cairo = !noCairo;
     string[] positional = args[1 .. $]
@@ -271,6 +282,8 @@ int main(string[] args)
     // found 2026-09-09). Only used here as a staleness marker.
     version (Windows)
         string libName = cairo ? "fldtk-cairo.lib" : "fldtk.lib";
+    else version (OSX)
+        string libName = "libfldtk.a"; // a static library, as on Windows
     else
         string libName = release ? "libfldtk-release.so" : "libfldtk.so";
     string libDir = release ? buildPath(repoRoot, "build", "release") : repoRoot;
@@ -411,6 +424,7 @@ int main(string[] args)
 
             auto skipReason = stem in skip;
             version (Windows) if (skipReason is null) skipReason = stem in skipWindows;
+            version (OSX) if (skipReason is null) skipReason = stem in skipMacOS;
             if (skipReason)
             {
                 atomicOp!"+="(skipped, 1);
@@ -490,6 +504,10 @@ int main(string[] args)
                     "opengl32.lib", "glu32.lib", "msimg32.lib", "shell32.lib",
                     "comdlg32.lib", "imm32.lib",
                 ];
+            else version (OSX)
+                // the static library, then the frameworks dub.sdl names
+                linkFlags = [libPath, "-L-framework", "-LCocoa", "-L-framework", "-LCoreText",
+                    "-L-framework", "-LOpenGL", "-L-lz"];
             else
             {
                 // A release binary lands in build/release, next to
@@ -558,7 +576,8 @@ int main(string[] args)
                 // LDC through ldmd2, its front end that takes dmd's flags.
                 // -link-defaultlib-shared: the program shares LDC's runtime
                 // with libfldtk.so instead of carrying its own copy.
-                cmd = (kind == "ldc" ? ["ldmd2", "-link-defaultlib-shared"] : [dc])
+                // (not on macOS, where libfldtk.a is a static library).
+                cmd = (kind == "ldc" ? ["ldmd2"] ~ (isMacOS ? [] : ["-link-defaultlib-shared"]) : [dc])
                     ~ (release ? ["-O", "-release", "-inline"] : [])
                     ~ [
                     "-i", "-i=-fl",

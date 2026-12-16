@@ -31,6 +31,13 @@
  * - Windows: pages are drawn with GDI into the "Microsoft Print to PDF"
  *   printer (Windows 10 and later), through `fl.printer_win32.
  *   GdiPagedDevice`, the page handling `fl.printer.Printer` uses.
+ * - macOS: ported from `Fl_PDF_Cocoa_File_Surface`
+ *   (`src/drivers/Cocoa/Fl_Cocoa_Printer_Driver.mm`): a printing session
+ *   saving to a PDF file, drawn by Quartz through
+ *   `fl.printer_macos.QuartzPagedDevice`, the page handling
+ *   `fl.printer.Printer` uses. `beginJob()` shows the system's PDF
+ *   panel (`NSPDFPanel`) as a sheet on the front window, and returns 1
+ *   when there is no window.
  *
  * Gap: a Linux build without Cairo (`--no-cairo`) writes no PDF:
  * `beginJob()`/`beginDocument()` return 2 with an error message. The
@@ -47,8 +54,10 @@ version (linux)
     version (FLDTK_HAVE_CAIRO) version = PdfCairo;
 }
 version (Windows) version = PdfGdi;
+version (OSX) version = PdfQuartz;
 version (PdfCairo) version = PdfOutput;
 version (PdfGdi) version = PdfOutput;
+version (PdfQuartz) version = PdfOutput;
 
 version (PdfGdi)
 {
@@ -83,6 +92,13 @@ version (PdfGdi)
         t[b6] = 88;
         return t;
     }();
+}
+else version (PdfQuartz)
+{
+    import fl.cocoa;
+    import fl.printer_macos : QuartzPagedDevice;
+    import fl.quartz_graphics_driver : QuartzGraphicsDriver;
+    private alias PdfBase = QuartzPagedDevice;
 }
 else
     private alias PdfBase = PagedDevice;
@@ -219,7 +235,48 @@ class PdfFileSurface : PdfBase
      */
     int beginJob(string defaultFileName, out string errMessage)
     {
-        version (PdfOutput)
+        version (PdfQuartz)
+        {
+            import fl.filename : filenameSetExt;
+            import fl.window : Window;
+            static import fl.core;
+            static import fl.platform_macos;
+            import fl.macos_native_file_chooser : sheetCompletionHandler, sheetAnswer;
+
+            endJob();
+            Window top = fl.core.firstWindow();
+            NSWindow main = top !is null ? fl.platform_macos.xidOf(top.topWindow()) : null;
+            if (main is null) return 1;
+            fl.platform_macos.releaseContext();
+            NSPDFInfo pdfInfo = NSPDFInfo.alloc().init(); // 10.9
+            NSPDFPanel pdfPanel = NSPDFPanel.panel(); // 10.9
+            pdfPanel.setDefaultFileName(fl.platform_macos.nsString(filenameSetExt(defaultFileName, "")));
+            pdfPanel.setOptions(NSPrintPanelShowsOrientation | NSPrintPanelShowsPaperSize);
+            pdfPanel.beginSheetWithPDFInfo(pdfInfo, main, sheetCompletionHandler());
+            while (sheetAnswer() == -1) fl.core.wait(100); // loop until end of file dialog
+            NSInteger retval = sheetAnswer();
+            main.makeKeyAndOrderFront(null);
+            if (retval != NSModalResponseOK)
+            {
+                pdfInfo.release();
+                return 1;
+            }
+            NSURL url = pdfInfo.URL();
+            if (url is null) // a sheet ended without its OK button
+            {
+                pdfInfo.release();
+                return 1;
+            }
+            import std.string : fromStringz;
+            string name = url.fileSystemRepresentation().fromStringz.idup;
+            NSPrintInfo prInfo = NSPrintInfo.sharedPrintInfo();
+            prInfo.takeSettingsFromPDFInfo(pdfInfo);
+            pdfInfo.release();
+            if (beginSession(prInfo, errMessage)) return 2;
+            fileName_ = name;
+            return 0;
+        }
+        else version (PdfOutput)
         {
             import fl.preferences : Preferences, rootCoreUser;
             import fl.native_file_chooser : NativeFileChooser, BrowseType, saveasConfirm;
@@ -291,7 +348,22 @@ class PdfFileSurface : PdfBase
     int beginDocument(string path, PageFormat format, PageLayout layout, out string errMessage)
     {
         endJob();
-        version (PdfCairo)
+        version (PdfQuartz)
+        {
+            static import fl.platform_macos;
+
+            fl.platform_macos.openDisplay();
+            NSPDFInfo pdfInfo = NSPDFInfo.alloc().init(); // 10.9
+            NSURL url = NSURL.fileURLWithPath(fl.platform_macos.nsString(path));
+            pdfInfo.setURL(url);
+            pdfInfo.setPaperSize(NSSize(pageFormats[format].width, pageFormats[format].height));
+            pdfInfo.setOrientation(layout == portrait ? NSPaperOrientationPortrait : NSPaperOrientationLandscape);
+            NSPrintInfo prInfo = NSPrintInfo.sharedPrintInfo();
+            prInfo.takeSettingsFromPDFInfo(pdfInfo);
+            pdfInfo.release();
+            if (beginSession(prInfo, errMessage)) return 2;
+        }
+        else version (PdfCairo)
         {
             int w = pageFormats[format].width;
             int h = pageFormats[format].height;
@@ -366,7 +438,14 @@ class PdfFileSurface : PdfBase
         return beginDocument(path, format, layout, errMessage);
     }
 
-    version (PdfGdi) { } else
+    version (PdfQuartz)
+    {
+        this()
+        {
+            super(new QuartzGraphicsDriver());
+        }
+    }
+    else version (PdfGdi) { } else
     {
 
     private bool open_;
@@ -572,8 +651,9 @@ version (PdfOutput)
 }
 
 // Not on Windows, where writing a document goes through the system's
-// "Microsoft Print to PDF" printer.
-version (PdfGdi) { } else
+// "Microsoft Print to PDF" printer, nor on macOS, where it opens the
+// display (source/macos-checks/printing.d writes one there).
+version (PdfGdi) { } else version (PdfQuartz) { } else
 unittest
 {
     import std.file : tempDir, exists, remove, read;

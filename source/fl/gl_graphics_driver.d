@@ -78,6 +78,7 @@ module fl.gl_graphics_driver;
 
 version (linux) version = FldtkGl;
 version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 version (FldtkGl):
 

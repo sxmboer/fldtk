@@ -151,8 +151,17 @@ Event state (`e_number`/`e_state`/`e_x`/`e_y`/... and their accessors),
 `add_handler()`/`add_system_handler()`.
 
 - `Event.zoomEvent` is sent after every rescale. `FL_APP_ACTIVATE`/
-  `_DEACTIVATE` are sent on X11 under an EWMH window manager (from
-  `_NET_ACTIVE_WINDOW`). `FL_SCREEN_CONFIGURATION_CHANGED` is never sent.
+  `_DEACTIVATE` are sent on macOS and on X11 under an EWMH window manager
+  (from `_NET_ACTIVE_WINDOW`), not on Windows or Wayland.
+  `FL_SCREEN_CONFIGURATION_CHANGED` is sent on macOS and X11.
+- As in FLTK's `Fl::handle_()`, every event without a case of its own
+  goes to the window, then, if the window didn't take it, to the
+  handlers added with `add_handler()`. That is how the window-less
+  events above (`Fl::handle(FL_APP_ACTIVATE, nullptr)` in FLTK) reach a
+  program. Enter, leave, focus, unfocus, show, hide and key-up, which
+  `Fl::handle_()` has cases for, don't reach the handlers. One
+  difference: a move or drag sent to the widget the mouse pushed, which
+  that widget didn't take, doesn't reach them either; in FLTK it does.
 - **Touch and gestures** (`fl.touch`, with `fl.win32_touch`, `fl.xinput2`
   and the Wayland and X11 backends; sample `examples/touch_test.d`):
   `Event.zoomGesture`, `Event.rotateGesture`, `Event.swipeGesture`, and
@@ -217,7 +226,7 @@ declares its own delegate type (`fl.core.AbortHandler`, `FdHandler`,
 
 **Status:** Partial — `fl.pen` (the API, with
 `src/drivers/Base/Fl_Base_Pen_Driver.*`), `fl.wayland_pen_driver`,
-`fl.win32_pen_driver`, `fl.x11_pen_driver`; samples `test/penpal.d` and `examples/pen_test.d`
+`fl.win32_pen_driver`, `fl.x11_pen_driver`, `fl.macos_pen_driver`; samples `test/penpal.d` and `examples/pen_test.d`
 ([header](https://github.com/fltk/fltk/blob/master/FL/core/pen_events.H))
 
 Pen and tablet input: pressure, tilt, twist, barrel pressure, the eraser,
@@ -235,6 +244,13 @@ unsubscribes it.
   IDs" property (with other X drivers, a pen leaving the window counts as
   out of range). The X11 driver doesn't read twist, barrel pressure or the
   distance from the surface.
+- macOS (`Fl_Cocoa_Pen_Driver.mm`): AppKit's tablet events and the mouse
+  events of a tablet (their tablet subtype), with pressure, barrel
+  pressure, tilt, twist, the eraser and barrel buttons; a pen's ID is its
+  proximity event's vendor ID, and its traits are found from its first
+  five events, as in FLTK. Tried with synthesized tablet events
+  (`source/macos-checks/pen.d`), and with a Wacom tablet: pressure, tilt
+  and the eraser.
 - `fl.pen` dispatches for every driver: the widget under the pen is found
   by walking the window's widget tree, a widget destroyed while handling
   a pen event ends the dispatch, and losing the pointer capture
@@ -1079,21 +1095,104 @@ Missing:
 
 ### `FL/mac.H`
 
-**Status:** Not started
+**Status:** Partial — `fl.platform_macos` + `fl.quartz_graphics_driver`
+(+ the bindings `fl.cocoa`, `fl.quartz`)
 ([header](https://github.com/fltk/fltk/blob/master/FL/mac.H))
 
-macOS is out of scope for testing (no hardware). A Cocoa backend would be
-a fourth platform module next to the other three.
+The Cocoa backend, a fourth platform module next to the other three:
+milestone 1 of a port of `src/Fl_cocoa.mm`, `src/drivers/Cocoa/` and
+`src/drivers/Quartz/`, close to the C++ (same names, same order). The
+Objective-C classes (`FLWindow`, `FLView`, `FLWindowDelegate`,
+`FLAppDelegate`, `FLaboutItemTarget`, `FLMenuItem`, and the file panels'
+`FLopenDelegate`, `FLsaveDelegate`, `FLHiddenFilesAction`) are D classes
+with `extern (Objective-C)` linkage, all in `fl.platform_macos` (LDC 1.43
+crashes compiling two modules that define such classes, or one that uses
+a class another defines).
+`Fl_Mac_App_Menu` is `fl.macos_sys_menu_bar.MacAppMenu`, re-exported by
+`fl.sys_menu_bar`; the system menu bar is under `FL/Fl_Sys_Menu_Bar.H`.
+See `docs/BUILDING.md`'s "macOS" section for what works and what
+doesn't yet.
+
+Deviations from FLTK:
+- Drawing always goes through each view's own bitmap (`aux_bitmap`),
+  FLTK's layer-backed mode of macOS 10.14 and later.
+- `addFd()` file descriptors are polled between events, as on Windows,
+  instead of FLTK's `DataReady` select() thread.
+- `fltk2mac()` searches its whole key table: FLTK binary-searches a
+  table that isn't sorted by keysym, so some keys were never found by
+  `Fl::get_key()`.
+- LDC 1.43 emits no `__objc_classlist` entries for classes defined in D,
+  so the backend registers them itself (`registerClasses()`), with
+  `objc_readClassPair()`.
+- An image keeps its CGImage in `Image.driverCache_`, filled through
+  `GraphicsDriver.drawImageCached()` and dropped by `uncache()`, as
+  `Fl_RGB_Image::id_` holds it in FLTK; a bitmap keeps its mask in the
+  `id` slot of `fl.draw.drawBitmapFixed()`.
+- Line dash lengths are doubles: FLTK keeps them in a `char`, which wraps
+  for line widths of 43 and more.
+- Trackpad gestures also set fldtk's gesture fields (`eventZoom()`,
+  `eventFingers()`, `eventGesturePhase()`, `eventRotation()`), which
+  FLTK's Cocoa driver doesn't have, and two fingers turning send
+  `Event.rotateGesture`, as on fldtk's other platforms.
+- `Window.cursor()` draws FLTK's fallback cursors (wait, help, the
+  diagonal arrows, none) when the backend refuses the shape, as
+  `Fl_Window::cursor()` does.
+- `border()` on a shown window takes effect at once
+  (`Fl_Cocoa_Window_Driver::use_border()`), refused while the window is
+  fullscreen or maximized, as in FLTK.
+- OpenGL windows: `fl.gl_window_driver`'s macOS branch, ported from
+  `Fl_Cocoa_Gl_Window_Driver.mm` (an `NSOpenGLContext` on the window's
+  view; a transparent GL1 context above a `modeOpengl3` window's core
+  profile for the widgets); `capture()` reads the frame with
+  `glReadPixels()`, where FLTK captures the window; `fl.glew` resolves
+  its functions at their first call, without `glewInit()`.
+- Window shapes: `Window.shape()` gives the image to the backend, which
+  makes FLTK's Core Graphics mask (8 bits for an image) and clips
+  `Window.draw()` to it, as `draw_begin()`/`draw_end()` do.
+- Window icons: the title bar's document icon is made from the window's
+  icons each time they are applied (FLTK keeps one `NSImage` per
+  window), so `icon()`/`freeIcons()` apply at once to a shown window.
+- `enableIm()`/`disableIm()` keep their state (`im_enabled`, the text
+  input document last set) as module state, not in the application
+  delegate; the Carbon text input functions are found at run time with
+  `dlsym()`, as in FLTK.
+- Window focus changes go through `fl.core.fixFocus()`, as FLTK's
+  `Fl::handle(FL_FOCUS/FL_UNFOCUS, window)` does, not as events sent to
+  the window.
+- Drag and drop: dropped files are read from each pasteboard item's file
+  URL string, not as `NSURL` objects; the drag image is always the
+  default one (`imageFromText()` isn't ported); `dnd(true)` refuses drops
+  outside the program. `dnd()` returns before the drag ends, as FLTK's
+  does on macOS.
 
 ### `FL/Fl_Sys_Menu_Bar.H`
 
-**Status:** Complete (minimal) — `fl.sys_menu_bar`
+**Status:** Complete — `fl.sys_menu_bar` + `fl.macos_sys_menu_bar`
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Sys_Menu_Bar.H))
 
-A `MenuBar` subclass. Without a macOS driver it behaves as a plain
-`MenuBar`. The macOS-only members exist: `about(Callback)` does nothing,
-`isGlobal()` is `false`, and `windowMenuStyle()` reads `noWindowMenu`
-while `windowMenuStyle(...)`/`createWindowMenu()` do nothing.
+A `MenuBar` subclass. On Linux and Windows, which have no system menu
+bar, it behaves as a plain `MenuBar`, as FLTK does without a driver:
+`about(Callback)` does nothing, `isGlobal()` is `false`, and
+`windowMenuStyle()` reads `noWindowMenu` while `windowMenuStyle(...)`/
+`createWindowMenu()` do nothing.
+
+On macOS it is the native menu bar (`src/Fl_MacOS_Sys_Menu_Bar.mm`): the
+`version (OSX)` overrides update the native menus after each change,
+and `fl.macos_sys_menu_bar` holds the driver's state and functions, the
+Window menu and `MacAppMenu`. `sysMenuBar()` is FLTK's `fl_sys_menu_bar`.
+
+Deviations from FLTK:
+- No `Fl_Sys_Menu_Bar_Driver` class: module state and functions.
+- A native item finds its `MenuItem` through its tag (an index in the
+  bar's array, in a list of other items, or in the Window menu's array),
+  not through an address the garbage collector wouldn't see.
+- The Window menu's entries are `MenuItem`s of a D array, a window's
+  `show()` being its entry's callback; one `addCheck()` callback applies
+  changes to the native menu.
+- `picked()` keeps `setonly()` from rebuilding the native menu while the
+  chosen item's callback runs.
+- The application menu has no Print Front Window items (printing isn't
+  ported); `MacAppMenu`'s texts for them exist, unused.
 
 ## Printing / off-screen surfaces
 
@@ -1105,6 +1204,10 @@ while `windowMenuStyle(...)`/`createWindowMenu()` do nothing.
 Draws into an offscreen buffer and, when destroyed, puts the picture on
 the clipboard as `image/bmp`. `translate()`/`untranslate()` use
 `fl.draw`'s `pushTranslate()`/`popTranslate()` stack.
+
+- **macOS:** draws into a one-page PDF with its own
+  `QuartzPrinterGraphicsDriver`, and puts the PDF and a TIFF of it at
+  twice the size on the clipboard (`Fl_Quartz_Copy_Surface_Driver`).
 
 ### `FL/Fl_Image_Surface.H`
 
@@ -1164,8 +1267,9 @@ Windows printer and PDF).
 **Status:** Complete — `fl.printer.Printer`
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Printer.H))
 
-`fl.printer` picks `fl.printer_win32.Printer` on Windows and
-`fl.printer_posix.Printer` elsewhere. `fl.printer_posix` compiles on
+`fl.printer` picks `fl.printer_win32.Printer` on Windows,
+`fl.printer_macos.Printer` on macOS and `fl.printer_posix.Printer`
+elsewhere. `fl.printer_posix` compiles on
 every platform, so `smoke-tests/printer_fltk_dialog.d` can show its
 dialog on Windows too (without printers: it uses `lpstat`/`lp`/`lpr`).
 
@@ -1203,6 +1307,20 @@ printer's `HDC` with its own `GdiGraphicsDriver`.
 - `printableRect()` is computed in `beginPage()`/`scale()` and cached.
 - `beginPage()` resets `fl.draw`'s clip stack, which all surfaces share.
 
+**macOS.** `fl.printer_macos.Printer` extends `QuartzPagedDevice`, the
+page handling of `Fl_Cocoa_Printer_Driver`. `beginJob()` shows the
+system's print panel, as a sheet on the front window when there is one,
+and starts the `PMPrintSession`; each page is drawn by a
+`QuartzPrinterGraphicsDriver` into the session's CoreGraphics context,
+whose matrix `scale()`, `origin()` and `rotate()` change.
+
+- While a page is current, `fl.core.currentScale()` is 1, as on Windows.
+- The application menu's Print Front Window items print the front
+  window (`fl_print_or_copy_window()`). With the title bar toggled on,
+  the window is printed without it: title bars aren't captured on macOS.
+- The `dialog*`/`property*` texts exist, unused (the panel is the
+  system's).
+
 ### `FL/Fl_PDF_File_Surface.H`
 
 **Status:** Complete — `fl.pdf_file_surface.PdfFileSurface`
@@ -1236,6 +1354,13 @@ at their own size.
   a custom size, which the PDF printer may not honor. Without that
   printer, `beginDocument()` returns 2 with a message. The module's
   unittest doesn't run on Windows (it would print).
+- **macOS:** a printing session saving to the file, drawn by Quartz
+  through `fl.printer_macos.QuartzPagedDevice`, as FLTK's
+  `Fl_PDF_Cocoa_File_Surface`. `beginJob()` shows the system's PDF panel
+  (`NSPDFPanel`, page size and orientation) as a sheet on the front
+  window, and returns 1 when there is no window or the panel gives no
+  file. The unittest doesn't run on macOS; `source/macos-checks/printing.d`
+  writes and reads back documents.
 - `scale()` moves the origin back to the top left of the printable area,
   so `origin()` is called after it.
 
@@ -1540,7 +1665,8 @@ switching for `modeOpengl3`, and `gl_start()`/`gl_finish()` for drawing
 GL into any window (`fl.gl`). A `GlWindow` works as a top-level window,
 a subwindow, or inside a plain `Window`.
 
-- X11 (GLX), Wayland (EGL) and Windows (WGL). Platform calls go through
+- X11 (GLX), Wayland (EGL), Windows (WGL) and macOS (NSOpenGL, the port
+  of `Fl_Cocoa_Gl_Window_Driver`). Platform calls go through
   `fl.gl_window_driver`, which forwards to `fl.wayland_gl_window_driver`
   on Wayland; `GlWindow`, `fl.gl_graphics_driver`, `fl.gl_display_device`
   and `fl.gl` have no platform code.
@@ -2056,6 +2182,43 @@ strikeout) and cursor control.
   the font again and, if the metrics changed, fits the display rows and
   columns to the real ones (`smoke-tests/terminal_before_show.d`).
 
+### `InteractiveTerminal` (fldtk addition)
+
+**Status:** Partial — `fl.interactive_terminal`; Linux and macOS only
+(not an FLTK class)
+
+A `Terminal` that runs a program on a pseudo-terminal, so shells and
+full-screen terminal programs see a real terminal. It replaces
+ddn-fltk's `startInteractive()`, which used a C++ shim.
+
+- `startInteractive(exePath, args = [], env = null, discardStderr = false)`
+  starts the program with `forkpty()`, at the display's rows and columns,
+  stopping one already running. A path without `/` is searched in `PATH`
+  (`env`'s if given, else this process's, else
+  `/usr/local/bin:/usr/bin:/bin`);
+  `env` replaces the whole environment; `discardStderr` sends standard
+  error to `/dev/null`.
+- Output is read when the pseudo-terminal has data (`fl.core.addFd()`),
+  with no polling timer. ANSI escape sequences go through `Terminal`.
+- Typed text and pastes go to the program; the arrows, Home, End and
+  Delete are sent as VT100/xterm sequences. `sendInput()` writes to the program directly.
+- On macOS, Command shortcuts stay with `Terminal` (Cmd+C copies,
+  Cmd+V pastes into the program) and Ctrl keys go to the program. On
+  Linux, where `stateCommand` is Ctrl, every key goes to the program.
+- Resizing the widget resizes the pseudo-terminal (`TIOCSWINSZ`, so the
+  program gets `SIGWINCH`).
+- `stopInteractive()` sends `SIGTERM`, waits up to 50 ms while reading the
+  program's output (an exiting program waits for its terminal output to
+  be read), then sends `SIGKILL` and closes the pseudo-terminal. The
+  destructor calls it, except during garbage collection.
+- `running()`, `exitStatus()` (the exit code, or 128 + the signal) and the
+  `onExit` delegate, called when the program ends on its own (not after
+  `stopInteractive()`).
+- Windows: `startInteractive()` throws; ConPTY isn't used.
+- Linux: `forkpty()` is in glibc 2.34 and later; older systems need
+  `-lutil`. Checked by cross-compiling only; the run checks are
+  macOS's (`source/macos-checks/interactive_terminal.d`).
+
 ## Valuators
 
 ### `FL/Fl_Valuator.H`
@@ -2372,10 +2535,20 @@ hidden files, and `fl_file_chooser()`/`fl_dir_chooser()`.
 **Status:** Complete — `fl.native_file_chooser`
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Native_File_Chooser.H))
 
-Shows the FLTK-style file chooser on every platform. There is no GTK,
-Kdialog or Zenity backend on Linux: no single desktop is native there,
-and fldtk loads neither GTK nor Qt. The Windows and macOS native dialogs
-are not used either.
+On macOS, shows the system's file panels (`NSOpenPanel`,
+`NSSavePanel`): `NativeFileChooser` forwards to
+`fl.macos_native_file_chooser.QuartzNativeFileChooser`, the port of
+`src/Fl_Native_File_Chooser_MAC.mm`, as FLTK forwards to its
+`platform_fnfc`. Deviations: the sheet's completion handler is a block
+literal made by hand (D can't write blocks); `UTType` is reached through
+its class object at run time; the panel delegates are defined in
+`fl.platform_macos` (see `FL/mac.H`). On macOS 26 the save panel asks
+before replacing a file even without `SAVEAS_CONFIRM`, as FLTK's code
+does there: the delegate's renaming trick no longer prevents it.
+
+Elsewhere, shows the FLTK-style file chooser. There is no GTK, Kdialog
+or Zenity backend on Linux: no single desktop is native there, and fldtk
+loads neither GTK nor Qt. The Windows native dialog isn't used either.
 
 ### `FL/Fl_Tree_Prefs.H`
 
@@ -3131,7 +3304,7 @@ done by the modules below; most are described in rows above.
 | `src/drivers/Cairo/` | `fl.cairo_graphics_driver` (+ the Cairo mode in `fl.draw`) | Complete — see below |
 | `src/drivers/Wayland/` | `fl.platform_wayland` (+ `fl.wayland_decoration`, the bindings and protocol modules) | See `FL/wayland.H` |
 | `src/drivers/WinAPI/`, `src/drivers/GDI/` | `fl.platform_win32` + `fl.gdi_graphics_driver`/`fl.gdiplus_graphics_driver` | See `FL/win32.H` |
-| `src/drivers/Cocoa/`, `src/drivers/Quartz/`, `src/drivers/Darwin/` | — | Not started (no macOS hardware) |
+| `src/drivers/Cocoa/`, `src/drivers/Quartz/`, `src/drivers/Darwin/` | `fl.platform_macos` + `fl.quartz_graphics_driver` | Partial (milestone 1) — see `FL/mac.H` |
 
 ### `src/drivers/Cairo/` — `Fl_Cairo_Graphics_Driver` / `Fl_X11_Cairo_Graphics_Driver`
 
@@ -3677,11 +3850,35 @@ uses `makePropertiesPanel()`, `load()`, `current()`,
   FLTK `.fl` file is written as a comment. Menu items are translated at
   the array element, since the generated `MenuItem[]` is built at run
   time. fldtk ships no translation module (see "Not ported" above).
-- **`mergeback.h`/`.cxx`**: not ported. Code is edited in the Code
-  View instead, where it goes straight into the project (see
-  `code_editor.fl` above), so there are no tag lines in generated
-  code, no File > MergeBack Code and no merge options on the command
-  line.
+- **`mergeback.h`/`.cxx`**: `fluid.mergeback` (`Mergeback`, `Crc32`,
+  `formatTag()`), the tag writing in `code_writer.d`, and
+  `ProjectSettings.writeMergebackData`.
+  - With the project flag on, each `code {}` fragment, widget and
+    menu-item callback, and widget `setup` and `finalize` code is put
+    between CRC-tagged `//` lines. `Mergeback.analyse()`/`apply()`
+    recompute the CRCs from a generated file, report edits, and copy
+    edited blocks back into the nodes by `uid`.
+  - `&File/MergeBack Code` (shown only with the flag on) asks before
+    merging; merging also runs when a project is opened and when the
+    program is activated (`Event.appActivate`: macOS, and X11 under an
+    EWMH window manager). The last code file written for a project is remembered
+    (`rememberCodePath()`, also by `fluid -c`), so a file generated by a
+    build step is found.
+  - Blocks keep their indentation and are un-indented by the tag line's
+    indentation. `setup` and `finalize` code is written with the widget's
+    name for `o`, and merged back with `o`
+    (`fluid.code_highlight.renameIdentifier()`): only uses as code are
+    renamed, not text in strings, character literals or comments, and
+    not a member access (`x.o`). Merging back also turns a use of the
+    widget's name that was written out in the `.fl` file into `o`, which
+    means the same. D's token strings (`q{...}`) count as code.
+    `FINALIZE` blocks are written for every widget, and menu-item
+    callbacks merge back.
+  - Command line: `-m`/`--merge-back`, `-mb`/`--merge-back-if-safe` and
+    `-mi`/`--merge-back-info` (`compile.d`'s `mergeBackProject()`) merge
+    into the `.fl` file and save it (the info mode only reports), exit
+    with 1 on an unreadable tag or an unsafe `--merge-back-if-safe`
+    merge, and combine with `-c` to merge before regenerating.
 
 ### `fluid/app/`
 

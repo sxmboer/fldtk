@@ -123,6 +123,7 @@ class Pixmap : Image
 
     override void uncache()
     {
+        super.uncache();
         fldraw.freeBitmask(maskId_);
         maskId_ = 0;
         maskScale_ = 0.0f;

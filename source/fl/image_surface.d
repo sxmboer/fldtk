@@ -92,6 +92,10 @@ import graphicsDriver = fl.graphics_driver;
 import fl.graphics_driver : GraphicsDriver;
 version (linux) import platform = fl.platform;
 version (Windows) import platformWin32 = fl.platform_win32;
+version (OSX) import platformMac = fl.platform_macos;
+// Windows and macOS read an offscreen back as RGB pixels
+version (Windows) version = PixelReadback;
+version (OSX) version = PixelReadback;
 version (Windows) import core.sys.windows.windows : HDC, POINT, GetWindowOrgEx, SetWindowOrgEx;
 
 /**
@@ -280,6 +284,7 @@ private bool offscreenValid(fldraw.Offscreen o)
 {
     version (linux) return o != 0;
     else version (Windows) return o !is null;
+    else version (OSX) return o !is null;
     else return false;
 }
 
@@ -315,6 +320,21 @@ class ImageSurface : WidgetSurface
         protected override void untranslate() { fldraw.popTranslate(); }
     }
 
+    /// On macOS, the Quartz context's matrix
+    /// (`Fl_Quartz_Image_Surface_Driver::translate()`).
+    version (OSX)
+    {
+        protected override void translate(int x, int y)
+        {
+            platformMac.plainGraphicsDriver().translateAll(x, y);
+        }
+
+        protected override void untranslate()
+        {
+            platformMac.plainGraphicsDriver().untranslateAll();
+        }
+    }
+
     /// On Windows, the GDI driver's window origin, as `fl.widget_surface.
     /// CopySurface` does.
     version (Windows)
@@ -342,7 +362,7 @@ class ImageSurface : WidgetSurface
     // common case); set by mask(), consumed and cleared by image().
     private RGBImage maskData_; // depth-1 luminance mask, surface-sized
     version (linux) private fldraw.Offscreen maskBackground_; // pre-mask() snapshot
-    version (Windows) private ubyte[] maskBackgroundPixels_; // pre-mask() snapshot, RGB
+    version (PixelReadback) private ubyte[] maskBackgroundPixels_; // pre-mask() snapshot, RGB
 
     /// Ported from `Fl_Image_Surface(int w, int h, int high_res = 0,
     /// Fl_Offscreen off = 0)`. The `off` (externally-owned offscreen)
@@ -409,6 +429,7 @@ class ImageSurface : WidgetSurface
     this(int w, int h, int highRes = 0)
     {
         version (Windows) super(platformWin32.plainGraphicsDriver());
+        version (OSX) super(platformMac.plainGraphicsDriver());
         logicalW_ = w;
         logicalH_ = h;
         highRes_ = highRes != 0;
@@ -572,7 +593,7 @@ class ImageSurface : WidgetSurface
             rgbImg.scale(logicalW_, logicalH_, true, true);
             return rgbImg;
         }
-        else version (Windows)
+        else version (PixelReadback)
         {
             if (!offscreenValid(offscreen_)) return null;
 
@@ -721,7 +742,7 @@ class ImageSurface : WidgetSurface
             maskBackground_ = fldraw.createOffscreenBuffer(offscreen_, w_, h_);
             fldraw.copyPixmapToPixmap(offscreen_, maskBackground_, 0, 0, w_, h_, 0, 0);
         }
-        else version (Windows)
+        else version (PixelReadback)
         {
             // Ported from `Fl_GDI_Image_Surface_Driver::mask()`, which
             // copies the offscreen into a DIB section; a pixel array

@@ -69,6 +69,7 @@ module fl.gl;
 
 version (linux) version = FldtkGl;
 version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 version (FldtkGl):
 
@@ -226,6 +227,7 @@ private void chooseTextPath()
 private bool haveBitmapFonts()
 {
     version (Windows) return true;
+    else version (OSX) return false; // text goes through textures, as in FLTK's Cocoa driver
     else
     {
         import fl.platform : backend, Backend;
@@ -268,6 +270,7 @@ private FontLists* glBitmapFont(Font face, Fontsize size)
         FontLists entry;
         entry.base = glGenLists(listCount());
         version (Windows) {}
+        else version (OSX) {}
         else
         {
             import fl.xlib : XFreeFont;
@@ -309,7 +312,7 @@ version (Windows)
         DeleteDC(dc);
     }
 }
-else
+else version (linux)
 {
     import fl.glx : glXUseXFont;
     import fl.xlib : XFontStruct;

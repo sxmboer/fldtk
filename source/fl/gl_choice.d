@@ -37,11 +37,13 @@ module fl.gl_choice;
 
 version (linux) version = FldtkGl;
 version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 version (FldtkGl):
 
 version (linux) import fl.xlib : XVisualInfo, Colormap;
 version (Windows) import core.sys.windows.wingdi : PIXELFORMATDESCRIPTOR;
+version (OSX) import fl.cocoa : NSOpenGLPixelFormat;
 
 /// Port of `Fl_Gl_Choice` (+ `Fl_X11_Gl_Choice`/`Fl_WinAPI_Gl_Choice`).
 /// A singly linked list node -- `fl.gl_window_driver.first`/
@@ -71,6 +73,9 @@ final class GlChoice
         int pixelformat;
         PIXELFORMATDESCRIPTOR pfd;
     }
+
+    // macOS-specific (Fl_Cocoa_Gl_Choice in FLTK)
+    version (OSX) NSOpenGLPixelFormat pixelformat;
 
     this(int mode, const(int)* alist, GlChoice next)
     {

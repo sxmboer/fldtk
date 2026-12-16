@@ -43,6 +43,15 @@
  * `Fl_X11_Gl_Window_Driver::swap_buffers()`, actually lives in this
  * driver module -- see that function's own doc comment).
  *
+ * **macOS (NSOpenGL) support**: ported from `Fl_Cocoa_Gl_Window_Driver`
+ * (`src/drivers/Cocoa/Fl_Cocoa_Gl_Window_Driver.mm`), in the `version
+ * (OSX)` block after `find()`: an `NSOpenGLContext` drawing into the
+ * window's content view. macOS gives `modeOpengl3` windows a core
+ * profile, without the fixed-function calls fldtk draws widgets with:
+ * `afterShow()` adds a transparent GL1 view and context above the scene
+ * for them, and `switchToGl1()`/`switchBack()` switch to it and back,
+ * instead of detaching the GL3 shader as on Linux and Windows.
+ *
  * **Windows (WGL) support**: ported from `Fl_WinAPI_Gl_Window_Driver`
  * (`src/drivers/WinAPI/Fl_WinAPI_Gl_Window_Driver.cxx`), matching this
  * module's own scope exactly -- the base-class-default methods that
@@ -70,6 +79,7 @@ module fl.gl_window_driver;
 
 version (linux) version = FldtkGl;
 version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 version (FldtkGl):
 
@@ -107,6 +117,20 @@ else version (Windows)
 
     /// An OpenGL context (FLTK's `GLContext`), an `HGLRC` on Windows.
     alias GLContext = HGLRC;
+}
+else version (OSX)
+{
+    import fl.cocoa;
+    import fl.quartz : CGRect;
+    import fl.enumerations : modeOpengl3, modeSingle;
+    import platformMac = fl.platform_macos;
+
+    private extern (C) void* dlsym(void* handle, const(char)* symbol) nothrow @nogc;
+
+    /// An OpenGL context (FLTK's `GLContext`): an `NSOpenGLContext` on
+    /// macOS, kept as a pointer so that this type means the same thing
+    /// in every module.
+    alias GLContext = void*;
 }
 
 /// Ported from `Fl_Gl_Window::flush()`'s local `SWAP_TYPE` values
@@ -370,6 +394,394 @@ GlChoice find(int mode, const(int)* alistp)
     g.pixelformat = pixelformat;
     g.pfd = chosenPfd;
     return g;
+}
+}
+else version (OSX)
+{
+/**
+ * Ported from `mode_to_NSOpenGLPixelFormat()`: an `NSOpenGLPixelFormat`
+ * for an `Fl_Mode` bitmask, or from the caller's raw attribute list
+ * (`alistp`, `NSOpenGLPixelFormatAttribute` values ending with 0). A
+ * `modeOpengl3` mode gets a 3.2 core profile, the only modern profile
+ * macOS offers; any other gets the legacy (fixed-function) one.
+ */
+private NSOpenGLPixelFormat modeToNSOpenGLPixelFormat(int m, const(int)* alistp)
+{
+    NSOpenGLPixelFormatAttribute[32] attribs;
+    int n = 0;
+    if (!alistp)
+    {
+        if (m & modeIndex)
+        {
+            // no color index mode on macOS
+        }
+        else
+        {
+            attribs[n++] = NSOpenGLPFAColorSize;
+            attribs[n++] = (m & modeRgb8) ? 32 : 1;
+            if (m & modeAlpha)
+            {
+                attribs[n++] = NSOpenGLPFAAlphaSize;
+                attribs[n++] = (m & modeRgb8) ? 8 : 1;
+            }
+            if (m & modeAccum)
+            {
+                attribs[n++] = NSOpenGLPFAAccumSize;
+                attribs[n++] = 1;
+            }
+        }
+        if (m & modeDouble)
+            attribs[n++] = NSOpenGLPFADoubleBuffer;
+        if (m & modeDepth32)
+        {
+            attribs[n++] = NSOpenGLPFADepthSize;
+            attribs[n++] = 32;
+        }
+        else if (m & modeDepth)
+        {
+            attribs[n++] = NSOpenGLPFADepthSize;
+            attribs[n++] = 24;
+        }
+        if (m & modeStencil)
+        {
+            attribs[n++] = NSOpenGLPFAStencilSize;
+            attribs[n++] = 1;
+        }
+        if (m & modeStereo)
+            attribs[n++] = NSOpenGLPFAStereo;
+        if (m & modeMultisample)
+        {
+            attribs[n++] = NSOpenGLPFAMultisample; // 10.4
+            attribs[n++] = NSOpenGLPFASampleBuffers;
+            attribs[n++] = 1;
+            attribs[n++] = NSOpenGLPFASamples;
+            attribs[n++] = 4;
+        }
+        attribs[n++] = NSOpenGLPFAOpenGLProfile;
+        attribs[n++] = (m & modeOpengl3) ? NSOpenGLProfileVersion3_2Core : NSOpenGLProfileVersionLegacy;
+    }
+    else
+    {
+        while (alistp[n] && n < 30)
+        {
+            attribs[n] = cast(NSOpenGLPixelFormatAttribute) alistp[n];
+            n++;
+        }
+    }
+    attribs[n] = 0;
+    return NSOpenGLPixelFormat.alloc().initWithAttributes(attribs.ptr);
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::find()`.
+GlChoice find(int mode, const(int)* alistp)
+{
+    platformMac.openDisplay(); // useful when called through gl_start()
+    if (auto g = findBegin(mode, alistp))
+        return g;
+    NSOpenGLPixelFormat fmt = modeToNSOpenGLPixelFormat(mode, alistp);
+    if (fmt is null) return null;
+    auto g = new GlChoice(mode, alistp, first_);
+    first_ = g;
+    g.pixelformat = fmt;
+    return g;
+}
+
+/// Ported from `remove_gl_context_opacity()`: the context's surface is
+/// see-through where nothing is drawn.
+private void removeGlContextOpacity(NSOpenGLContext ctx)
+{
+    int glOpacity;
+    ctx.getValues(&glOpacity, NSOpenGLContextParameterSurfaceOpacity);
+    if (glOpacity != 0)
+    {
+        glOpacity = 0;
+        ctx.setValues(&glOpacity, NSOpenGLContextParameterSurfaceOpacity);
+    }
+}
+
+/// Ported from `create_GLcontext_for_window()`: a context drawing into
+/// the content view of `window`.
+private NSOpenGLContext createGLcontextForWindow(NSOpenGLPixelFormat pixelformat, NSOpenGLContext sharedCtx,
+    FlWindow window)
+{
+    NSOpenGLContext context = NSOpenGLContext.alloc().initWithFormat(pixelformat, sharedCtx);
+    if (sharedCtx !is null && context is null)
+        context = NSOpenGLContext.alloc().initWithFormat(pixelformat, null);
+    if (context !is null)
+    {
+        import fl.core : useHighResGL;
+
+        NSView view = platformMac.contentViewOf(window);
+        if (view !is null)
+        {
+            view.setWantsBestResolutionOpenGLSurface(useHighResGL());
+            context.setView(view);
+        }
+        CGRect sub;
+        if (platformMac.subRectOf(window, sub))
+            removeGlContextOpacity(context);
+    }
+    return context;
+}
+
+private NSOpenGLContext nsContext(GLContext ctx) { return cast(NSOpenGLContext) ctx; }
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::create_gl_context()`.
+GLContext createGlContext(FlWindow win, GlChoice g)
+{
+    GLContext sharedCtx = contextList_.length ? contextList_[0] : null;
+    // resets the pile of string textures used to draw strings
+    // necessary before the first context is created
+    if (!sharedCtx)
+    {
+        import fl.gl : gl_texture_reset;
+        gl_texture_reset();
+    }
+    NSOpenGLContext context = createGLcontextForWindow(g.pixelformat, nsContext(sharedCtx), win);
+    if (context is null) return null;
+    addContext(cast(GLContext) context);
+    context.makeCurrentContext();
+    glClearColor(0.0, 0.0, 0.0, 1.0);
+    applyScissor(win);
+    return cast(GLContext) context;
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::set_gl_context()`.
+void setGlContext(FlWindow win, GLContext context)
+{
+    NSOpenGLContext current = NSOpenGLContext.currentContext();
+    if (nsContext(context) !is current || cast(void*) win != cachedWindow_)
+    {
+        cachedWindow_ = cast(void*) win;
+        nsContext(context).makeCurrentContext();
+    }
+}
+
+/// The GL1 contexts made by `afterShow()` above the GL3 scene of
+/// `modeOpengl3` windows (FLTK's per-driver `gl1ctxt`), by window.
+private void*[void*] gl1Contexts_;
+
+private NSOpenGLContext gl1ContextOf(const(FlWindow) win)
+{
+    auto p = cast(void*) win in gl1Contexts_;
+    return p !is null ? cast(NSOpenGLContext) *p : null;
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::delete_gl_context()`.
+void deleteGlContext(FlWindow win, GLContext context)
+{
+    NSOpenGLContext current = NSOpenGLContext.currentContext();
+    if (current is nsContext(context))
+    {
+        cachedWindow_ = null;
+        current.clearDrawable();
+    }
+    nsContext(context).release();
+    delContext(context);
+    if (auto gl1ctxt = gl1ContextOf(win))
+    {
+        gl1ctxt.view().release();
+        gl1ctxt.release();
+        gl1Contexts_.remove(cast(void*) win);
+    }
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::make_current_before()`:
+/// detects whether the window moved between low and high resolution
+/// displays.
+void makeCurrentBefore(FlWindow win, GlChoice g)
+{
+    if (platformMac.takeChangedResolution(win))
+    {
+        auto glw = win.asGlWindow();
+        if (glw is null) return;
+        glw.invalidate();
+        if (glw.context()) nsContext(glw.context()).update();
+        if (auto gl1ctxt = gl1ContextOf(win)) gl1ctxt.update();
+    }
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::resize()`.
+void resize(FlWindow win, int W, int H)
+{
+    auto glw = win.asGlWindow();
+    if (glw is null || !glw.context()) return;
+    if (win.shown()) applyScissor(win);
+    nsContext(glw.context()).update();
+    if (auto gl1ctxt = gl1ContextOf(win)) gl1ctxt.update();
+}
+
+/// GL windows on macOS are single- or double-buffered as their mode says.
+bool alwaysDoubleBuffered()
+{
+    return false;
+}
+
+/// The software overlay is drawn into the front buffer on macOS.
+bool overlayInBackBuffer()
+{
+    return false;
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::apply_scissor()`: a subwindow
+/// partly outside its parents only draws its visible part.
+private void applyScissor(FlWindow win)
+{
+    if (glIsEnabled(GL_SCISSOR_TEST)) glDisable(GL_SCISSOR_TEST);
+    CGRect extents;
+    if (!platformMac.subRectOf(win, extents)) return;
+    auto glw = win.asGlWindow();
+    if (glw is null || !glw.context()) return;
+    removeGlContextOpacity(nsContext(glw.context()));
+    GLdouble[4] vals;
+    glGetDoublev(GL_COLOR_CLEAR_VALUE, vals.ptr);
+    glClearColor(0.0, 0.0, 0.0, 0.0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glClearColor(vals[0], vals[1], vals[2], vals[3]);
+    float s = glw.pixelsPerUnit();
+    glScissor(cast(int)(s * extents.origin.x), cast(int)(s * extents.origin.y),
+        cast(int)(s * extents.size.width), cast(int)(s * extents.size.height));
+    glEnable(GL_SCISSOR_TEST);
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::swap_buffers()`.
+void swapBuffers(FlWindow win, int pixelW, int pixelH, bool overlayActive)
+{
+    auto glw = win.asGlWindow();
+    if (glw is null || !glw.context()) return;
+    if (overlayActive)
+        copyBackToFrontForOverlay(pixelW, pixelH); // STR# 2944 [1]
+    else
+        nsContext(glw.context()).flushBuffer();
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::swap_interval(int)`.
+void swapInterval(const FlWindow win, int n)
+{
+    auto glw = (cast(FlWindow) win).asGlWindow();
+    if (glw is null || !glw.context()) return;
+    int interval = n;
+    nsContext(glw.context()).setValues(&interval, NSOpenGLContextParameterSwapInterval);
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::swap_interval() const`.
+int swapInterval(const FlWindow win)
+{
+    int interval = -1;
+    auto glw = (cast(FlWindow) win).asGlWindow();
+    if (glw !is null && glw.context())
+        nsContext(glw.context()).getValues(&interval, NSOpenGLContextParameterSwapInterval);
+    return interval;
+}
+
+/// The base `Fl_Gl_Window_Driver::waitGL()`: nothing on macOS.
+void waitGL()
+{
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::gl_start()`: updates the
+/// context `gl_start()` made current (`[gl_start_context update]`).
+float glStart(FlWindow win, float scale)
+{
+    if (auto ctx = NSOpenGLContext.currentContext()) ctx.update();
+    return scale;
+}
+
+/// `gl_start()` draws into the front buffer.
+GLenum glStartBuffer()
+{
+    return GL_FRONT;
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::before_show()`: nothing
+/// before; `afterShow()` runs once the window is shown.
+void beforeShow(FlWindow win, GlChoice g)
+{
+}
+
+/**
+ * Ported from `Fl_Cocoa_Gl_Window_Driver::after_show()`: makes the GL
+ * context at once, so that the window isn't drawn twice when first
+ * shown; and for a `modeOpengl3` window, adds a transparent GL1 view
+ * and context above the GL3 scene, to draw the child widgets and text
+ * (macOS gives a GL3 window a core profile, where the fixed-function
+ * calls fldtk draws widgets with don't exist).
+ */
+void afterShow(FlWindow win)
+{
+    auto glw = win.asGlWindow();
+    if (glw is null) return;
+    glw.makeCurrent();
+    if ((glw.mode() & modeOpengl3) && gl1ContextOf(win) is null)
+    {
+        import fl.core : useHighResGL;
+
+        // Create transparent GL1 scene above the GL3 scene to hold child widgets and/or text
+        NSView view = platformMac.contentViewOf(win);
+        if (view is null) return;
+        NSView gl1view = NSView.alloc().initWithFrame(view.frame());
+        gl1view.setAutoresizingMask(NSViewWidthSizable | NSViewHeightSizable);
+        static NSOpenGLContext sharedGl1Ctxt;
+        static NSOpenGLPixelFormat gl1pixelformat;
+        if (gl1pixelformat is null)
+            gl1pixelformat = modeToNSOpenGLPixelFormat(modeRgb8 | modeAlpha | modeSingle, null);
+        NSOpenGLContext gl1ctxt = NSOpenGLContext.alloc().initWithFormat(gl1pixelformat, sharedGl1Ctxt);
+        if (sharedGl1Ctxt is null)
+        {
+            sharedGl1Ctxt = gl1ctxt;
+            sharedGl1Ctxt.retain();
+        }
+        view.addSubview(gl1view);
+        if (useHighResGL()) gl1view.setWantsBestResolutionOpenGLSurface(true);
+        gl1ctxt.setView(gl1view);
+        removeGlContextOpacity(gl1ctxt);
+        gl1Contexts_[cast(void*) win] = cast(void*) gl1ctxt;
+    }
+}
+
+/// The base `Fl_Gl_Window_Driver::gl_visual()` (`gl_choice = c;`).
+void glVisual(GlChoice c)
+{
+    glChoice_ = c;
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::GetProcAddress()`.
+void* getProcAddress(const(char)* procName)
+{
+    return dlsym(cast(void*) -2 /* RTLD_DEFAULT */, procName);
+}
+
+/// The number of pixels per FLTK unit of GL window `win`: ported from
+/// `Fl_Gl_Window_Driver::pixels_per_unit()`'s macOS branch -- twice the
+/// FLTK scale on a Retina display when `Fl::use_high_res_GL()` is on.
+float pixelsPerUnit(const FlWindow win)
+{
+    import fl.core : useHighResGL;
+
+    int retina = (useHighResGL() && win.shown() && platformMac.mappedToRetina(win)) ? 2 : 1;
+    return retina * platformMac.glScale();
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::switch_to_GL1()`: draws the
+/// widgets of a `modeOpengl3` window in its GL1 context, cleared to
+/// transparent.
+void switchToGl1(FlWindow win)
+{
+    auto gl1ctxt = gl1ContextOf(win);
+    if (gl1ctxt is null) return;
+    gl1ctxt.makeCurrentContext();
+    glClearColor(0.0, 0.0, 0.0, 0.0);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+/// Ported from `Fl_Cocoa_Gl_Window_Driver::switch_back()`: back to the
+/// window's own (GL3) context.
+void switchBack(FlWindow win)
+{
+    auto glw = win.asGlWindow();
+    if (glw is null || gl1ContextOf(win) is null) return;
+    glFlush();
+    nsContext(glw.context()).makeCurrentContext();
 }
 }
 
@@ -996,7 +1408,8 @@ private
  * `currentProg_` would just always read back `0`, but FLTK itself
  * gates the call, so this does too).
  */
-void switchToGl1()
+version (OSX) {} else
+void switchToGl1(FlWindow win)
 {
     if (glUseProgramFn_ is null)
         glUseProgramFn_ = cast(GlUseProgramFn) getProcAddress("glUseProgram".ptr);
@@ -1008,7 +1421,8 @@ void switchToGl1()
 /// Ported from `Fl_Gl_Window_Driver::switch_back()`: re-binds whatever
 /// shader `switchToGl1()` detached. Call from `GlWindow.drawEnd()`,
 /// matching `switchToGl1()`'s own `mode() & modeOpengl3` guard.
-void switchBack()
+version (OSX) {} else
+void switchBack(FlWindow win)
 {
     if (currentProg_ && glUseProgramFn_ !is null)
         glUseProgramFn_(cast(GLuint) currentProg_);

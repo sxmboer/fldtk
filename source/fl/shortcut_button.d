@@ -26,7 +26,8 @@
  *    Alt-produces-special-characters accommodation, `1` on macOS only,
  *    `0` everywhere else including this port's X11 target) gates a
  *    whole branch inside FL_KEYBOARD handling that can never run on
- *    Linux; skipped entirely, matching the project-wide precedent of
+ *    Linux; skipped for now on macOS too (like fl.widget's own
+ *    testShortcut()'s TODO), matching the project-wide precedent of
  *    dropping macOS-only branches guarded by an always-false driver
  *    hook (e.g. fl.draw's `fl.core.isScheme()` branches).
  */

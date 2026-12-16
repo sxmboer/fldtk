@@ -19,12 +19,13 @@
  *    named `NativeFileChooser`, matching FLTK's public-facing type,
  *    because it implements the documented fallback ("Otherwise, FLTK's
  *    own dialog ... opens", `Fl_Native_File_Chooser.H`'s class doc
- *    comment). The Windows-native and macOS-native backends are not
- *    ported either; this dialog is used on every platform (see
- *    `PORTING.md`'s row for this file). No separate
- *    `Fl_Native_File_Chooser_Driver` abstract base is ported, matching
- *    this project's "concrete implementation until a second backend
- *    needs the abstraction" convention.
+ *    comment). The Windows-native backend isn't ported either: Windows
+ *    uses this dialog too. On macOS the class forwards everything to
+ *    `fl.macos_native_file_chooser.QuartzNativeFileChooser`, the port of
+ *    `Fl_Native_File_Chooser_MAC.mm` (`NSOpenPanel`/`NSSavePanel`), as
+ *    FLTK forwards to its `platform_fnfc`. No separate
+ *    `Fl_Native_File_Chooser_Driver` abstract base is ported: the
+ *    backend is chosen at compile time, as fldtk's platform modules are.
  *
  *  - **`strnew()`/`strfree()`/`strapp()`/`chrcat()` are not ported.**
  *    FLTK's `Fl_Native_File_Chooser_Driver` static helpers exist
@@ -49,9 +50,14 @@ module fl.native_file_chooser;
 import std.algorithm.searching : canFind;
 import std.array : join;
 
-import fl.file_chooser : FileChooser, single, multi, createType = create, directoryType;
-import fl.core : wait;
-import fl.ask : choice, fl_cancel, ok;
+version (OSX)
+    import fl.macos_native_file_chooser : QuartzNativeFileChooser;
+else
+{
+    import fl.file_chooser : FileChooser, single, multi, createType = create, directoryType;
+    import fl.core : wait;
+    import fl.ask : choice, fl_cancel, ok;
+}
 
 /// `Fl_Native_File_Chooser::Type` -- a closed, non-combinable tag set,
 /// so a real D `enum`, matching CONVENTIONS.md's convention.
@@ -82,6 +88,42 @@ class NativeFileChooser
 {
     static string fileExistsMessage = "File exists. Are you sure you want to overwrite?";
 
+version (OSX)
+{
+    /// The macOS panels (FLTK's `platform_fnfc`).
+    private QuartzNativeFileChooser platformFnfc_;
+
+    this(BrowseType val = BrowseType.browseFile)
+    {
+        platformFnfc_ = new QuartzNativeFileChooser(val);
+    }
+
+    void type(int t) { platformFnfc_.type(t); }
+    int type() const { return platformFnfc_.type(); }
+    void options(int o) { platformFnfc_.options(o); }
+    int options() const { return platformFnfc_.options(); }
+    int count() const { return platformFnfc_.count(); }
+    string filename() { return platformFnfc_.filename(); }
+    string filename(int i) { return platformFnfc_.filename(i); }
+    void directory(string val) { platformFnfc_.directory(val); }
+    string directory() const { return platformFnfc_.directory(); }
+    void title(string t) { platformFnfc_.title(t); }
+    string title() const { return platformFnfc_.title(); }
+    string filter() const { return platformFnfc_.filter(); }
+    void filter(string f) { platformFnfc_.filter(f); }
+    int filters() const { return platformFnfc_.filters(); }
+    void filterValue(int i) { platformFnfc_.filterValue(i); }
+    int filterValue() const { return platformFnfc_.filterValue(); }
+    void presetFile(string f) { platformFnfc_.presetFile(f); }
+    string presetFile() const { return platformFnfc_.presetFile(); }
+    string errmsg() const { return platformFnfc_.errmsg(); }
+
+    /// Posts the chooser's panel, blocking until completed or cancelled.
+    /// Returns 0 (picked), 1 (cancelled).
+    int show() { return platformFnfc_.show(); }
+}
+else
+{
     private int btype_;
     private int options_;
     private int nfilters_;
@@ -290,7 +332,10 @@ class NativeFileChooser
             i++;
         }
     }
+} // version (OSX) else
 }
+
+version (OSX) {} else:
 
 unittest
 {

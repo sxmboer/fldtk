@@ -34,6 +34,10 @@
  */
 module fl.widget_surface;
 
+version (linux) version = FldtkGl;
+version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
+
 import fl.image_surface : SurfaceDevice, ImageSurface;
 import fl.graphics_driver : GraphicsDriver;
 import fl.widget : Widget;
@@ -50,6 +54,17 @@ version (Windows)
     import core.sys.windows.windows;
     import fl.gdi_graphics_driver : GdiGraphicsDriver;
     import platformWin32 = fl.platform_win32;
+}
+version (OSX)
+{
+    import fl.cocoa : NSPasteboard, NSArray, NSObject, NSData, NSImage, NSBitmapImageRep, NSInteger, NSRect,
+        NSMakeRect, NSAutoreleasePool, NSGraphicsContext, NSColor, NSRectFill, NSPasteboardTypePDF,
+        NSPasteboardTypeTIFF, NSDeviceRGBColorSpace;
+    import fl.quartz : CFMutableDataRef, CFDataCreateMutable, CFRelease, CGContextRef, CGDataConsumerRef,
+        CGDataConsumerCreateWithCFData, CGDataConsumerRelease, CGRect, CGRectMake, CGPDFContextCreate,
+        CGPDFContextClose, CGContextBeginPage, CGContextEndPage, CGContextScaleCTM, CGContextTranslateCTM,
+        CGContextSaveGState, CGContextRestoreGState, CGContextRelease;
+    import fl.quartz_graphics_driver : QuartzGraphicsDriver, QuartzPrinterGraphicsDriver;
 }
 
 /**
@@ -167,8 +182,8 @@ class WidgetSurface : SurfaceDevice
             fldraw.pushClip(0, 0, widget.w(), widget.h());
 
         bool drawnAsImage = false;
-        auto glw = widget.asGlWindow();
-        if (glw !is null && glw.shown())
+        version (FldtkGl) auto glw = widget.asGlWindow();
+        version (FldtkGl) if (glw !is null && glw.shown())
         {
             // Capturing redraws the GL window, which makes it the current
             // window (`Window.makeCurrent()` moves the drawing target and
@@ -339,6 +354,12 @@ class WidgetSurface : SurfaceDevice
  * their own). See `WidgetSurface.drawDecoratedWindow()`'s own doc
  * comment for the concrete consequence this fixes.
  *
+ * **macOS** is ported from `Fl_Quartz_Copy_Surface_Driver`: drawing goes
+ * through this surface's own `QuartzPrinterGraphicsDriver` into a
+ * one-page PDF context, and the destructor puts that PDF on the
+ * clipboard with a TIFF of it at twice the size (`NSPasteboardTypePDF`,
+ * `NSPasteboardTypeTIFF`).
+ *
  * **Windows is real too**, via its own separate mechanism -- `fl.core.
  * copyImage()` (the Linux destructor's own clipboard call, genuinely
  * "a no-op on non-Linux platforms") isn't involved at all on Windows;
@@ -374,6 +395,19 @@ class CopySurface : WidgetSurface
 {
     private int w_, h_;
     version (linux) private fldraw.Offscreen offscreen_;
+    version (OSX)
+    {
+        /// Ported from `Fl_Quartz_Copy_Surface_Driver`: drawing goes to a
+        /// one-page PDF document, `pdfdata_`, which the destructor puts on
+        /// the clipboard, with a bitmap of it.
+        private CFMutableDataRef pdfdata_;
+        private CGContextRef gc_;
+
+        private QuartzGraphicsDriver quartz() { return cast(QuartzGraphicsDriver) driver(); }
+
+        protected override void translate(int x, int y) { quartz().translateAll(x, y); }
+        protected override void untranslate() { quartz().untranslateAll(); }
+    }
     version (Windows)
     {
         /// The `CreateEnhMetaFile()` recording DC every draw call while
@@ -440,8 +474,25 @@ class CopySurface : WidgetSurface
     this(int w, int h)
     {
         version (Windows) super(platformWin32.plainGraphicsDriver());
+        version (OSX) super(new QuartzPrinterGraphicsDriver);
         w_ = w;
         h_ = h;
+        version (OSX)
+        {
+            pdfdata_ = CFDataCreateMutable(null, 0);
+            CGDataConsumerRef myconsumer = CGDataConsumerCreateWithCFData(pdfdata_); // 10.4
+            float d = currentScale();
+            CGRect bounds = CGRectMake(0, 0, w * d, h * d);
+            gc_ = CGPDFContextCreate(myconsumer, &bounds, null);
+            CGDataConsumerRelease(myconsumer);
+            if (gc_)
+            {
+                CGContextBeginPage(gc_, &bounds);
+                CGContextScaleCTM(gc_, d, -d);
+                CGContextTranslateCTM(gc_, 0.5, -h + 0.5);
+                CGContextSaveGState(gc_);
+            }
+        }
         version (linux)
         {
             platform.openDisplay();
@@ -509,6 +560,38 @@ class CopySurface : WidgetSurface
      */
     ~this()
     {
+        version (OSX)
+        {
+            import core.memory : GC;
+
+            if (gc_)
+            {
+                if (isCurrent()) doEndCurrent();
+                CGContextRestoreGState(gc_);
+                CGContextEndPage(gc_);
+                CGPDFContextClose(gc_); // needs 10.5, necessary with macOS 10.15
+                CGContextRelease(gc_);
+                gc_ = null;
+                if (!GC.inFinalizer()) // AppKit is for the main thread
+                {
+                    NSPasteboard clip = NSPasteboard.generalPasteboard();
+                    NSObject[2] types = [NSPasteboardTypePDF, NSPasteboardTypeTIFF];
+                    clip.declareTypes(NSArray.arrayWithObjects(types.ptr, types.length), null);
+                    auto data = cast(NSData) cast(void*) pdfdata_;
+                    clip.setData(data, NSPasteboardTypePDF);
+
+                    // second, transform this PDF to a bitmap image and put it as tiff in clipboard with retina resolution
+                    NSBitmapImageRep bitmap = pdfToNSBitmapImageRep(data);
+                    clip.setData(bitmap.TIFFRepresentation(), NSPasteboardTypeTIFF);
+                    bitmap.release();
+                }
+            }
+            if (pdfdata_)
+            {
+                CFRelease(pdfdata_);
+                pdfdata_ = null;
+            }
+        }
         version (linux)
         {
             if (offscreen_ != 0)
@@ -562,6 +645,7 @@ class CopySurface : WidgetSurface
     protected override void doSetCurrent()
     {
         version (linux) fldraw.beginOffscreen(offscreen_);
+        version (OSX) quartz().gc(gc_);
         version (Windows)
         {
             auto driver = platformWin32.plainGraphicsDriver();
@@ -589,4 +673,29 @@ class CopySurface : WidgetSurface
         h = h_;
         return 0;
     }
+}
+
+/// Ported from `pdf_to_nsbitmapimagerep()` (`Fl_cocoa.mm`): `pdfdata`
+/// drawn into a new bitmap at twice its size (the Retina resolution).
+version (OSX) private NSBitmapImageRep pdfToNSBitmapImageRep(NSData pdfdata)
+{
+    NSImage image = NSImage.alloc().initWithData(pdfdata);
+    NSInteger width = cast(NSInteger)(image.size().width * 2);
+    NSInteger height = cast(NSInteger)(image.size().height * 2);
+    NSBitmapImageRep bitmap = NSBitmapImageRep.alloc();
+    NSRect destR = NSMakeRect(0, 0, width, height);
+    // This procedure is necessary because initWithFocusedViewRect is deprecated in macOS 10.14
+    // and because it produces a bitmap with floating point pixel values with macOS 11.x
+    bitmap = bitmap.initWithBitmapDataPlanes(null, width, height, 8, 4, true, false, NSDeviceRGBColorSpace, 0, 0);
+    NSAutoreleasePool localPool = NSAutoreleasePool.alloc().init();
+    NSGraphicsContext.saveGraphicsState();
+    NSGraphicsContext.setCurrentContext(NSGraphicsContext.graphicsContextWithBitmapImageRep(bitmap)); // 10.4
+    NSColor.clearColor().set_();
+    NSRectFill(NSMakeRect(0, 0, width, height));
+    image.drawInRect(destR); // 10.9
+    NSGraphicsContext.restoreGraphicsState();
+    localPool.drain();
+    bitmap.setSize(image.size());
+    image.release();
+    return bitmap;
 }

@@ -61,9 +61,9 @@
  *   a gap for the X11 target: FLTK's own base `Fl_Screen_Driver`
  *   default is `NULL` (`Fl_Screen_Driver.cxx`), and only the Cocoa/
  *   WinAPI drivers ever set it to something real. X11 gets `NULL` in
- *   real FLTK too, so this port matches it exactly as-is;
- *   revisit only once a macOS/Windows driver exists to port the real
- *   platform-specific tables for.
+ *   real FLTK too, so this port matches it exactly as-is; for macOS,
+ *   the Cocoa driver's Cmd-based table isn't ported yet (see
+ *   `docs/MACOS_PORT.md`), so revisit once it is.
  */
 module fl.text_editor;
 

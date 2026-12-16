@@ -144,6 +144,19 @@ configuration "windows-cairo" {
         "-lldmingw" "/IGNORE:4217" "/IMPLIB:NUL"
 }
 
+// macOS configuration: the Cocoa backend (fl.platform_macos) drawing
+// through Quartz (fl.quartz_graphics_driver). A static library, as on
+// Windows; the frameworks are passed on to every program linking it.
+// The `frameworks` key needs the dub of DMD 2.112 or later.
+// LDC is the compiler to use: its Objective-C support
+// (extern (Objective-C)) is what the backend is written with.
+configuration "macos-default" {
+    platforms "osx"
+    targetType "staticLibrary"
+    libs "z"
+    frameworks "Cocoa" "CoreText" "CoreGraphics" "CoreFoundation" "OpenGL"
+}
+
 // For a dub project that uses fldtk, selected with
 // `subConfiguration "fldtk" "program"` (see docs/TUTORIAL02.md). Nothing is
 // compiled here: the program links the library already in this folder,
@@ -170,7 +183,10 @@ configuration "program" {
 }
 
 // Fluid and fldtk-options: `dub build :fluid`, `dub build :options`;
-// the demo programs: `dub run :demo` (see source/demo/app.d)
+// the demo programs: `dub run :demo` (see source/demo/app.d);
+// the macOS backend's checks: `dub run :macos-checks --compiler=ldc2 --config=<check>`
+// (see source/macos-checks/dub.sdl)
 subPackage "source/fluid"
 subPackage "source/options"
 subPackage "source/demo"
+subPackage "source/macos-checks"

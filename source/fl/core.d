@@ -214,6 +214,10 @@
  */
 module fl.core;
 
+version (linux) version = FldtkGl;
+version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
+
 import fl.enumerations : CallbackReason, Boxtype, Event, Keysym, EventState, GesturePhase,
     button, keyMask, stateShift, stateCtrl, stateCommand, stateAlt, stateMeta,
     stateCapsLock, stateButtons, stateButton1, stateButton2, stateButton3,
@@ -268,6 +272,7 @@ version (linux) private bool onX11()
     return platform.backend() == platform.Backend.x11;
 }
 version (Windows) import platformWin32 = fl.platform_win32;
+version (OSX) import platformMac = fl.platform_macos;
 
 // FLTK declares Fl::cairo_make_current()/cairo_cc()/cairo_flush()/
 // cairo_autolink_context() in FL/Fl.H; they're implemented in fl.cairo
@@ -477,6 +482,7 @@ bool eventKey(Keysym k)
 {
     version (linux) return platform.eventKey(k);
     else version (Windows) return platformWin32.eventKey(k);
+    else version (OSX) return platformMac.eventKey(k);
     else return false;
 }
 
@@ -489,6 +495,7 @@ bool getKey(Keysym k)
 {
     version (linux) return platform.getKey(k);
     else version (Windows) return platformWin32.getKey(k);
+    else version (OSX) return platformMac.getKey(k);
     else return false;
 }
 
@@ -503,6 +510,7 @@ int getMouse(out int x, out int y)
 {
     version (linux) return platform.getMouse(x, y);
     else version (Windows) return platformWin32.getMouse(x, y);
+    else version (OSX) return platformMac.getMouse(x, y);
     else return 0;
 }
 
@@ -539,6 +547,7 @@ RGBImage captureWindow(CoreWindow win, int x, int y, int w, int h)
     ubyte[] pixels;
     version (linux) pixels = platform.captureWindowPixels(win, x, y, w, h);
     else version (Windows) pixels = platformWin32.captureWindowPixels(win, x, y, w, h);
+    else version (OSX) pixels = platformMac.captureWindowPixels(win, x, y, w, h);
     if (pixels is null) return null;
     pasteSubwindows(win, pixels, x, y, w, h, screenScale(win.screenNum()), 0, 0);
     return new RGBImage(pixels, w, h, 3);
@@ -576,14 +585,18 @@ private void pasteSubwindows(FlGroup g, ubyte[] pixels, int x, int y, int w, int
             if (ix0 < ix1 && iy0 < iy1)
             {
                 RGBImage img;
-                auto glw = c.asGlWindow();
-                if (glw !is null)
+                bool isGl = false;
+                version (FldtkGl) if (auto glw = c.asGlWindow())
+                {
                     img = glw.capture(0, 0, glw.w(), glw.h());
-                else
+                    isGl = true;
+                }
+                if (!isGl)
                 {
                     ubyte[] sub;
                     version (linux) sub = platform.captureWindowPixels(cw, 0, 0, dx1 - dx0, dy1 - dy0);
                     else version (Windows) sub = platformWin32.captureWindowPixels(cw, 0, 0, dx1 - dx0, dy1 - dy0);
+                    else version (OSX) sub = platformMac.captureWindowPixels(cw, 0, 0, dx1 - dx0, dy1 - dy0);
                     if (sub !is null) img = new RGBImage(sub, dx1 - dx0, dy1 - dy0, 3);
                 }
                 if (img !is null) copyCapture(img, dx1 - dx0, dy1 - dy0,
@@ -653,6 +666,7 @@ void setSpot(Font font, Fontsize size, int X, int Y, int W, int H, CoreWindow wi
 {
     version (linux) platform.setSpot(font, size, X, Y, W, H);
     else version (Windows) platformWin32.setSpot(font, size, X, Y, W, H, win);
+    else version (OSX) platformMac.setSpot(font, size, X, Y, W, H);
 }
 
 /// Clears the cached "over the spot" position, so the next `setSpot()`
@@ -667,6 +681,7 @@ void setSpot(Font font, Fontsize size, int X, int Y, int W, int H, CoreWindow wi
 void resetSpot()
 {
     version (linux) platform.resetSpot();
+    version (OSX) platformMac.resetSpot();
 }
 
 /**
@@ -678,19 +693,22 @@ void resetSpot()
  * Driver::enable_im()`/`disable_im()` are empty no-ops and X11 doesn't
  * override either, so there is nothing for this port to forward to
  * there; `Fl_WinAPI_Screen_Driver`
- * *does* override both for real (`ImmAssociateContextEx()`), so these
- * are real on Windows, still a
+ * *does* override both for real (`ImmAssociateContextEx()`), and so
+ * does `Fl_Cocoa_Screen_Driver` (disabling allows only keyboard layouts
+ * as input sources), so these are real on Windows and macOS, still a
  * no-op on Linux, matching FLTK's own per-platform split exactly.
  */
 void enableIm()
 {
     version (Windows) platformWin32.enableIm();
+    else version (OSX) platformMac.enableIm();
 }
 
 /// ditto (the disabling half).
 void disableIm()
 {
     version (Windows) platformWin32.disableIm();
+    else version (OSX) platformMac.disableIm();
 }
 
 /// Text associated with the current event (FL_KEYBOARD, FL_PASTE, ...).
@@ -764,7 +782,8 @@ package(fl) int composeState() { return composeState_; }
 package(fl) bool hasMarkedText()
 {
     version (linux) version (FLDTK_HAVE_WAYLAND) if (!onX11()) return true;
-    return false;
+    version (OSX) return true;
+    else return false;
 }
 
 /// `hasMarkedText()` and marked text is in the widget now.
@@ -810,6 +829,8 @@ package(fl) bool markedTextActive() { return hasMarkedText() && composeState_ !=
 bool compose(out int del)
 {
     version (linux) version (FLDTK_HAVE_WAYLAND) if (!onX11()) return composeWayland(del);
+    version (OSX) return platformMac.compose(del);
+    else {
     ubyte ascii = eText_.length > 0 ? cast(ubyte) eText_[0] : 0;
     bool functionKey = (eState_ & (stateAlt | stateMeta | stateCtrl)) != 0 && !(ascii & 128);
     version (Windows)
@@ -824,6 +845,7 @@ bool compose(out int del)
     // Only insert non-control characters:
     if (ascii < 32 || ascii == 127) return false;
     return true;
+    }
 }
 
 /**
@@ -937,6 +959,7 @@ void copy(string text, int clipboard)
     weOwnSelection_[clipboard] = true;
     version (linux) platform.setSelectionOwner(clipboard);
     version (Windows) platformWin32.setSelectionOwner(clipboard);
+    version (OSX) platformMac.setSelectionOwner(clipboard);
 }
 
 private bool selectionToClipboard_;
@@ -1029,7 +1052,12 @@ void paste(Widget receiver, int clipboard, string type = clipboardPlainText)
 {
     if (receiver is null) return;
 
-    version (Windows)
+    version (OSX) platformMac.clipboardCheck();
+
+    version (Windows) enum localSelection = true;
+    else version (OSX) enum localSelection = true;
+    else enum localSelection = false;
+    static if (localSelection)
     {
         // Windows has no real PRIMARY selection to fall back to --
         // matches FLTK's own `Fl_WinAPI_Screen_Driver::paste()`,
@@ -1115,6 +1143,15 @@ void paste(Widget receiver, int clipboard, string type = clipboardPlainText)
         }
         else
             deliverPaste(platformWin32.pasteText());
+    }
+
+    version (OSX)
+    {
+        pendingPasteReceiver_ = receiver;
+        if (type == clipboardImage)
+            deliverPasteImage(platformMac.pasteImage());
+        else
+            deliverPaste(platformMac.pasteText());
     }
 }
 
@@ -1323,6 +1360,7 @@ package(fl) bool weOwnSelection(int clipboard)
  */
 bool clipboardContains(string type)
 {
+    version (OSX) platformMac.clipboardCheck();
     if (weOwnSelection_[1])
         return type == clipboardPlainText;
 
@@ -1330,6 +1368,8 @@ bool clipboardContains(string type)
         return platform.clipboardContains(type);
     else version (Windows)
         return platformWin32.clipboardContains(type);
+    else version (OSX)
+        return platformMac.clipboardContains(type);
     else
         return false;
 }
@@ -1358,6 +1398,7 @@ void addClipboardNotify(ClipboardNotifyHandler h)
     clipNotifyHandlers_ = h ~ clipNotifyHandlers_;
     version (linux) platform.clipboardNotifyChange();
     version (Windows) platformWin32.clipboardNotifyChange();
+    version (OSX) platformMac.clipboardNotifyChange();
 }
 
 /// Ported from Fl::remove_clipboard_notify(Fl_Clipboard_Notify_Handler).
@@ -1372,6 +1413,7 @@ void removeClipboardNotify(ClipboardNotifyHandler h)
     {
         version (linux) platform.clipboardNotifyChange();
         version (Windows) platformWin32.clipboardNotifyChange();
+        version (OSX) platformMac.clipboardNotifyChange();
     }
 }
 
@@ -1510,6 +1552,7 @@ private string platformKeyName(uint key)
 {
     version (linux) return platform.keyName(key);
     else version (Windows) return platformWin32.keyName(key);
+    else version (OSX) return platformMac.keyName(key);
     else return null;
 }
 
@@ -1657,10 +1700,12 @@ void grab(Widget win)
     {
         auto w = win.asWindow();
         version (linux) if (w !is null) platform.grabPointer(w);
+        version (OSX) if (w !is null) platformMac.grabPointer(w);
     }
     else
     {
         version (linux) platform.ungrabPointer();
+        version (OSX) platformMac.ungrabPointer();
     }
     // Ungrabbing: FLTK calls fl_fix_focus() here to reconcile focus()
     // with whatever window X now reports as focused, since a real grab
@@ -1734,6 +1779,7 @@ CoreWindow firstWindow()
 {
     version (linux) return platform.firstWindowWidget();
     else version (Windows) return platformWin32.firstWindowWidget();
+    else version (OSX) return platformMac.firstWindowWidget();
     else return null;
 }
 
@@ -1749,6 +1795,7 @@ CoreWindow nextWindow(CoreWindow window)
 {
     version (linux) return window !is null ? platform.nextWindowWidget(window) : null;
     else version (Windows) return window !is null ? platformWin32.nextWindowWidget(window) : null;
+    else version (OSX) return window !is null ? platformMac.nextWindowWidget(window) : null;
     else return null;
 }
 
@@ -1789,6 +1836,7 @@ void firstWindow(CoreWindow window)
     if (window is null || !window.shown()) return;
     version (linux) platform.makeWindowFirst(window);
     else version (Windows) platformWin32.makeWindowFirst(window);
+    else version (OSX) platformMac.makeWindowFirst(window);
 }
 
 // ---------------------------------------------------------------------
@@ -1832,19 +1880,22 @@ private HandlerLink* handlers_;
  * nothing else claims an event, each registered handler is tried (most
  * recently added first) until one returns nonzero; if none do, the
  * event is ignored. Ported from `Fl::add_handler(Fl_Event_Handler)`
- * (`src/Fl.cxx`) -- this port's own `handle()` only reaches this for
- * `Event.shortcut` (an unclaimed shortcut key -- lets app code install
- * global accelerator keys) and `Event.mouseWheel` (a wheel event no
- * widget wanted), matching FLTK's own two real call sites exactly
- * (`send_handlers(FL_SHORTCUT)` in the `FL_SHORTCUT` case, and the
- * shared fallthrough tail `FL_MOUSEWHEEL` reaches via `default: break;`
- * in FLTK's C++ switch -- ported here as an explicit call instead,
- * see that case's own comment). FLTK's own doc comment lists
- * several other trigger events (`FL_SCREEN_CONFIGURATION_CHANGED`,
- * `FL_ZOOM_EVENT`, `FL_APP_ACTIVATE`/`FL_APP_DEACTIVATE`, unrecognized
- * system events) that don't exist as `Event` values in this port at
- * all yet -- nothing to wire up until those subsystems themselves are
- * ported.
+ * (`src/Fl.cxx`). As in FLTK's `Fl::handle_()`, `handle()` tries the
+ * handlers for:
+ *  - `Event.shortcut`, a shortcut key no widget took: global accelerator
+ *    keys;
+ *  - the window-less events: `Event.appActivate`/`appDeactivate` (the
+ *    program became, or stopped being, the active one) and
+ *    `Event.screenConfigurationChanged` (a screen was added, removed or
+ *    rearranged), which the platform modules send with no window;
+ *  - every other event without a case of its own in `handle()` that the
+ *    window didn't take (`mouseWheel`, the gestures, `paste`,
+ *    `fullscreen`, `zoomEvent`, the drag-and-drop events, ...).
+ * Not for enter, leave, focus, unfocus, show, hide, key-up, push,
+ * release or close, which FLTK's `Fl::handle_()` doesn't give the
+ * handlers either. One difference: FLTK also tries the handlers for a
+ * move or drag sent to the widget the mouse pushed when it didn't take
+ * it; fldtk doesn't.
  */
 void addHandler(EventHandler ha)
 {
@@ -4625,11 +4676,25 @@ int handle(Event e, Widget window)
         if (wi !is null && sendEvent(e, wi, window)) return 1;
         return sendHandlers(e);
 
-    default:
-        // FL_ENTER/FL_LEAVE/FL_FOCUS/FL_UNFOCUS/etc: send straight to
-        // the window and let fl.group's already-ported handle() sort
-        // out the details (child hit-testing, belowmouse() tracking, ...).
+    case Event.enter, Event.leave, Event.focus, Event.unfocus, Event.show, Event.hide, Event.keyUp:
+        // Events FLTK's `Fl::handle_()` has cases of their own for, which
+        // return without trying the handlers: send straight to the
+        // window and let fl.group's handle() sort out the details (child
+        // hit-testing, belowmouse() tracking, ...).
         return wi !is null ? sendEvent(e, wi, window) : 0;
+
+    default:
+        // Ported from the end of `Fl::handle_()`, which every event
+        // without a case of its own reaches (`default: break;`): the
+        // window first, then the handlers -- `if (wi && send_event(e,
+        // wi, window)) return 1; return send_handlers(e);`. That is how
+        // window-less events reach `addHandler()`'s handlers:
+        // `appActivate`/`appDeactivate` and `screenConfigurationChanged`,
+        // which the platform modules send with no window, as FLTK's do
+        // (`Fl::handle(FL_APP_ACTIVATE, nullptr)`), and an event no
+        // window took (`paste`, `fullscreen`, `zoomEvent`, ...).
+        if (wi !is null && sendEvent(e, wi, window)) return 1;
+        return sendHandlers(e);
     }
 }
 
@@ -4683,6 +4748,7 @@ void run()
 {
     version (linux) platform.run();
     else version (Windows) platformWin32.run();
+    else version (OSX) platformMac.run();
 }
 
 // ---------------------------------------------------------------------
@@ -4744,6 +4810,7 @@ void wait()
 {
     version (linux) platform.wait();
     else version (Windows) platformWin32.wait();
+    else version (OSX) platformMac.wait();
 }
 
 /**
@@ -4761,6 +4828,7 @@ double wait(double timeToWait)
 {
     version (linux) return platform.wait(timeToWait);
     else version (Windows) return platformWin32.wait(timeToWait);
+    else version (OSX) return platformMac.wait(timeToWait);
     else return 0.0;
 }
 
@@ -4778,6 +4846,7 @@ bool check()
 {
     version (linux) return platform.check();
     else version (Windows) return platformWin32.check();
+    else version (OSX) return platformMac.check();
     else return false;
 }
 
@@ -4796,6 +4865,7 @@ void flush()
 {
     version (linux) platform.flushDamage();
     else version (Windows) platformWin32.flush();
+    else version (OSX) platformMac.flush();
 }
 
 // ---------------------------------------------------------------------
@@ -4950,6 +5020,7 @@ bool ready()
 {
     if (timeToWait(dur!"seconds"(1)) <= Duration.zero) return true;
     version (linux) return platform.eventsReady();
+    else version (OSX) return platformMac.eventsReady();
     else return false;
 }
 
@@ -5633,6 +5704,10 @@ void awake()
     {
         platformWin32.wakeMainThread();
     }
+    else version (OSX)
+    {
+        platformMac.wakeMainThread();
+    }
 }
 
 /**
@@ -5698,6 +5773,7 @@ void beep(Beep type = Beep.default_)
     }
     version (linux) platform.beep(type);
     else version (Windows) platformWin32.beep(type);
+    else version (OSX) platformMac.beep(type);
 }
 
 private enum nullDevice = { version (Windows) return "NUL"; else return "/dev/null"; }();
@@ -5729,7 +5805,10 @@ bool visual(Mode flags)
  * Windows, forwards to `fl.platform_win32.dnd()` instead -- real COM
  * drag-and-drop (`DoDragDrop()`), also blocking until the drag
  * completes, just via a single OS call rather than a hand-built poll
- * loop. `0` on any other platform
+ * loop. On macOS, forwards to `fl.platform_macos.dnd()`, which returns
+ * at once, as FLTK's does: AppKit runs the drag within the next event
+ * wait, and the dragging widget gets `Event.release` when it ends.
+ * `0` on any other platform
  * (matches FLTK's own base `Fl_Screen_Driver::dnd()`, which does
  * nothing and returns `0` too).
  *
@@ -5737,7 +5816,8 @@ bool visual(Mode flags)
  * own windows: other applications never see it on X11, and releasing
  * over another application's window cancels the drop on Windows (that
  * application may still show its own drag feedback while the pointer
- * is over it), and on Wayland the drag is offered only as a data type
+ * is over it), on macOS the drag offers other applications no operation,
+ * so they can't accept it, and on Wayland the drag is offered only as a data type
  * no other program takes. FLTK has no such option; Fluid's widget bin uses it,
  * since its payload (a widget type name) means nothing outside Fluid.
  */
@@ -5745,6 +5825,7 @@ int dnd(bool localOnly = false)
 {
     version (linux) return platform.dnd(localOnly);
     else version (Windows) return platformWin32.dnd(localOnly);
+    else version (OSX) return platformMac.dnd(localOnly);
     else return 0;
 }
 
@@ -5758,6 +5839,7 @@ int screenCount()
 {
     version (linux) return platform.screenCount();
     else version (Windows) return platformWin32.screenCount();
+    else version (OSX) return platformMac.screenCount();
     else return 1;
 }
 
@@ -5843,6 +5925,7 @@ int screenScalingSupported()
 {
     version (linux) return 2;
     else version (Windows) return 2;
+    else version (OSX) return 1;
     else return 0;
 }
 
@@ -6391,6 +6474,7 @@ void screenDpi(out float h, out float v, int n = 0)
     h = v = 0.0f;
     version (linux) platform.screenDpi(h, v, n);
     else version (Windows) platformWin32.screenDpi(h, v, n);
+    else version (OSX) platformMac.screenDpi(h, v, n);
 }
 
 /// Ported from `Fl::screen_xywh(X,Y,W,H,n)` -- the bounding box of
@@ -6399,6 +6483,7 @@ void screenXYWH(out int x, out int y, out int w, out int h, int n)
 {
     version (linux) platform.screenXYWH(x, y, w, h, n);
     else version (Windows) platformWin32.screenXYWH(x, y, w, h, n);
+    else version (OSX) platformMac.screenXYWH(x, y, w, h, n);
 }
 
 /// Ported from `Fl::screen_xywh(X,Y,W,H,mx,my)` -- the bounding box of
@@ -6441,6 +6526,7 @@ void screenWorkArea(out int x, out int y, out int w, out int h, int n)
 {
     version (linux) platform.screenWorkArea(x, y, w, h, n);
     else version (Windows) platformWin32.screenWorkArea(x, y, w, h, n);
+    else version (OSX) platformMac.screenWorkArea(x, y, w, h, n);
     else screenXYWH(x, y, w, h, n);
 }
 
@@ -6479,6 +6565,7 @@ int h() { int rx, ry, rw, rh; screenWorkArea(rx, ry, rw, rh, 0); return rh; } //
 int screenNum(int x, int y)
 {
     version (linux) return platform.screenNum(x, y);
+    else version (OSX) return platformMac.screenNum(x, y);
     else version (Windows)
     {
         int r = platformWin32.screenNum(x, y);
@@ -6491,8 +6578,12 @@ int screenNum(int x, int y)
 /// monitor overlapping rectangle `(x,y,w,h)` the most, by pixel area.
 int screenNum(int x, int y, int w, int h)
 {
+    version (linux) enum overlap = false;
+    else version (Windows) enum overlap = true;
+    else version (OSX) enum overlap = true;
+    else enum overlap = false;
     version (linux) return platform.screenNum(x, y, w, h);
-    else version (Windows)
+    else static if (overlap)
     {
         // fl.platform_win32 doesn't yet have a real "most-overlap"
         // rectangle query (FLTK's own `Fl_Screen_Driver::
@@ -6771,6 +6862,22 @@ unittest
 
 unittest
 {
+    // The modifier names are the defaults: opening the display on macOS
+    // (an earlier test may have) replaces them with the symbols FLTK's
+    // Cocoa driver uses (U+2303 for Ctrl, ...).
+    auto saved = [flLocalCtrl, flLocalAlt, flLocalShift, flLocalMeta];
+    scope (exit)
+    {
+        flLocalCtrl = saved[0];
+        flLocalAlt = saved[1];
+        flLocalShift = saved[2];
+        flLocalMeta = saved[3];
+    }
+    flLocalCtrl = "Ctrl";
+    flLocalAlt = "Alt";
+    flLocalShift = "Shift";
+    flLocalMeta = "Meta";
+
     // fl_shortcut_label(0) is always "" (0 means "no shortcut").
     assert(fl_shortcut_label(0) == "");
 
@@ -7483,7 +7590,10 @@ unittest
 
     screenScale(0, 1.0f); // restore the default for other tests
 
-    assert(screenScalingSupported() == 2); // real per-screen support now
+    // 2: a scale per screen; 1 on macOS, one scale for every screen, as
+    // with FLTK's Cocoa driver
+    version (OSX) assert(screenScalingSupported() == 1);
+    else assert(screenScalingSupported() == 2);
 }
 
 unittest
@@ -7807,6 +7917,29 @@ unittest
 
     removeHandler(h1);
     assert(lastHandler() is null);
+    resetForTest();
+}
+
+unittest
+{
+    // handle() tries the handlers for the events FLTK's Fl::handle_()
+    // lets fall through: the window-less ones (appActivate,
+    // screenConfigurationChanged) and any other event without a case of
+    // its own; not for the events it has cases for, such as focus.
+    resetForTest();
+
+    Event[] seen;
+    EventHandler h = (e) { seen ~= e; return e == Event.appActivate; };
+    addHandler(h);
+
+    assert(handle(Event.appActivate, null) == 1); // claimed by the handler
+    assert(handle(Event.appDeactivate, null) == 0);
+    assert(handle(Event.screenConfigurationChanged, null) == 0);
+    assert(handle(Event.focus, null) == 0);
+    assert(handle(Event.enter, null) == 0);
+    assert(seen == [Event.appActivate, Event.appDeactivate, Event.screenConfigurationChanged]);
+
+    removeHandler(h);
     resetForTest();
 }
 

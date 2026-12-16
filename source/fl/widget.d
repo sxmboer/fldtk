@@ -65,6 +65,10 @@
  */
 module fl.widget;
 
+version (linux) version = FldtkGl;
+version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
+
 import std.typecons : Rebindable;
 import std.utf : decode;
 import core.memory : GC;
@@ -73,7 +77,7 @@ import fl.enumerations;
 import fl.image : Image;
 import fl.group : FlGroup;
 import fl.window : Window;
-import fl.gl_window : GlWindow;
+version (FldtkGl) import fl.gl_window : GlWindow;
 import fl.core;
 import fl.widget_tracker : WidgetTracker;
 import fl.multi_label : MultiLabel;
@@ -1150,8 +1154,11 @@ abstract class Widget
     /// Returns this object as a `GlWindow`, or `null` if it isn't one --
     /// a cheaper test than `cast(GlWindow)`. Ported from
     /// `Fl_Widget::as_gl_window()`.
+    version (FldtkGl)
+    {
     GlWindow asGlWindow() { return null; }
     const(GlWindow) asGlWindow() const { return null; } /// ditto
+    }
 
     bool useAccentsMenu() const { return (flags_ & Flag.macUseAccentsMenu) != 0; }
 
@@ -1213,8 +1220,8 @@ abstract class Widget
         // (Fl_System_Driver::need_test_shortcut_extra(), overridden only
         // by the Darwin driver) that re-derives c from event_key() when
         // Alt is down, so underline shortcuts behave like Windows/Linux.
-        // macOS is out of scope for this port (see CONVENTIONS.md), and the
-        // default -- what X11/Wayland/Windows use too -- is a no-op, so
+        // Not ported on macOS yet; the
+        // default -- what X11/Wayland/Windows use -- is a no-op, so
         // it's skipped rather than faked.
         if (c == 0) return false;
 

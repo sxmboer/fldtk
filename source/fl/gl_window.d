@@ -72,6 +72,7 @@ module fl.gl_window;
 
 version (linux) version = FldtkGl;
 version (Windows) version = FldtkGl;
+version (OSX) version = FldtkGl;
 
 version (FldtkGl):
 
@@ -164,6 +165,31 @@ public:
 
     private void applyMode(int m, const(int)* a)
     {
+        version (OSX)
+        {
+            // Ported from Fl_Cocoa_Gl_Window_Driver::mode_(): a shown window
+            // keeps its NSWindow; it gets a new context at the next
+            // makeCurrent(), with the new pixel format.
+            import fl.cocoa : kCGLPFADoubleBuffer;
+
+            if (a)
+            { // when the mode is set using the a array of system-dependent values, and if asking for
+              // double buffer, the modeDouble flag must be set in mode_
+                for (const(int)* aa = a; *aa; aa++)
+                    if (*aa == kCGLPFADoubleBuffer) { m |= modeDouble; break; }
+            }
+            context(null, 0);
+            mode_ = m;
+            alist_ = a;
+            if (shown())
+            {
+                g_ = glDriver.find(m, a);
+                redraw();
+            }
+            else
+                g_ = null;
+            return;
+        }
         if (glDriver.alwaysDoubleBuffered())
         {
             // Ported from Fl_Wayland_Gl_Window_Driver::mode_(): always
@@ -215,6 +241,7 @@ public:
 
     override void show()
     {
+        version (OSX) bool needAfter;
         if (!shown())
         {
             if (g_ is null)
@@ -232,8 +259,10 @@ public:
                 }
             }
             glDriver.beforeShow(this, g_);
+            version (OSX) needAfter = true; // Fl_Cocoa_Gl_Window_Driver::before_show()
         }
         super.show();
+        version (OSX) if (needAfter) glDriver.afterShow(this);
     }
 
     override void hide()
@@ -551,7 +580,7 @@ public:
         // correctly instead of being intercepted by that shader. See
         // fl.gl_window_driver.switchToGl1()'s own doc comment for the
         // full mechanism.
-        if (mode_ & modeOpengl3) glDriver.switchToGl1();
+        if (mode_ & modeOpengl3) glDriver.switchToGl1(this);
 
         damage(damageAll);
 
@@ -612,7 +641,7 @@ public:
         // Ported from Fl_Gl_Window::draw_end()'s own trailing line --
         // matches drawBegin()'s switchToGl1() call, re-binding whatever
         // shader was detached there.
-        if (mode_ & modeOpengl3) glDriver.switchBack();
+        if (mode_ & modeOpengl3) glDriver.switchBack(this);
     }
 
     /// Default draw(): a subclass overriding this and calling

@@ -79,6 +79,8 @@ version (Windows)
     import platformWin32 = fl.platform_win32;
 }
 
+version (OSX) import platformMac = fl.platform_macos;
+
 /**
  * Mirrors FLTK's static `Fl_Window* resize_bug_fix` (`Fl_x.cxx`) --
  * see `Window.resize()`'s own doc comment for the full echo-prevention
@@ -94,6 +96,12 @@ class Window : FlGroup
 {
     version (linux) private XlibWindow xid_;
     version (Windows) private Win32Window xid_;
+    /// The `FLWindow` (an `NSWindow`) of a shown window, opaque here
+    /// (see `fl.platform_macos`).
+    version (OSX) private void* xid_;
+    /// The Core Graphics mask of `shape()` (a `CGImageRef`, FLTK's
+    /// `shape_data_->mask`), made by `fl.platform_macos.setWindowShape()`.
+    version (OSX) package(fl) void* shapeMask_;
     private bool shown_;
 
     private string xclass_;
@@ -248,6 +256,7 @@ class Window : FlGroup
         {
             version (linux) platform.setIcons(this);
             version (Windows) platformWin32.setIcons(this);
+            version (OSX) platformMac.setIcons(this);
         }
     }
 
@@ -294,6 +303,7 @@ class Window : FlGroup
         {
             version (linux) platform.updateWindowLabel(this);
             version (Windows) platformWin32.updateWindowLabel(this);
+            version (OSX) platformMac.updateWindowLabel(this);
         }
     }
 
@@ -466,9 +476,11 @@ class Window : FlGroup
      * condition (`alignInside`, not `alignImageBackdrop`) and draws
      * through a full `Label` honoring the window's real `align()`
      * placement, not just centered. Also not ported:
-     * pWindowDriver->draw_begin()/draw_end() (Wayland-only buffer-swap
-     * hooks FLTK; X11's own driver overrides are empty, so this
-     * port has nothing to call), and the label draw FLTK
+     * pWindowDriver->draw_begin()/draw_end() on Linux and Windows
+     * (Wayland-only buffer-swap hooks in FLTK; X11's own driver
+     * overrides are empty, so this port has nothing to call there; on
+     * macOS they clip the drawing to the window's shape and are
+     * called), and the label draw FLTK
      * deliberately skips too (a top-level window's label goes in the
      * WM titlebar via XStoreName(), not as an in-window label -- this
      * port's constructor already sets labeltype(noLabel) so skipping
@@ -478,12 +490,14 @@ class Window : FlGroup
     override void draw()
     {
         applyShapeMaskIfNeeded();
+        version (OSX) platformMac.drawBegin(this); // pWindowDriver->draw_begin()
         if (damage() & ~damageChild)
         {
             drawBox(box(), 0, 0, w(), h(), color());
             drawBackdrop();
         }
         drawChildren();
+        version (OSX) platformMac.drawEnd(this); // pWindowDriver->draw_end()
     }
 
     /**
@@ -605,6 +619,13 @@ class Window : FlGroup
             else
                 platformWin32.raiseWindow(this);
         }
+        version (OSX)
+        {
+            if (!shown_)
+                platformMac.createWindow(this);
+            else
+                platformMac.raiseWindow(this);
+        }
     }
 
     /// Set once command-line `-geometry`/scheme have been applied to
@@ -709,6 +730,8 @@ class Window : FlGroup
     {
         if (!GC.inFinalizer())
             hide();
+        // releasing a Core Graphics object is safe from a finalizer too
+        version (OSX) platformMac.releaseWindowShape(this);
     }
 
     /// Destroys the window's real on-screen representation. Safe to
@@ -728,6 +751,11 @@ class Window : FlGroup
         {
             if (shown_)
                 platformWin32.destroyWindow(this);
+        }
+        version (OSX)
+        {
+            if (shown_)
+                platformMac.destroyWindow(this);
         }
     }
 
@@ -781,6 +809,7 @@ class Window : FlGroup
                 {
                     version (linux) platform.raiseWindow(this);
                     version (Windows) platformWin32.raiseWindow(this);
+                    version (OSX) platformMac.raiseWindow(this);
                 }
             }
             else if (event == Event.hide)
@@ -800,6 +829,7 @@ class Window : FlGroup
                     {
                         version (linux) platform.unmapWindow(this);
                         version (Windows) platformWin32.unmapWindow(this);
+                        version (OSX) platformMac.unmapWindow(this);
                     }
                 }
             }
@@ -823,6 +853,7 @@ class Window : FlGroup
         // `fl.platform_x11.accumulateDamage()`'s own bounding-box-merge
         // algorithm, see that function's own doc comment.
         version (Windows) platformWin32.accumulateDamageRect(this, x, y, w, h);
+        version (OSX) platformMac.accumulateDamageRect(this, x, y, w, h);
     }
 
     /// Internal use only; called by `Widget.damage(Damage)` (whole-
@@ -836,6 +867,7 @@ class Window : FlGroup
     {
         version (linux) platform.clearDamageRegion(this);
         version (Windows) platformWin32.clearDamageRegion(this);
+        version (OSX) platformMac.clearDamageRegion(this);
     }
 
     version (linux)
@@ -953,6 +985,34 @@ class Window : FlGroup
         }
     }
 
+    version (OSX)
+    {
+        package(fl) void* xid() const { return cast(void*) xid_; }
+
+        /// Ported from `Fl_Window::make_current()`: drawing goes to
+        /// this window (`fl.platform_macos.makeCurrent()`).
+        void makeCurrent()
+        {
+            if (xid_ is null) return;
+            platformMac.makeCurrent(this);
+            current_ = this;
+        }
+
+        package(fl) void markShown(void* xid)
+        {
+            xid_ = xid;
+            shown_ = true;
+            setVisible();
+        }
+
+        package(fl) void markHidden()
+        {
+            xid_ = null;
+            shown_ = false;
+            clearVisible();
+        }
+    }
+
     /**
      * Sets the allowable range to which the user can resize this
      * window. Records the bookkeeping fields FLTK tracks
@@ -980,6 +1040,7 @@ class Window : FlGroup
         sizeRangeSet_ = true;
 
         version (linux) platform.sizeRangeChanged(this);
+        version (OSX) platformMac.sizeRangeChanged(this);
     }
 
     /// Gets the allowable resize range set by sizeRange(). Returns
@@ -1173,6 +1234,64 @@ class Window : FlGroup
 
         version (linux) platform.setCursor(this, c);
         version (Windows) platformWin32.setCursor(this, c);
+        version (OSX)
+        {
+            if (!shown()) return;
+            if (!platformMac.setCursor(this, c)) fallbackCursor(c);
+        }
+    }
+
+    /**
+     * Ported from `fallback_cursor()` (`src/fl_cursor.cxx`): the cursor
+     * FLTK draws itself for a shape the platform refused -- wait, help,
+     * the two diagonal resize arrows and none, from FLTK's own pixmaps
+     * (`fl.cursor_pixmaps`) -- or the arrow for any other. Only the macOS
+     * backend refuses shapes, as only FLTK's Cocoa driver does among
+     * fldtk's platforms; X11 and Windows draw every shape themselves.
+     */
+    private void fallbackCursor(Cursor c)
+    {
+        import fl.cursor_pixmaps;
+
+        immutable(string)[] xpm;
+        int hotx, hoty;
+        // The standard arrow is our final fallback, so something is broken
+        // if we get called back here with that as an argument.
+        if (c == Cursor.arrow) return;
+        switch (c)
+        {
+            case Cursor.wait:
+                xpm = flCursorWaitXpm;
+                hotx = 7;
+                hoty = 9;
+                break;
+            case Cursor.help:
+                xpm = flCursorHelpXpm;
+                hotx = 1;
+                hoty = 3;
+                break;
+            case Cursor.nwse:
+                xpm = flCursorNwseXpm;
+                hotx = 7;
+                hoty = 7;
+                break;
+            case Cursor.nesw:
+                xpm = flCursorNeswXpm;
+                hotx = 7;
+                hoty = 7;
+                break;
+            case Cursor.none:
+                xpm = flCursorNoneXpm;
+                hotx = 0;
+                hoty = 0;
+                break;
+            default:
+                cursor(Cursor.arrow);
+                return;
+        }
+        auto pxm = new Pixmap(xpm);
+        auto image = new RGBImage(pxm);
+        cursor(image, hotx, hoty);
     }
 
     /**
@@ -1197,6 +1316,7 @@ class Window : FlGroup
         bool ok = false;
         version (linux) ok = platform.setCursorImage(this, image, hotx, hoty);
         version (Windows) ok = platformWin32.setCursorImage(this, image, hotx, hoty);
+        version (OSX) ok = platformMac.setCursorImage(this, image, hotx, hoty);
         if (!ok) cursor(Cursor.default_);
     }
 
@@ -1227,14 +1347,24 @@ class Window : FlGroup
      * A `Pixmap` is first converted to a 4-channel `RGBImage`, and the
      * window covers its non-transparent pixels (FLTK's `shape_pixmap_()`).
      * A no-op for any other image type.
+     *
+     * On macOS the image goes to `fl.platform_macos.setWindowShape()`,
+     * which makes a Core Graphics mask of it as FLTK's Cocoa driver does
+     * (8 bits for an image, so edges can be partly transparent), and
+     * `draw()` clips to it; the 1-bit mask above isn't used there.
      */
     void shape(const(Image) img)
     {
         border(false);
         shapeImage_ = cast(Image) img;
-        shapeBitmap_ = cast(Bitmap) computeShapeBitmap(img);
-        shapeAppliedW_ = -1;
-        shapeAppliedH_ = -1;
+        version (OSX)
+            platformMac.setWindowShape(this, img);
+        else
+        {
+            shapeBitmap_ = cast(Bitmap) computeShapeBitmap(img);
+            shapeAppliedW_ = -1;
+            shapeAppliedH_ = -1;
+        }
     }
 
     /// Ported from `Fl_Window::shape() const`.
@@ -1327,6 +1457,7 @@ class Window : FlGroup
 
         version (linux) platform.applyWindowShapeMask(this, scaledW, scaledH, resized.array);
         version (Windows) platformWin32.applyWindowShapeMask(this, scaledW, scaledH, resized.array);
+        version (OSX) platformMac.applyWindowShapeMask(this, scaledW, scaledH, resized.array);
     }
 
     /**
@@ -1345,7 +1476,10 @@ class Window : FlGroup
      * `fl.platform_x11.createWindow()`'s `_MOTIF_WM_HINTS` handling;
      * FLTK's X11 `use_border()` re-sends the hints instead
      * (`sendxjunk()`), and this port's hints can only turn decorations
-     * off, not back on.
+     * off, not back on. On macOS the window gets the new style at once
+     * (`fl.platform_macos.useBorder()`, FLTK's Cocoa `use_border()`),
+     * except while it is fullscreen or maximized, when the change is
+     * refused, as in FLTK.
      */
     bool border() const { return (flags() & Flag.noBorder) == 0; }
     /// ditto
@@ -1362,6 +1496,7 @@ class Window : FlGroup
                 show();
             }
         }
+        version (OSX) platformMac.useBorder(this);
     }
     /// ditto -- FLTK's fast inline spelling for `border(false)`.
     void clearBorder() { setFlag(Flag.noBorder); }
@@ -1661,6 +1796,7 @@ class Window : FlGroup
             version (Windows) platformWin32.resizeWindow(this, X, Y, W, H, isMove, isResize,
                 this is exactDeviceTarget_ ? exactDeviceX_ : int.min,
                 this is exactDeviceTarget_ ? exactDeviceY_ : int.min);
+            version (OSX) platformMac.resizeWindow(this, X, Y, W, H, isMove, isResize);
         }
     }
 
@@ -1851,6 +1987,7 @@ class Window : FlGroup
         }
 
         version (linux) platform.sizeRangeChanged(this);
+        version (OSX) platformMac.sizeRangeChanged(this);
 
         isARescale_ = true;
         if (!clamped)
@@ -1913,6 +2050,7 @@ class Window : FlGroup
             {
                 version (linux) platform.decorationSizes(this, top, left, right, bottom);
                 else version (Windows) platformWin32.decorationSizes(this, top, left, right, bottom);
+                else version (OSX) platformMac.decorationSizes(this, top, left, right, bottom);
             }
             // The contents matter more than the frame: those clamps come last.
             if (X + w() + right > scrW + scrX) X = scrW + scrX - right - w();
@@ -2105,6 +2243,7 @@ class Window : FlGroup
         {
             version (linux) platform.fullscreenOn(this);
             version (Windows) platformWin32.fullscreenOn(this);
+            version (OSX) platformMac.fullscreenOn(this);
         }
         else
             setFlag(Flag.fullscreen);
@@ -2124,6 +2263,7 @@ class Window : FlGroup
         {
             version (linux) platform.fullscreenOff(this, X, Y, W, H);
             version (Windows) platformWin32.fullscreenOff(this, X, Y, W, H);
+            version (OSX) platformMac.fullscreenOff(this, X, Y, W, H);
         }
         else
             clearFlag(Flag.fullscreen);
@@ -2191,6 +2331,7 @@ class Window : FlGroup
         {
             version (linux) platform.fullscreenOn(this);
             version (Windows) platformWin32.fullscreenOn(this);
+            version (OSX) platformMac.fullscreenOn(this);
         }
     }
 
@@ -2311,6 +2452,7 @@ class Window : FlGroup
         setFlag(Flag.maximized);
         version (linux) platform.maximizeOn(this);
         version (Windows) platformWin32.maximizeOn(this);
+        version (OSX) platformMac.maximizeOn(this);
     }
 
     /**
@@ -2326,6 +2468,7 @@ class Window : FlGroup
         clearFlag(Flag.maximized);
         version (linux) platform.maximizeOff(this);
         version (Windows) platformWin32.maximizeOff(this);
+        version (OSX) platformMac.maximizeOff(this);
     }
 
     /**
@@ -2365,6 +2508,7 @@ class Window : FlGroup
         {
             version (linux) platform.iconizeWindow(this);
             version (Windows) platformWin32.iconizeWindow(this);
+            version (OSX) platformMac.iconizeWindow(this);
         }
     }
 
@@ -2380,6 +2524,7 @@ class Window : FlGroup
     void waitForExpose()
     {
         version (linux) platform.waitForExpose(this);
+        version (OSX) platformMac.waitForExpose(this);
     }
 
     /// Whether this window is a popup/tooltip-style menu window (an
@@ -2462,6 +2607,7 @@ class Window : FlGroup
     {
         version (linux) return cast(size_t) xid();
         else version (Windows) return cast(size_t) xid();
+        else version (OSX) return platformMac.windowNumber(this);
         else return 0;
     }
 

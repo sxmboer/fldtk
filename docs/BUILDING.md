@@ -777,6 +777,62 @@ program's object files. That is no burden for open-source programs; for
 closed-source ones, check what it means for you.
 
 
+## macOS
+
+The Cocoa backend (`fl.platform_macos`, drawing through Quartz with
+`fl.quartz_graphics_driver`) is a port of FLTK's `src/Fl_cocoa.mm` and
+`src/drivers/Cocoa|Quartz/`, written with D's Objective-C support
+(`extern (Objective-C)`). It needs LDC, which is what `dmd` is on a
+Homebrew install (`ldmd2`); macOS 10.13 or later, on Apple silicon or
+Intel. No Xcode project or SDK headers are involved: AppKit, CoreText,
+CoreGraphics and CoreFoundation are linked as system frameworks.
+
+    dub build              # the fl.* library -> ./libfldtk.a
+    rdmd buildsamples.d    # the demo programs -> ./build/
+
+What differs from Linux:
+
+- **The library is static** (dub.sdl's `macos-default` configuration),
+  as on Windows, and programs carry their own D runtime.
+- **What the backend does so far** (ported from FLTK; `MACOS_PORT.md`
+  says which parts were tried, and how): windows and subwindows, the event
+  loop with timeouts, idle callbacks, `awake()` and `addFd()` (polled
+  between events), mouse, wheel and trackpad zoom, the keyboard and the
+  text input system (dead keys, the accent menu, the character palette,
+  CJK input methods, and `enableIm()`/`disableIm()`), cursors, screens, Retina displays, fullscreen,
+  maximize and iconize, the clipboard (text, and TIFF images for
+  pasting), the system menu bar (`SysMenuBar` in the native menu bar,
+  the Window menu, `MacAppMenu`, Cmd+Q), drag and drop (text and files
+  dropped on widgets, text dragged with `dnd()`), the native file
+  chooser (`NativeFileChooser` shows `NSOpenPanel`/`NSSavePanel`), window
+  icons (the title bar's document icon), window shapes, `border()` on a
+  shown window, OpenGL windows (`GlWindow`, legacy and 3.2+ core
+  profiles), printing and PDF output through Quartz (`Printer`,
+  `PdfFileSurface`, the print and PDF panels), pen input, and drawing,
+  text and
+  images through Quartz and CoreText, offscreens and `ImageSurface`
+  included. Printing and PDF output are covered by the `printing` check;
+  pen input by the `pen` check.
+- **Not yet**: touch input, and Cairo (Pango with it). Fluid builds and
+  runs on macOS, but hasn't been tried much; the instability found by
+  hand so far was fixed.
+- **Shortcuts use Command**: `stateCommand` is the Command key and
+  `stateControl` the Control key, as in FLTK on macOS, and shortcut labels
+  read ⌘, ⌥, ⇧ and ⌃.
+
+**Building your own program.** With libfldtk.a built, from the fldtk
+folder:
+
+    ldc2 -Isource example.d libfldtk.a -L-framework -LCocoa -L-framework -LCoreText -L-framework -LOpenGL -L-lz
+
+A dub project depending on fldtk (`dependency "fldtk" path="..."`) gets
+the library and the frameworks from fldtk's `macos-default`
+configuration, through dub's `frameworks` key (the dub of DMD 2.112 and
+later).
+A program built this way runs from the terminal as a regular
+application, with a Dock icon and the Apple menu.
+
+
 ## Choosing the compiler
 
 fldtk builds with all three D compilers: dmd (the default), LDC and

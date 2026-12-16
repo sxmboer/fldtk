@@ -26,7 +26,7 @@
  * declaration, GLU's own C ABI needs no wrapping) if a future sample
  * needs them.
  *
- * Linux and Windows (`version (linux)`/`version (Windows)`) -- GLU is a
+ * Linux, Windows and macOS (where the OpenGL framework has GLU) -- GLU is a
  * standard part of any Windows OpenGL install too, `glu32.dll`/`GLU32.lib`
  * shipping alongside `opengl32.dll` since Windows 95/NT (confirmed by
  * reading the real FLTK `FL/glu.h`: on Windows
@@ -43,6 +43,7 @@ module fl.glu;
 
 version (linux) version = FldtkGlu;
 version (Windows) version = FldtkGlu;
+version (OSX) version = FldtkGlu;
 
 version (FldtkGlu):
 
