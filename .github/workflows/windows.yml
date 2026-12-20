@@ -1,10 +1,8 @@
 # Builds fldtk on Windows and runs its unit tests, on every push to main
 # and every pull request.
 #
-# It runs on the windows-2022 image (Visual Studio 2022). On
-# windows-latest, which has Visual Studio 2026, dmd 2.114 links with
-# Microsoft's linker but asks for msvcrt120.lib, which only dmd's own
-# MinGW libraries have, and every program fails to link.
+# GitHub's Windows images have Visual Studio installed, so dmd links
+# with Microsoft's linker and libraries there.
 #
 # It uses dmd (64-bit), the compiler docs/BUILDING.md names for Windows,
 # and the windows-default configuration (GDI and GDI+, no Cairo). A
@@ -34,7 +32,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

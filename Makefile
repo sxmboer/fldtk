@@ -11,7 +11,7 @@
 
 ifeq ($(OS),Windows_NT)
 FLDTK_LIB = fldtk.lib
-LINK = $(FLDTK_LIB) gdi32.lib user32.lib kernel32.lib msvcrt120.lib \
+LINK = $(FLDTK_LIB) gdi32.lib user32.lib kernel32.lib \
        oldnames.lib ole32.lib gdiplus.lib opengl32.lib glu32.lib \
        msimg32.lib shell32.lib comdlg32.lib imm32.lib
 else

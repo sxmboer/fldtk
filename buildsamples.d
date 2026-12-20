@@ -474,7 +474,7 @@ int main(string[] args)
             // WGL implementation.
             string[] linkFlags;
             version (Windows)
-                // gdi32/user32/kernel32/msvcrt120/oldnames/ole32/gdiplus/
+                // gdi32/user32/kernel32/oldnames/ole32/gdiplus/
                 // opengl32: same reason dub.sdl lists them explicitly for
                 // the library itself (see that file's own comment) -- the
                 // moment *any* explicit .lib is on dmd's Windows link
@@ -486,7 +486,7 @@ int main(string[] args)
                 linkFlags = [
                     buildPath(repoRoot, "fldtk.lib"),
                     "gdi32.lib", "user32.lib", "kernel32.lib",
-                    "msvcrt120.lib", "oldnames.lib", "ole32.lib", "gdiplus.lib",
+                    "oldnames.lib", "ole32.lib", "gdiplus.lib",
                     "opengl32.lib", "glu32.lib", "msimg32.lib", "shell32.lib",
                     "comdlg32.lib", "imm32.lib",
                 ];
@@ -513,12 +513,12 @@ int main(string[] args)
             {
                 // The static Cairo/Pango libraries are built against the
                 // Universal C runtime (MSYS2 UCRT64), so the whole program
-                // links that runtime instead of dmd's msvcrt120
-                // (-mscrtlib also stops dmd naming msvcrt120 as the
-                // default library in main's object file); the runtime
-                // libraries themselves are in cairoLinkFlags, from dub.sdl.
+                // links that runtime instead of the one dmd chooses
+                // (-mscrtlib makes dmd name it as the default library in
+                // main's object file); the runtime libraries themselves
+                // are in cairoLinkFlags, from dub.sdl.
                 if (cairo)
-                    linkFlags = linkFlags.filter!(f => f != "msvcrt120.lib").array
+                    linkFlags = linkFlags
                         .map!(f => f == buildPath(repoRoot, "fldtk.lib") ? libPath : f).array
                         ~ ["-mscrtlib=vcruntime140",
                            "-version=FLDTK_HAVE_CAIRO", "-version=FLDTK_HAVE_PANGO"]
