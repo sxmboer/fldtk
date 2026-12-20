@@ -87,7 +87,7 @@ final class BinButton : Button
                     if (dragWin_ is null)
                     {
                         FlGroup.current(null);
-                        dragWin_ = new Window(0, 0, 480, 320);
+                        dragWin_ = new DoubleWindow(0, 0, 480, 320);
                         dragWin_.border(false);
                         dragWin_.setNonModal();
                     }

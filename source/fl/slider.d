@@ -16,7 +16,7 @@
  * the minimum at the top, where the start of what it scrolls is
  * (`maximumAtTop()`).
  *
- * The mouse wheel moves the knob by Valuator.wheelStepFactor() steps
+ * The mouse wheel moves the knob by Valuator.wheelSteps() steps
  * per notch, in the direction the wheel turns: up, or a sideways wheel
  * to the right, adds.
  *
@@ -38,6 +38,7 @@ import fl.widget_tracker : WidgetTracker;
 import fl.rect : Rect;
 import fl.draw;
 import fl.core;
+static import fl.theme;
 
 /// type() values; FL_VERTICAL/FL_VERT_SLIDER (0) is the default.
 enum ubyte vertSlider     = 0;
@@ -258,15 +259,15 @@ class Slider : Valuator
         }
     }
 
-    /// Draws the slider within (x,y,w,h); lets subclasses (e.g.
-    /// fl.value_slider) confine it to a smaller area than the widget's
-    /// full bounds.
-    protected void drawSlider(int x, int y, int w, int h)
+    /// The knob of a slider drawn in (x, y, w, h): its box (xsl, ysl,
+    /// wsl, hsl) and boxtype `box1`, and its length `s` along the slider.
+    protected void knob(int x, int y, int w, int h, out int xsl, out int ysl, out int wsl,
+                        out int hsl, out int s, out Boxtype box1)
     {
         double val = (minimum() == maximum()) ? 0.5 : axisPosition(value());
 
         int ww = horizontal() ? w : h;
-        int xx, s;
+        int xx;
         if (type() == horFillSlider || type() == vertFillSlider)
         {
             // Filled from the end with the smaller number up to the value.
@@ -283,7 +284,6 @@ class Slider : Valuator
             xx = cast(int)(val * (ww - s) + .5);
         }
 
-        int xsl, ysl, wsl, hsl;
         if (horizontal())
         {
             xsl = x + xx; wsl = s; ysl = y; hsl = h;
@@ -293,14 +293,24 @@ class Slider : Valuator
             ysl = y + xx; hsl = s; xsl = x; wsl = w;
         }
 
-        drawBg(x, y, w, h, s);
-
-        Boxtype box1 = slider_;
+        box1 = slider_;
         if (box1 == Boxtype.noBox)
         {
             box1 = cast(Boxtype)(box() & ~1);
             if (box1 == Boxtype.noBox) box1 = Boxtype.upBox;
         }
+    }
+
+    /// Draws the slider within (x,y,w,h); lets subclasses (e.g.
+    /// fl.value_slider) confine it to a smaller area than the widget's
+    /// full bounds.
+    protected void drawSlider(int x, int y, int w, int h)
+    {
+        int xsl, ysl, wsl, hsl, s;
+        Boxtype box1;
+        knob(x, y, w, h, xsl, ysl, wsl, hsl, s, box1);
+
+        drawBg(x, y, w, h, s);
 
         if (type() == vertNiceSlider)
         {
@@ -318,7 +328,7 @@ class Slider : Valuator
         {
             if (wsl > 0 && hsl > 0) drawBox(box1, xsl, ysl, wsl, hsl, selectionColor());
 
-            if (type() != horFillSlider && type() != vertFillSlider && fl.core.isScheme("gtk+"))
+            if (type() != horFillSlider && type() != vertFillSlider && fl.theme.schemeLook("gtk+"))
             {
                 if (w > h && wsl > (hsl + 8))
                 {
@@ -604,7 +614,10 @@ class Slider : Valuator
             int n = wheelNotches();
             if (!horizontal() && !maximumAtTop()) n = -n;
             if (n == 0) return 0;
-            changeByWheel(clamp(incrementLinLog(value(), n * wheelStepFactor(), horizontal() ? w : h)));
+            immutable range = horizontal() ? w : h;
+            changeByWheel(clamp(scaleType_ == ScaleType.logScale
+                ? positionToValue(valueToPosition(value()) + wheelSteps(n, false) * 4 / cast(double) range)
+                : wheelIncrement(value(), n)));
             return 1;
         }
 
@@ -770,7 +783,7 @@ unittest
 {
     // Up, or a sideways wheel to the right, adds, and the knob moves the
     // way the wheel turns (a vertical slider's maximum is at the top).
-    // Shift makes a notch one step.
+    // A notch is one step.
     import fl.group : FlGroup;
     FlGroup.current(null);
 
@@ -780,11 +793,11 @@ unittest
     v.value(50);
     fl.core.eDy_ = -1;
     assert(v.handle(Event.mouseWheel) == 1);
-    assert(v.value() == 60);
-    fl.core.eState_ = stateShift;
+    assert(v.value() == 51);
+    fl.core.eState_ = stateCtrl;
     fl.core.eDy_ = 1;
     v.handle(Event.mouseWheel);
-    assert(v.value() == 59);
+    assert(v.value() == 46);
     fl.core.eState_ = 0;
 
     auto h = new Slider(0, 0, 200, 20);
@@ -794,7 +807,7 @@ unittest
     h.value(50);
     fl.core.eDy_ = -1;
     h.handle(Event.mouseWheel);
-    assert(h.value() == 60);
+    assert(h.value() == 51);
     fl.core.eDy_ = 0;
     fl.core.eDx_ = -1;
     h.handle(Event.mouseWheel);

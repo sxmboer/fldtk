@@ -106,28 +106,35 @@ void main(string[] args)
     bool bilinear = false;
     bool optimize = false;
     bool uncache = false;
-    for (size_t i = 1; i < args.length; i++)
+    import std.getopt : getopt, defaultGetoptPrinter, GetOptException;
+    enum usage = "Usage: animgifimage_resize <file> [-b]ilinear [-o]ptimize [-g]rid [-u]ncache";
+    bool noGrid = false;
+    try
     {
-        if (args[i] == "-b") // turn bilinear scaling on
-            bilinear = true;
-        else if (args[i] == "-o") // turn optimize on
-            optimize = true;
-        else if (args[i] == "-g") // disable grid
-            drawGrid = false;
-        else if (args[i] == "-u") // uncache
-            uncache = true;
-        else if (args[i][0] != '-' && !fileName.length)
-            fileName = args[i];
-        else if (args[i][0] == '-')
+        auto info = getopt(args,
+            "b|bilinear", "turn bilinear scaling on", &bilinear,
+            "o|optimize", "turn optimize on", &optimize,
+            "g|grid", "don't draw the grid", &noGrid,
+            "u|uncache", "uncache the frames", &uncache);
+        if (info.helpWanted)
         {
-            writefln("Invalid argument: '%s'", args[i]);
+            defaultGetoptPrinter(usage, info.options);
             return;
         }
     }
+    catch (GetOptException e)
+    {
+        writefln("Invalid argument: %s", e.msg);
+        return;
+    }
+    if (noGrid)
+        drawGrid = false;
+    if (args.length > 1)
+        fileName = args[1];
     if (!fileName.length)
     {
         stderr.writefln("Test program for animated copy.");
-        stderr.writefln("Usage: %s fileName [-b]ilinear [-o]ptimize [-g]rid [-u]ncache", args[0]);
+        stderr.writefln(usage);
         return;
     }
     AnimGifImage.minDelay = 0.1; // set a minumum delay for playback

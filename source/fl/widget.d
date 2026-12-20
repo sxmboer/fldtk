@@ -76,6 +76,7 @@ import fl.window : Window;
 import fl.gl_window : GlWindow;
 import fl.core;
 import fl.widget_tracker : WidgetTracker;
+static import fl.theme;
 import fl.multi_label : MultiLabel;
 import fl.file_icon : FileIcon;
 import fldraw = fl.draw;
@@ -1036,7 +1037,16 @@ abstract class Widget
     {
         if (type_ < windowTypeTag)
         {
+            // A themed box blended over what is behind it
+            // (fl.theme.redrawBehindMargin()) redraws that part of
+            // its window, so what is behind it is drawn first. The widget
+            // still gets its own damage bits: a widget that draws a part
+            // of itself by hand (`ValueInput`'s input) reads them.
             damage(c, x_, y_, w_, h_);
+            immutable m = fl.theme.redrawBehindMargin(this);
+            if (m >= 0)
+                if (auto win = window())
+                    win.damage(damageAll, x_ - m, y_ - m, w_ + 2 * m, h_ + 2 * m);
         }
         else
         {
@@ -1268,23 +1278,36 @@ abstract class Widget
         /// for the duration of this call.
         void drawBox() const
         {
-            fldraw.drawBoxActive(activeR());
-            fldraw.drawBoxAt(box_, x_, y_, w_, h_, activeR() ? color_ : fldraw.inactive(color_));
-            fldraw.drawBoxActive(true);
+            drawBox(box_, x_, y_, w_, h_, color_);
             drawBackdrop();
         }
         /// Draws boxtype t at this widget's own bounds, in color c.
         void drawBox(Boxtype t, Color c) const
         {
-            fldraw.drawBoxActive(activeR());
-            fldraw.drawBoxAt(t, x_, y_, w_, h_, activeR() ? c : fldraw.inactive(c));
-            fldraw.drawBoxActive(true);
+            drawBox(t, x_, y_, w_, h_, c);
         }
-        /// Draws boxtype t at (x,y,w,h), in color c.
+        /// Draws boxtype `t` at (x, y, w, h) in colour `c` as a push
+        /// button this widget draws inside itself (a scrollbar's arrow, a
+        /// counter's button). While `pressed`, `t` is its down boxtype,
+        /// which a theme then draws as the button pressed rather than as
+        /// a sunken field.
+        package(fl) void drawInnerButton(Boxtype t, bool pressed, int x, int y, int w, int h,
+                                         Color c) const
+        {
+            fldraw.boxPressed(pressed);
+            drawBox(t, x, y, w, h, c);
+            fldraw.boxPressed(false);
+        }
+
+        /// Draws boxtype t at (x,y,w,h), in color c. The box is drawn as
+        /// this widget's (`fldraw.boxContext()`), which is how a themed
+        /// boxtype (`fl.theme`) finds its state.
         void drawBox(Boxtype t, int x, int y, int w, int h, Color c) const
         {
             fldraw.drawBoxActive(activeR());
+            fldraw.boxContext(cast(Object) this, c);
             fldraw.drawBoxAt(t, x, y, w, h, activeR() ? c : fldraw.inactive(c));
+            fldraw.boxContext(null, 0);
             fldraw.drawBoxActive(true);
         }
 
@@ -1318,11 +1341,17 @@ abstract class Widget
         /// Ported from Fl_Widget::draw_focus() (src/Fl_Widget.cxx):
         /// `drawBoxFocus(bt, x, y, w, h, FL_BLACK, bg)` -- see that
         /// function's own doc comment (fl.draw) for the dashed-rect
-        /// mechanism and what's simplified relative to FLTK.
+        /// mechanism. Nothing is drawn for a widget that a theme has
+        /// already given its focus ring (`fl.theme`), such as a check
+        /// button, whose ring goes around its box. Under a theme any other
+        /// focus mark, such as a counter's around its text, is the theme's
+        /// focus ring just inside (x, y, w, h).
         void drawFocus(Boxtype t, int x, int y, int w, int h, Color bg) const
         {
             if (!fl.core.visibleFocus()) return;
             if (!visibleFocus()) return;
+            if (fl.theme.themeRingDrawn(this)) return;
+            if (fl.theme.drawItemFocus(x, y, w, h)) return;
             fldraw.drawBoxFocus(t, x, y, w, h, black, bg);
         }
 

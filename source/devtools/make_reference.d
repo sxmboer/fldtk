@@ -62,7 +62,9 @@ int main(string[] args)
         files ~= e.name;
     string dc = environment.get("DC", "dmd");
     string[] cmd = [dc, "-o-", "-D", "-Dd=" ~ buildPath(tempDir(), "fldtk-reference-ddoc"),
-        "-X", "-Xf=" ~ json, "-I" ~ buildPath(root, "source")] ~ files;
+        "-X", "-Xf=" ~ json, "-I" ~ buildPath(root, "source"),
+        // the default Linux build's (dub.sdl, configuration linux-default)
+        "-version=FLDTK_HAVE_CAIRO", "-version=FLDTK_HAVE_PANGO", "-version=FLDTK_HAVE_WAYLAND"] ~ files;
     auto r = execute(cmd);
     if (r.status != 0)
     {

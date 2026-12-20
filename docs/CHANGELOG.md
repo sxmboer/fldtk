@@ -4,6 +4,175 @@ What each release added, newest first. Release **v1.0.2** is the version that
 resembles FLTK as closely as possible; later releases take fldtk its own way
 (see the README's Direction section).
 
+## v1.3.0
+
+What's new since v1.2.1.
+
+### Library
+
+- **Themes**, a new way of drawing next to FLTK's schemes.
+  `theme("modern")` gives every widget a new look: the built-in themes
+  Classic, Modern, Dark and Flat draw the boxes of buttons, fields and
+  panels (rounded corners, gradients, bevel edges, soft shadows, a focus
+  ring) and set the colours, antialiased and sharp at any scale, on every
+  platform and with no extra library. Buttons and fields light up under
+  the pointer. Menus get a themed edge, and their highlighted item and
+  the open menu-bar title are drawn as themed boxes in the selection
+  colour. A program can also build its own `Theme` and apply it with
+  `theme(t)`. Users pick a theme in `fldtk-options` (Theme), with
+  `FLDTK_THEME=dark` or with `-theme dark`; a program that chooses its own
+  scheme or theme keeps its look. A theme is drawn in place of the
+  scheme, which comes back when the theme is set to none. Fluid has
+  `--theme` and a Theme choice in its Settings.
+- **Themes of your own** in `~/.config/fldtk/theme.prefs`: a group per
+  theme, in the same format as the other `.prefs` files, with colours
+  written `#rrggbb`; a setting left out takes the Modern theme's value.
+  They are chosen by name like the built-in ones, everywhere a theme can
+  be chosen, and listed in `fldtk-options` and Fluid's Settings. A
+  program reads and writes them with `loadTheme()` and `saveTheme()`.
+- **A theme can set the font and text colour:** its `fontName` (in
+  `theme.prefs`, `fontName:Noto Sans`) is the family every widget's
+  labels and text use in place of the standard font, while their sizes
+  stay their own; its `text` colour is theirs, on the background and in
+  buttons, fields and frames alike.
+  fldtk-themes has a Font choice listing the installed families, which
+  `fontFamilies()` returns to any program.
+- **fldtk-themes**, the theme designer (`dub build :themes`): its window
+  takes the theme as you edit it, shows every state of buttons, fields
+  and frames side by side next to real widgets and menus, and saves the
+  theme by name in `theme.prefs`. Start from a built-in theme, one of
+  yours, a random one, or one of over forty look-alikes of desktops
+  through the years (Windows 3.1 to 11, Mac from System 7, GNOME, KDE,
+  NeXTSTEP, BeOS, Amiga and more) and colour palettes. Link sets a
+  parameter for buttons, fields and frames at once; Copy as D gives the
+  theme as D source. The demo program's Theme Designer button starts
+  it.
+- **Themed widgets lie on the window as one surface:** a box's shadow
+  falls on the frame or track it lies on but never on the box next to
+  it, whether that is a neighbouring widget or a part of the same widget
+  (a scrollbar's knob and arrows, tabs, a counter's buttons), and a
+  focus ring stays on top of its neighbours. A pushed scrollbar arrow,
+  counter or adjuster button, file input path button or tab looks
+  pressed. Dials get the theme's look as round boxes, and a clock's
+  hands cast their shadow the way the theme's buttons do.
+- **`fl.theme`** also offers the box primitive itself: `drawThemedBox()`
+  draws a box from a `Theme` and its parameters, for widgets that draw
+  their own.
+- **See-through theme colours:** a theme's faces, borders and focus ring
+  can let what is behind them show, from invisible to opaque. Such a
+  colour is made with `rgba(0x3b82f6, 0.5)` and written `#3b82f680` in
+  `theme.prefs`; colours written as before stay opaque. The focus ring
+  has a colour of its own (`focusColor`), which starts as the selection
+  colour. The theme designer picks opacity with the colour.
+- **`colorChooser()` can show the colour while it is picked:** given a
+  `changed` delegate, it calls it with every colour the user tries and
+  with the starting colour again on Cancel. The theme designer uses it,
+  so the preview follows the colour chooser.
+- **`colorChooser()` asks for an opacity** too when given one: the
+  dialog shows an Opacity slider, and the samples show the colour over a
+  checkerboard.
+- **The colour chooser has a saturation bar** next to the brightness
+  bar, from grey to the full colour. `ColorChooser` is 20 pixels wider
+  for it: 215x115 is now its natural size.
+- **Every dialog is double buffered,** like the windows Fluid makes:
+  the colour chooser, `message()`/`ask()` and their kin, the colour map
+  of `showColormap()` and the PDF page-format dialog no longer flicker
+  while they are redrawn. In Fluid, Live Resize and the widget bin's
+  drag preview are too.
+- **`ThemeChoice`**, the theme counterpart of `SchemeChoice`: a choice
+  listing "none", the built-in themes and your own from `theme.prefs`,
+  which switches the theme of every window. A callback the program
+  gives it runs after the theme has changed.
+- **An adjuster's arrow keys reach all three speeds:** an arrow key
+  changes the value by one step, with Shift by 10 and with Ctrl by 100,
+  as its three buttons do.
+- **Images with transparency draw faster on X11:** they are blended on
+  the X server with the RENDER extension instead of reading the window
+  back, which speeds up themed windows most. fldtk now links libXrender,
+  which comes with Xft.
+- **Choice and the mouse wheel:** turning the wheel over a closed `Choice`
+  picks the next item (wheel down) or the previous one (wheel up), as if
+  it was chosen from the dropdown; items inside submenus count too, and inactive items are skipped.
+- **Gentler mouse wheel on value widgets:** a wheel notch over a slider,
+  dial, value input, counter, spinner, roller or positioner now changes
+  the value by one step instead of ten; Ctrl makes it 5 steps (was 100)
+  and Shift a fifth of a step, for values without a fixed step. The
+  adjuster scales its buttons' speeds the same way. Fluid's number fields
+  (position, size, Flex and Grid) step by 1 a notch and by 5 with Ctrl.
+- **`GlWindow.setDrawCb()`:** a GL window takes its drawing code as a
+  delegate, as a `CairoWindow` does, instead of a subclass overriding
+  `draw()`.
+- **A `Positioner`'s axes can share one range:** `minimum()`,
+  `maximum()` and `step()` set both at once; `xstep()` and `ystep()`
+  read the steps back.
+- **`ColorChooser`'s modes have names:** `chooser.mode(hexMode)`, with
+  `rgbMode`, `byteMode`, `hexMode` and `hsvMode`, which `colorChooser()`
+  takes too.
+- **`--help` in every program with options:** fldtk-options, the test
+  and example programs and the developer tools read their options with
+  `std.getopt`, so each has `-h`/`--help` and long option names.
+  fldtk-options keeps its short switches (`-Uzoom=1.5`, `-LS`, `-hzoom`)
+  and also takes `--user=`, `--system=`, `--list=`, `--force` and
+  `--info=`.
+
+### Fluid
+
+- **Color Chooser and Theme Choice in the widget bin** (Other) and the
+  New menu: a colour picker to place in a window, its rgb, byte, hex or
+  hsv fields chosen with Subtype, and a choice that switches the
+  program's theme with no code at all.
+- **OpenGL Window and Cairo Window in the widget bin** (Other) and the
+  New menu: an area of the design that the program draws in, with GL or
+  with Cairo, through the draw callback set in its Setup code
+  (`o.setDrawCb(...)`). The design window shows where it goes; the
+  drawing appears when the program runs. A Cairo Window needs fldtk
+  built with Cairo.
+- **Chart and Positioner in the widget bin** (Other and Valuators) and
+  the New menu: a chart of the program's values, its kind (bar, line,
+  pie...) chosen with Subtype, and a point dragged in a square for two
+  values at once, its range set with Minimum, Maximum and Step.
+
+### Fixes
+
+- **Fluid resizes widgets made of parts whole:** dragging the edge of a
+  Color Chooser, Spinner, Input Choice, Text Display or Editor, Tree,
+  HTML or Markdown View, Markdown Editor or Terminal in the design
+  window lays out its scrollbars, fields and panes as the program does,
+  also with Resizing Applies Resizable Attribute off.
+- **`fl.flush()` paints on Windows:** a program that calls `redraw()`
+  and `fl.flush()` without going back to the event loop now sees its
+  window updated, as on Linux.
+- **Number fields under a theme draw completely:** a `ValueInput`
+  (such as the colour chooser's fields) no longer shows white
+  patches or half-drawn numbers when its value changes or it is clicked.
+- **Compact buttons under a theme** show the bar's whole shadow and
+  focus ring; the edge buttons no longer cut them off at their own
+  borders.
+- **Themed boxes drawn outside a widget** (a tree's selected row, drawn
+  with `drawBoxAt()`) no longer crash the program.
+- **Long menus scroll on Wayland:** a menu longer than the screen now
+  fits on the screen on every platform and scrolls inside: rest the
+  pointer on the arrow in its first or last row, use the mouse wheel, or
+  page through it with PgUp and PgDn; Home and End go to its first and
+  last item.
+  On Wayland such a menu used to stay put at the bottom of the screen
+  and jump around at the top.
+- **Wide dashed lines on X11:** a dashed or dotted line wider than 85
+  pixels (a width of 29 at 300%) no longer draws its dashes short, or
+  solid at some widths; each dash is drawn up to 255 pixels long, the
+  most X allows.
+
+### Removed
+
+- **Fluid's Scheme setting:** Fluid's Settings choose its look with the
+  Theme choice only. `fluid --scheme` still sets a scheme for one run.
+- **The gtk+, gleam, oxy and plastic schemes are deprecated** and will
+  be removed in a coming release; base stays. They still work, and the
+  theme designer has a theme that looks like each of them ("Like FLTK's
+  schemes" in Start from). `SchemeChoice` and fldtk-options' Scheme
+  setting are deprecated with them; use `ThemeChoice` and the Theme
+  setting.
+
 ## v1.2.1
 
 What's new since v1.2.0.

@@ -5,10 +5,9 @@ import std.conv : to;
 
 int width = 10, height = 10;
 
-// FLTK: class overlay : public Fl_Overlay_Window (which itself extends
-// Fl_Double_Window). fldtk has no OverlayWindow yet -- the intended type
-// once ported (a DoubleWindow subclass with a virtual drawOverlay() hook
-// plus redrawOverlay()), not a hack bolted onto plain Window.
+// The window itself is the OverlayWindow: its drawOverlay() draws a red
+// rectangle over its buttons, and the buttons change the rectangle's
+// size and call redrawOverlay().
 class Overlay : OverlayWindow
 {
     this(int w, int h)

@@ -118,6 +118,7 @@
 @main:fldtk...:@f
 	@f:Fluid\n(UI design tool):fluid valuators.fl
 	@f:fldtk\nRuntime\nOptions:fldtk-options
+	@f:Theme\nDesigner:fldtk-themes
 	@f:mouse wheel:value_wheel
 	@f:compact\nbuttons:compact_buttons
 	@f:SVG\ngradients:svg_gradients

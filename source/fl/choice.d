@@ -4,7 +4,7 @@
  * fixed label), that pops up a dropdown when clicked.
  *
  * Deviations from FLTK, all deliberate:
- *  - `draw()`'s box/divider branches are real (`fl.core.isScheme()`
+ *  - `draw()`'s box/divider branches are real (`fl.theme.schemeLook()`
  *    is real -- see that function's own doc comment) -- `Boxtype btype` picks `upBox` under
  *    any active scheme, `downBox` under "none", matching FLTK's
  *    `Fl::scheme() ? FL_UP_BOX : FL_DOWN_BOX`; the box-color
@@ -47,7 +47,7 @@
 module fl.choice;
 
 import fl.menu_ : Menu_;
-import fl.menu_item : MenuItem;
+import fl.menu_item : MenuItem, menuSubmenuPointer;
 import fl.menu_popup;
 import fl.widget : Widget;
 import fl.widget_tracker : WidgetTracker;
@@ -56,6 +56,7 @@ import fl.enumerations : Event, Boxtype, Color, ArrowType, Orientation,
     Align, alignLeft, whenRelease, background2Color,
     stateShift, stateCtrl, stateAlt, stateMeta;
 static import fl.core;
+static import fl.theme;
 import fldraw = fl.draw;
 
 class Choice : Menu_
@@ -71,7 +72,8 @@ class Choice : Menu_
 
     override void draw()
     {
-        bool schemed = fl.core.scheme() !is null;
+        // A theme draws a choice as a scheme does: a button.
+        bool schemed = fl.core.scheme() !is null || fl.theme.themeActive();
         Boxtype btype = schemed ? Boxtype.upBox : Boxtype.downBox;
         int dx = fl.core.boxDx(btype);
         int dy = fl.core.boxDy(btype);
@@ -105,7 +107,7 @@ class Choice : Menu_
         // Fl_Choice::draw()'s comment.
         if (schemed)
         {
-            if (fl.core.isScheme("gtk+") || fl.core.isScheme("gleam") || fl.core.isScheme("oxy"))
+            if (fl.theme.schemeLook("gtk+") || fl.theme.schemeLook("gleam") || fl.theme.schemeLook("oxy"))
             {
                 int x1 = x() + w() - W - 2 * dx;
                 int y1 = y() + dy;
@@ -202,7 +204,7 @@ class Choice : Menu_
         // `background2Color` (an unreadable-on-white text color would
         // make the override actively worse, not better).
         auto st = style();
-        if (fl.core.scheme().length == 0
+        if (fl.core.scheme().length == 0 && !fl.theme.themeActive()
             && fldraw.contrast(st.textcolor, background2Color) == st.textcolor)
             st.windowColor = background2Color;
 
@@ -212,6 +214,54 @@ class Choice : Menu_
         if (v is null || v.submenu()) return 1;
         if (v !is mvalue()) redraw();
         picked(v);
+        return 1;
+    }
+
+    /**
+     * Turning the mouse wheel over the closed choice picks the next item
+     * (wheel down) or the previous one (wheel up), one per notch, as if
+     * the user had chosen it from the dropdown. The items are taken in
+     * the order the dropdown shows them, the items of a submenu included;
+     * inactive and invisible items are skipped, and so is everything in an
+     * inactive or invisible submenu. The choice stops at the first and
+     * last item.
+     */
+    private int wheelStep(int dy)
+    {
+        if (dy == 0 || !active()) return 0;
+
+        const(MenuItem)*[] items;
+        void collect(const(MenuItem)* m)
+        {
+            for (m = m.first(); m.text !is null; m = m.next())
+            {
+                if (!m.activevisible()) continue;
+                if (m.flags & menuSubmenuPointer)
+                {
+                    if (m.submenuItems_ !is null) collect(m.submenuItems_);
+                }
+                else if (m.submenu())
+                    collect(m + 1);
+                else
+                    items ~= m;
+            }
+        }
+        collect(menu());
+        if (items.length == 0) return 1;
+
+        int i = -1;
+        foreach (k, m; items)
+            if (m is mvalue()) { i = cast(int) k; break; }
+
+        int j;
+        if (i < 0) j = dy > 0 ? 0 : cast(int) items.length - 1;
+        else j = i + dy;
+        if (j < 0) j = 0;
+        if (j >= items.length) j = cast(int) items.length - 1;
+        if (j == i) return 1;
+
+        redraw();
+        picked(items[j]);
         return 1;
     }
 
@@ -244,6 +294,9 @@ class Choice : Menu_
             if (v !is mvalue()) redraw();
             picked(v);
             return 1;
+
+        case Event.mouseWheel:
+            return wheelStep(fl.core.eventDy());
 
         case Event.focus:
         case Event.unfocus:
@@ -291,6 +344,40 @@ unittest
     auto empty = new Choice(0, 0, 50, 20);
     assert(empty.handle(Event.push) == 0);
     assert(c.handle(Event.enter) == 1);
+
+    // The mouse wheel steps through the pickable items, skipping
+    // inactive ones and stopping at the ends.
+    c.value(0);
+    { import fl.menu_item : menuInactive; c.mode(2, menuInactive); }
+    fl.core.eDy_ = 1;
+    assert(c.handle(Event.mouseWheel) == 1);
+    assert(c.value() == 1);
+    assert(c.handle(Event.mouseWheel) == 1);
+    assert(c.value() == 3); // "Two" is inactive
+    c.handle(Event.mouseWheel);
+    assert(c.value() == 3); // stays on the last item
+    fl.core.eDy_ = -2;
+    c.handle(Event.mouseWheel);
+    assert(c.value() == 0);
+    fl.core.eDy_ = 0;
+
+    // Items inside submenus count too, in the order the dropdown shows
+    // them.
+    auto sub = new Choice(0, 0, 100, 25);
+    sub.add("Built-in/classic", 0, null);
+    sub.add("Built-in/modern", 0, null);
+    sub.add("Saved/mine", 0, null);
+    fl.core.eDy_ = 1;
+    sub.handle(Event.mouseWheel);
+    assert(sub.text() == "classic");
+    sub.handle(Event.mouseWheel);
+    sub.handle(Event.mouseWheel);
+    assert(sub.text() == "mine");
+    fl.core.eDy_ = -1;
+    sub.handle(Event.mouseWheel);
+    assert(sub.text() == "modern");
+    fl.core.eDy_ = 0;
+    destroy(sub);
 
     destroy(empty);
     destroy(c);

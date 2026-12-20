@@ -335,8 +335,8 @@ has. Select the two Value Outputs and the Value Input, and set Step
 with.
 
 The step is also what the mouse wheel changes the bill by: point at the
-bill field and turn the wheel, and the bill goes up or down by 10
-cents a notch (1 cent with Shift, a dollar with Ctrl). The wheel keeps
+bill field and turn the wheel, and the bill goes up or down by a cent
+a notch, 5 cents with Ctrl held. The wheel keeps
 the value within the range, and the range of a Value Input is 0 to 1
 unless you change it, so one notch over a bill of 123.45 would set it
 to 1.00. A typed amount is never limited. To take the upper limit away

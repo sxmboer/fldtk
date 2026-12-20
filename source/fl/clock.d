@@ -48,6 +48,7 @@ import fl.enumerations;
 import fl.widget : Widget;
 import fl.draw;
 import fl.core;
+static import fl.theme;
 
 /// type() of the square (default) clock variant.
 enum ubyte squareClock = 0;
@@ -189,14 +190,27 @@ class ClockOutput : Widget
             endLoop();
         }
 
-        // draw the shadows:
+        // draw the shadows: a theme's lie where its buttons' shadows do,
+        // in its shadow colour on the face.
         if (shadow_)
         {
             Color shadowColor = colorAverage(boxColor, black, 0.5f);
-            pushMatrix();
-            fl_translate(0.60, 0.60);
-            drawHands(shadowColor, shadowColor);
-            popMatrix();
+            double sx = 0.60, sy = 0.60;
+            bool casts = true;
+            if (fl.theme.themeActive())
+            {
+                double dx, dy;
+                casts = fl.theme.shapeShadow(color(), type() != roundClock, dx, dy, shadowColor);
+                sx = dx * 28.0 / (W - 1);
+                sy = dy * 28.0 / (H - 1);
+            }
+            if (casts)
+            {
+                pushMatrix();
+                fl_translate(sx, sy);
+                drawHands(shadowColor, shadowColor);
+                popMatrix();
+            }
         }
 
         // draw the tick marks:

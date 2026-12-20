@@ -40,8 +40,9 @@ From the fldtk folder:
 
     dub build              # the fl.* library -> ./libfldtk.so
     dub build :fluid       # the Fluid editor  -> ./fluid
-    rdmd buildsamples.d    # the demo programs -> ./build/
     dub build :options     # the options program -> ./fldtk-options
+    dub build :themes      # the theme designer -> ./fldtk-themes
+    rdmd buildsamples.d    # the demo programs -> ./build/
     dub run :demo          # the demo programs, then starts build/demo
     dub test               # the library's unit tests
     dub test :fluid        # Fluid's unit tests
@@ -51,8 +52,8 @@ older than the sources it is built from, and does nothing if it is
 already current.
 
 The file names above are the Linux ones; on Windows the outputs are
-fldtk.lib, fluid.exe, build\*.exe (build\demo-launcher.exe for `:demo`)
-and fldtk-options.exe. See the Windows
+fldtk.lib, fluid.exe, build\*.exe (build\demo-launcher.exe for `:demo`),
+fldtk-options.exe and fldtk-themes.exe. See the Windows
 section below.
 
 
@@ -92,7 +93,7 @@ is right: it builds and starts Fluid from the fldtk on code.dlang.org.
 Builds ./fldtk-options, which shows and changes the settings every fldtk
 program reads when it starts, for you or for every user of the computer:
 visible keyboard focus, arrow-key focus, tooltips, dragging text, the
-scheme, the zoom and its display, and on Linux the backend (X11 or
+scheme, the theme, the zoom and its display, and on Linux the backend (X11 or
 Wayland) and the X11 graphics (Xlib or Cairo). The demo program's
 "Runtime Options" button starts it. It also works without a window:
 
@@ -104,12 +105,39 @@ Wayland) and the X11 graphics (Xlib or Cairo). The demo program's
     fldtk-options -h                     # all switches and settings
 
 Your value comes before the system value. For the cursor's blinking,
-scheme, zoom, backend, graphics and bell command an environment variable
-comes before both, for a single run or a script: `FLDTK_CURSOR_BLINK`
-(milliseconds, 0 for a steady cursor), `FLDTK_SCHEME`,
+scheme, theme, zoom, backend, graphics and bell command an environment
+variable comes before both, for a single run or a script:
+`FLDTK_CURSOR_BLINK` (milliseconds, 0 for a steady cursor), `FLDTK_SCHEME`,
+`FLDTK_THEME`,
 `FLDTK_SCALING_FACTOR`, `FLDTK_BACKEND`, `FLDTK_GRAPHICS`,
 `FLDTK_BELL_COMMAND`. The bell command
 is run for every beep, for a computer whose system bell can't sound. Ctrl +/-/0 in any fldtk program store your zoom.
+
+
+## fldtk-themes
+
+    dub build :themes
+
+Builds ./fldtk-themes, the theme designer. Its window takes the theme as
+you edit it. On the left are the parameters: the light angle, shadow
+blur, font family and text colour, focus ring and its colour, background
+and selection colours, and per part (button, field, frame) the colours (the face and borders with
+their opacity), corner radius, relief, bevel edges, press, hover, drop
+shadow and border width; with Link on, a change goes to all three parts.
+On the right is the preview: every state of every part side by side, and
+real widgets and menus to try, with a sample of every box a theme draws:
+buttons (plain, toggle, round, compact toolbar and palette blocks),
+fields, check and radio buttons, a list, tabs, frames and thin boxes.
+Start from a built-in theme, one of yours, a look-alike of a desktop
+(Windows 3.1 to 11, Mac from System 7, Motif, GNOME, KDE, NeXTSTEP,
+BeOS, Amiga and more), a colour palette or a theme like one of FLTK's
+schemes, or from Random; Save writes the theme under its name to your
+`theme.prefs`, where `fldtk-options`, Fluid's Settings, `-theme` and
+`FLDTK_THEME` find it. Copy as D puts the theme on the clipboard as D
+source for a program that calls `theme(t)`. The window is designed in
+Fluid (`source/themes/designer.fl`), generated before every build like
+Fluid's own panels. The demo program's "Theme Designer" button starts
+it.
 
 
 ## Running the tests
@@ -166,10 +194,11 @@ From any folder:
 
     dub run fldtk:demo
 
-builds every demo program, Fluid and fldtk-options, as far as they are
-missing or out of date, and starts the demo program, which starts the
-others from one window. The first run builds them all and takes a few
-minutes; later runs start the demo program almost at once. In the fldtk
+builds every demo program, Fluid, fldtk-options and fldtk-themes, as
+far as they are missing or out of date, and starts the demo program,
+which starts the others from one window. The first run builds them all
+and takes a few minutes; later runs start the demo program almost at
+once. In the fldtk
 folder, `dub run :demo` does the same with that folder's fldtk (see the
 Fluid section for the difference).
 
@@ -449,6 +478,7 @@ exception; see "Cairo and Pango on Windows" below.)
     dub build :fluid       # the Fluid editor  -> .\fluid.exe
     rdmd buildsamples.d    # the demo programs -> .\build\*.exe
     dub build :options     # the options program -> .\fldtk-options.exe
+    dub build :themes      # the theme designer -> .\fldtk-themes.exe
     dub run :demo          # the demo programs, then starts .\build\demo.exe
 
 What differs from Linux:
@@ -799,6 +829,7 @@ shell session with `export DC=ldc2` (or `export DC=gdc`):
     DC=ldc2 dub build :fluid           # Fluid, ./fluid
     DC=ldc2 rdmd buildsamples.d        # the demo programs, ./build/*
     DC=ldc2 dub build :options         # ./fldtk-options
+    DC=ldc2 dub build :themes          # ./fldtk-themes
 
 Without `DC` the same commands use dmd. `rdmd` itself may be dmd's: it
 only runs the build script.
@@ -815,7 +846,7 @@ this rule:
 - Fluid's Run command builds a design with the compiler Fluid itself was
   built with, which is the one its libfldtk.so was built with too.
 - The dub commands (`dub build`, `dub build :fluid`, `dub build
-  :options`) take the compiler from `DC` too: give them the same `DC` as
+  :options`, `dub build :themes`) take the compiler from `DC` too: give them the same `DC` as
   the rest, or export it once.
 - dub.sdl gives LDC and GDC the switch that makes a program use the
   shared D runtime the library uses (`-link-defaultlib-shared`,

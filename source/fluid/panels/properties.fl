@@ -849,6 +849,11 @@ code {private void loadValuesFields(WidgetNode wn)
         minimumVal = pr.minimum(); maximumVal = pr.maximum();
         valueVal = pr.value();
     \}
+    else if (auto po = cast(Positioner) liveW)
+    \{
+        minimumVal = po.xminimum(); maximumVal = po.xmaximum();
+        stepVal = po.xstep();
+    \}
     else if (auto btn = cast(Button) liveW)
         valueVal = btn.value();
 
@@ -875,9 +880,10 @@ code {private void loadValuesFields(WidgetNode wn)
   {
     comment {Fills the Values fields from `wn` and greys out those that mean
 nothing for it, going by the live widget's class: Minimum and Maximum
-for valuators, spinners and progress bars, Step for valuators and
-spinners; Value for those and for buttons and menu items (a button's
-value is its on/off state); Size for sliders.}
+for valuators, spinners, progress bars and positioners (both axes),
+Step for valuators, spinners and positioners; Value for valuators,
+spinners, progress bars, buttons and menu items (a button's value is
+its on/off state); Size for sliders.}
   }
 code {private void loadColorTooltips(WidgetNode wn)
 \{
@@ -1602,13 +1608,14 @@ code {private bool isMenuItemButton(WidgetNode wn)
 private bool hasRange(WidgetNode wn)
 \{
   auto w = shownWidget(wn);
-  return cast(Valuator) w !is null || cast(Spinner) w !is null || cast(Progress) w !is null;
+  return cast(Valuator) w !is null || cast(Spinner) w !is null || cast(Progress) w !is null
+      || cast(Positioner) w !is null;
 \}
 
 private bool hasStep(WidgetNode wn)
 \{
   auto w = shownWidget(wn);
-  return cast(Valuator) w !is null || cast(Spinner) w !is null;
+  return cast(Valuator) w !is null || cast(Spinner) w !is null || cast(Positioner) w !is null;
 \}
 
 private bool isOnOff(WidgetNode wn)
@@ -1618,7 +1625,8 @@ private bool isOnOff(WidgetNode wn)
 
 private bool hasValueField(WidgetNode wn)
 \{
-  return hasRange(wn) || isOnOff(wn);
+  // A positioner's value is a point, which one number can't hold.
+  return (hasRange(wn) && cast(Positioner) shownWidget(wn) is null) || isOnOff(wn);
 \}
 
 private bool hasSliderSize(WidgetNode wn)
@@ -1682,13 +1690,15 @@ code {private bool widgetHasTextStuff(Widget w)
         || cast(MarkdownEditor) w !is null
         || cast(Terminal) w !is null
         || cast(InputChoice) w !is null
-        || cast(Menu_) w !is null;
+        || cast(Menu_) w !is null
+        || cast(Chart) w !is null;
 \}}
   {
     comment {Whether `w` has a text font, size and color of its own, apart from its
 label's: inputs, text displays, value inputs, outputs and sliders,
 spinners, counters, browsers, HTML and Markdown views, Markdown editors
-(a text size only), terminals, input choices and menu widgets.}
+(a text size only), terminals, input choices, menu widgets and charts
+(the values' labels).}
   }
 code {private struct WhenInfo
 \{
@@ -3699,8 +3709,9 @@ foreach (wn; selectedWidgetNodes())
     setSubtype(wn, table, o.value());
     // A `type()` value changes the live canvas widget; a subtype that
     // picks the class (a round Clock) needs the widget made again; a
-    // menu item's kind changes the menu it sits in, and a window's class
-    // shows only in the generated code.
+    // menu item's kind changes the menu it sits in, a colour chooser's
+    // mode() is set on it, and a window's class shows only in the
+    // generated code.
     if (table.storage == SubtypeStorage.typeWord)
       \{
         if (auto liveW = liveTree_.widgetOf.get(wn, null))
@@ -3710,6 +3721,11 @@ foreach (wn; selectedWidgetNodes())
       otherClass ~= wn;
     else if (table.storage == SubtypeStorage.menuItemKind)
       refreshLiveMenuOf(wn);
+    else if (table.storage == SubtypeStorage.mode)
+      \{
+        if (auto cc = cast(ColorChooser) liveTree_.widgetOf.get(wn, null))
+          cc.mode(chosen.value);
+      \}
   \}
 if (otherClass.length && rebuildCb !is null)
   rebuildCb(otherClass);}

@@ -47,6 +47,9 @@ XForms compatibility layer it was written for is not part of fldtk.
 - `svg_gradients`: SVG gradients in bounding-box units, rotated, scaled
   and moved with `gradientTransform`, each labelled with how it should
   look.
+- `drawing_areas`: an OpenGL Window and a Cairo Window placed in Fluid
+  (`drawing_areas.fl`), drawing a triangle and an "X" through the draw
+  callbacks set in their Setup code, and growing with the window.
 - `gl_text`: text in a GL window, through textures or through the
   platform's bitmap fonts (switched while it runs), and rotated text
   drawn both in a plain window and over a GL scene.
@@ -76,27 +79,6 @@ XForms compatibility layer it was written for is not part of fldtk.
   `build/markdown_editor [file.md]`. Designed in Fluid
   (`markdown_editor.fl`): the window, the menus with their shortcuts
   and callbacks, and the functions for the files.
-- `theme_designer`: the seed of the theme designer in
-  `THEMING-ROADMAP.md`. A gallery of mock widgets (buttons, a choice,
-  check and radio buttons, text fields, a slider, a frame) drawn with
-  the roadmap's parametric box primitive, from one `Theme` struct in
-  `theme_render.d`. The controls on the right are bound to that struct:
-  presets (the roadmap's five, approximations of Windows 95 and 11,
-  macOS, GTK, Motif and FLTK's five schemes, and Random, which makes a new
-  theme to start from), light angle (or Follow the sun: from your
-  latitude, longitude and the direction you face, the light follows the
-  real sun and the background takes the sky's colours; Hours ahead shows
-  the rest of the day), shadow blur, focus
-  ring width and relative size (larger or smaller than the box), font and size, the
-  background and selection colours, and per part (button, field, frame)
-  the colours, radius, relief, bevel, edges, press, hover, drop shadow and
-  border width. The top row shows normal, hover, pressed, focus and
-  disabled side by side; the widgets below light up under the pointer,
-  press, toggle and take the focus. Print as D writes the theme to the
-  terminal. The FLTK scheme choice switches the scheme of the controls
-  on the right, to compare an FLTK preset with the real scheme. Designed
-  in Fluid (`theme_designer.fl`); the mock widget
-  classes are in `theme_render.d`.
 - `widget_gallery`: every widget of Fluid's widget bin, in the bin's
   order and in the default scheme, each with its bin icon and name, one
   tab per bin group: the pictures for `docs/TECHNICAL_REFERENCE.md`.

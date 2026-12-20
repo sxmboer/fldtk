@@ -89,12 +89,14 @@ class FormulaInput : Input
     {
         if (event == Event.mouseWheel)
         {
-            // The wheel steps a plain number only: stepping a formula
-            // would replace it by its result plus one.
+            // The wheel steps a plain number only, by one a notch or five
+            // with Ctrl held: stepping a formula would replace it by its
+            // result plus one.
             auto dy = eventDy();
             if (dy != 0 && isPlainNumber(text()))
             {
-                value(value() - dy);
+                immutable f = (eventState() & stateCtrl) ? 5 : 1;
+                value(value() - dy * f);
                 setChanged();
                 doCallback(CallbackReason.changed);
             }

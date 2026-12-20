@@ -64,6 +64,7 @@ import fl.enumerations : Event, Boxtype, Color, Font, Fontsize, When,
     CallbackReason, ArrowType, Orientation, alignLeft, whenChanged,
     whenNotChanged, whenRelease, background2Color, fl_down;
 static import fl.core;
+static import fl.theme;
 import fldraw = fl.draw;
 
 /// Ported from the private Fl_Input_Choice::InputMenuButton nested
@@ -163,7 +164,8 @@ class InputChoice : FlGroup
 
     override void draw()
     {
-        bool schemed = fl.core.scheme() !is null;
+        // A theme draws the menu button as a scheme does.
+        bool schemed = fl.core.scheme() !is null || fl.theme.themeActive();
         Boxtype btype = schemed ? Boxtype.upBox : Boxtype.downBox;
         int dx = fl.core.boxDx(btype);
         int dy = fl.core.boxDy(btype);
@@ -180,6 +182,8 @@ class InputChoice : FlGroup
         }
 
         drawBox(btype, boxColor);
+        // A theme draws the menu button's focus ring over the input.
+        immutable rings = fl.theme.beginChildRings(this);
         drawChild(menu_);
 
         // Vertical divider line under gtk+/gleam/oxy (matches
@@ -187,7 +191,7 @@ class InputChoice : FlGroup
         // shrinks the input's own clip so it doesn't overdraw the
         // divider, matching FLTK's `woff` exactly.
         int woff = 0;
-        if (fl.core.isScheme("gtk+") || fl.core.isScheme("gleam") || fl.core.isScheme("oxy"))
+        if (fl.theme.schemeLook("gtk+") || fl.theme.schemeLook("gleam") || fl.theme.schemeLook("oxy"))
         {
             int x1 = menuX() - dx;
             int y1 = y() + dy;
@@ -204,6 +208,7 @@ class InputChoice : FlGroup
         fldraw.pushClip(inpX(), inpY(), inpW() - woff, inpH());
         drawChild(input_);
         fldraw.popClip();
+        if (rings) fl.theme.endChildRings(this);
 
         drawLabel();
     }

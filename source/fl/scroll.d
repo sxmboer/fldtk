@@ -55,6 +55,7 @@ import fl.scrollbar : Scrollbar;
 import fl.slider : horSlider;
 import fl.rect : Rect;
 import fl.tiled_image : TiledImage;
+import fl.theme : beginChildRings, endChildRings;
 import fldraw = fl.draw;
 
 /// Values for type(); mirrors Fl_Scroll.H's anonymous enum.
@@ -350,11 +351,14 @@ class Scroll : FlGroup
             fldraw.fl_rectf(X, Y, W, H);
         }
 
+        // A theme draws the children's focus rings on top of them all.
+        immutable rings = beginChildRings(this);
         foreach (o; array()[0 .. children() - 2])
         {
             drawChild(o);
             drawOutsideLabel(o);
         }
+        if (rings) endChildRings(this);
 
         fldraw.popClip();
     }

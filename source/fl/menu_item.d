@@ -41,7 +41,7 @@
  *    fl.menu_popup, not here -- see that module and PORTING.md's Menus
  *    rows for the documented simplifications (no real XGrabPointer/
  *    XGrabKeyboard, single content window per cascade level, no tear-
- *    off title windows, no autoscroll for oversized menus).
+ *    off title windows).
  *  - `add()`/`insert()` are NOT ported onto MenuItem itself. FLTK
  *    marks the standalone bare-array `Fl_Menu_Item::add()`/`insert()`
  *    "quite depreciated, should not be used" in its own source comment
@@ -69,6 +69,7 @@ import fl.enumerations : Labeltype, Font, Fontsize, Color, CallbackReason,
 import fldraw = fl.draw;
 static import fl.core;
 static import fl.enumerations;
+static import fl.theme;
 
 /// Fl_Menu_Item's flags: an open bitmask (combine with `|`), so this
 /// follows the established Align/Color/When/Damage convention (alias +
@@ -661,7 +662,13 @@ struct MenuItem
             Color r = style.selectionColor;
             Boxtype b = style.downBox != Boxtype.noBox ? style.downBox : Boxtype.flatBox;
             l.color = fldraw.contrast(cast(Color) labelcolor_, r);
-            if (drawMode == 2) // menu title
+            if (fl.theme.drawMenuHighlight(x + 2, y + 2, w - 4, h - 4, r))
+            {
+                // A theme draws the row or title as a box of its own,
+                // inset from the menu's edges.
+                if (drawMode == 2) { x += 3; w -= 8; }
+            }
+            else if (drawMode == 2) // menu title
             {
                 fldraw.drawBoxAt(b, x, y, w, h, r);
                 x += 3;
@@ -709,7 +716,7 @@ struct MenuItem
             // possibly-customized `m->selection_color()` -- so this uses
             // the same module-level `fl.enumerations.selectionColor`,
             // not `style.selectionColor`).
-            Color checkBase = fl.core.isScheme("gtk+") ? fl.enumerations.selectionColor : labelcolor_;
+            Color checkBase = fl.theme.schemeLook("gtk+") ? fl.enumerations.selectionColor : labelcolor_;
             Color checkColor = fldraw.contrast(checkBase, background2Color);
 
             if (flags & menuRadio)

@@ -37,7 +37,7 @@ configuration "linux-default" {
     // package; the rpath lets the program find it there.
     lflags "-rpath=$$ORIGIN"
     versions "FLDTK_HAVE_CAIRO" "FLDTK_HAVE_PANGO" "FLDTK_HAVE_WAYLAND"
-    libs "X11" "Xft" "Xinerama" "Xrandr" "fontconfig" "Xcursor" "Xfixes" "Xext" "Xi" "GL" "GLU" "z" "cairo" "pangocairo-1.0" "pango-1.0" "gobject-2.0" "glib-2.0" "wayland-client" "wayland-cursor" "xkbcommon" "EGL" "wayland-egl"
+    libs "X11" "Xft" "Xrender" "Xinerama" "Xrandr" "fontconfig" "Xcursor" "Xfixes" "Xext" "Xi" "GL" "GLU" "z" "cairo" "pangocairo-1.0" "pango-1.0" "gobject-2.0" "glib-2.0" "wayland-client" "wayland-cursor" "xkbcommon" "EGL" "wayland-egl"
 }
 
 // The same library without Cairo or Pango support, needing nothing beyond the X11/GL
@@ -50,7 +50,7 @@ configuration "linux-no-cairo" {
     platforms "linux"
     targetType "dynamicLibrary"
     lflags "-rpath=$$ORIGIN"
-    libs "X11" "Xft" "Xinerama" "Xrandr" "fontconfig" "Xcursor" "Xfixes" "Xext" "Xi" "GL" "GLU" "z"
+    libs "X11" "Xft" "Xrender" "Xinerama" "Xrandr" "fontconfig" "Xcursor" "Xfixes" "Xext" "Xi" "GL" "GLU" "z"
 }
 
 
@@ -67,7 +67,7 @@ configuration "linux-release" {
     targetName "fldtk-release"
     targetPath "build/release"
     versions "FLDTK_HAVE_CAIRO" "FLDTK_HAVE_PANGO" "FLDTK_HAVE_WAYLAND"
-    libs "X11" "Xft" "Xinerama" "Xrandr" "fontconfig" "Xcursor" "Xfixes" "Xext" "Xi" "GL" "GLU" "z" "cairo" "pangocairo-1.0" "pango-1.0" "gobject-2.0" "glib-2.0" "wayland-client" "wayland-cursor" "xkbcommon" "EGL" "wayland-egl"
+    libs "X11" "Xft" "Xrender" "Xinerama" "Xrandr" "fontconfig" "Xcursor" "Xfixes" "Xext" "Xi" "GL" "GLU" "z" "cairo" "pangocairo-1.0" "pango-1.0" "gobject-2.0" "glib-2.0" "wayland-client" "wayland-cursor" "xkbcommon" "EGL" "wayland-egl"
 }
 
 // Windows-specific configuration.
@@ -163,14 +163,16 @@ configuration "program" {
     targetType "sourceLibrary"
     excludedSourceFiles "source/fl/*.d"
     versions "FLDTK_HAVE_CAIRO" "FLDTK_HAVE_PANGO" "FLDTK_HAVE_WAYLAND" platform="linux"
-    libs "fldtk" "X11" "Xft" "Xinerama" "Xrandr" "fontconfig" "Xcursor" "Xfixes" "Xext" "Xi" "GL" "GLU" "z" "cairo" "pangocairo-1.0" "pango-1.0" "gobject-2.0" "glib-2.0" "wayland-client" "wayland-cursor" "xkbcommon" "EGL" "wayland-egl" platform="linux"
+    libs "fldtk" "X11" "Xft" "Xrender" "Xinerama" "Xrandr" "fontconfig" "Xcursor" "Xfixes" "Xext" "Xi" "GL" "GLU" "z" "cairo" "pangocairo-1.0" "pango-1.0" "gobject-2.0" "glib-2.0" "wayland-client" "wayland-cursor" "xkbcommon" "EGL" "wayland-egl" platform="linux"
     libs "fldtk" "gdi32" "user32" "kernel32" "msvcrt120" "oldnames" "ole32" "gdiplus" "opengl32" "glu32" "msimg32" "shell32" "comdlg32" "imm32" platform="windows"
     lflags "-L$PACKAGE_DIR" "-rpath=$PACKAGE_DIR" platform="linux"
     lflags "/LIBPATH:$PACKAGE_DIR" platform="windows"
 }
 
-// Fluid and fldtk-options: `dub build :fluid`, `dub build :options`;
-// the demo programs: `dub run :demo` (see source/demo/app.d)
+// Fluid, fldtk-options and fldtk-themes: `dub build :fluid`,
+// `dub build :options`, `dub build :themes`; the demo programs:
+// `dub run :demo` (see source/demo/app.d)
 subPackage "source/fluid"
 subPackage "source/options"
+subPackage "source/themes"
 subPackage "source/demo"

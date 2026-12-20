@@ -6,7 +6,10 @@
  * source/fluid/panels/*.fl. Fluid's own dub.sdl runs it before every
  * build of Fluid (preGenerateCommands), so `dub build fldtk:fluid` and
  * `dub run fldtk:fluid` work on a fresh checkout and from dub's package
- * cache alike; running it by hand is never needed.
+ * cache alike; running it by hand is never needed. Given a folder
+ * (`rdmd buildpanels.d source/themes`), it does the same for that
+ * folder's *.fl, into its generated/ folder: fldtk-themes' dub.sdl runs
+ * it that way.
  *
  * The generated files are not checked in, and Fluid can't be built
  * without them, so they are made by fluid-bootstrap: Fluid's code
@@ -36,14 +39,14 @@ version (Windows)
 else
     enum exeSuffix = "";
 
-int main()
+int main(string[] args)
 {
     // buildNormalizedPath() first: __FILE_FULL_PATH__ keeps a "." segment
     // when the script is run as ./buildpanels.d, and dirName() doesn't
     // collapse it.
     string repoRoot = dirName(buildNormalizedPath(__FILE_FULL_PATH__));
     string fluidDir = buildPath(repoRoot, "source", "fluid");
-    string panelsDir = buildPath(fluidDir, "panels");
+    string panelsDir = args.length > 1 ? absolutePath(args[1]) : buildPath(fluidDir, "panels");
     string genDir = buildPath(panelsDir, "generated");
     string bootstrapBin = buildPath(repoRoot, "fluid-bootstrap" ~ exeSuffix);
 
@@ -69,7 +72,7 @@ int main()
     if (stale.length == 0)
         return 0;
 
-    writeln("buildpanels: generating ", stale.length, " Fluid panel(s) through fluid-bootstrap...");
+    writeln("buildpanels: generating ", stale.length, " file(s) from ", panelsDir, " through fluid-bootstrap...");
     auto pid = spawnProcess(["dub", "build", ":fluid", "--config=bootstrap",
             "--compiler=" ~ environment.get("DC", "dmd")],
         cast(string[string]) null, Config.none, repoRoot);

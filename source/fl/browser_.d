@@ -49,6 +49,7 @@ import fl.scrollbar : Scrollbar;
 import fl.slider : horSlider;
 import fl.enumerations;
 import fl.core;
+static import fl.theme;
 import fldraw = fl.draw;
 import std.uni : sicmp;
 import std.algorithm.comparison : cmp;
@@ -742,8 +743,13 @@ abstract class Browser_ : FlGroup
                     itemDraw(l, X - hposition_, yy + Y, W + hposition_, hh);
                     if (l is selection_ && fl.core.focus() is this)
                     {
-                        drawBox(Boxtype.borderFrame, X, yy + Y, W, hh, color());
-                        drawFocus(Boxtype.noBox, X, yy + Y, W + 1, hh + 1);
+                        // A theme marks the line with its focus ring.
+                        if (!(fl.core.visibleFocus() && visibleFocus()
+                              && fl.theme.drawItemFocus(X, yy + Y, W, hh)))
+                        {
+                            drawBox(Boxtype.borderFrame, X, yy + Y, W, hh, color());
+                            drawFocus(Boxtype.noBox, X, yy + Y, W + 1, hh + 1);
+                        }
                     }
                     int ww = itemWidth(l);
                     if (ww > maxWidth_) { maxWidth_ = ww; maxWidthItem_ = l; }

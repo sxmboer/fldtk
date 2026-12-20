@@ -518,7 +518,7 @@ version (PdfOutput)
     /// selected first. Returns false when cancelled.
     private bool askFormat(int rank, out PageFormat format, ref PageLayout layout, out bool setDefault)
     {
-        import fl.window : Window;
+        import fl.double_window : DoubleWindow;
         import fl.choice : Choice;
         import fl.check_button : CheckButton;
         import fl.return_button : ReturnButton;
@@ -528,7 +528,7 @@ version (PdfOutput)
         import fl.core : wait;
 
         bool accepted = false;
-        auto modal = new Window(510, 90, PdfFileSurface.formatDialogTitle);
+        auto modal = new DoubleWindow(510, 90, PdfFileSurface.formatDialogTitle);
         auto psize = new Choice(140, 10, 110, 30, PdfFileSurface.formatDialogPageSize);
         psize.when(whenChanged);
         foreach (f; menuFormats) psize.add(pageFormats[f].name, 0, null);

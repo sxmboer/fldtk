@@ -22,6 +22,7 @@ import fl.button : Button, toggleButton;
 import fl.rect : Rect;
 import fl.draw;
 import fl.core;
+static import fl.theme;
 
 class LightButton : Button
 {
@@ -42,7 +43,7 @@ class LightButton : Button
 
         // Color of the check mark or radio button (circle).
         Color checkColor = selectionColor();
-        if (fl.core.isScheme("gtk+"))
+        if (fl.theme.schemeLook("gtk+"))
             checkColor = fl.enumerations.selectionColor; // the FL_SELECTION_COLOR constant, not the accessor above
         if (!activeR())
             checkColor = inactive(checkColor);
@@ -107,7 +108,7 @@ class LightButton : Button
             int ww = W / 2 + 1;
             int xx = dx;
             if (w() < ww + 2 * xx) xx = (w() - ww) / 2;
-            if (fl.core.isScheme("plastic"))
+            if (fl.theme.schemeLook("plastic"))
             {
                 col = activeR() ? selectionColor() : inactive(selectionColor());
                 fl_color(value() ? col : colorAverage(col, black, 0.5f));

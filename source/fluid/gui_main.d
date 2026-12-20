@@ -781,6 +781,7 @@ void runEditor(string[] args)
     newWidgetItem("&New/&Valuators/&Counter", "Counter");
     newWidgetItem("&New/&Valuators/&Spinner", "Spinner");
     newWidgetItem("&New/&Valuators/Value O&utput", "ValueOutput");
+    newWidgetItem("&New/&Valuators/&Positioner", "Positioner");
     newWidgetItem("&New/&Text/&Input", "Input");
     newWidgetItem("&New/&Text/&Output", "Output");
     newWidgetItem("&New/&Text/&Float Input", "FloatInput");
@@ -825,6 +826,11 @@ void runEditor(string[] args)
     newWidgetItem("&New/&Other/Cloc&k", "Clock");
     newWidgetItem("&New/&Other/Clock &Output", "ClockOutput");
     newWidgetItem("&New/&Other/Pro&gress", "Progress");
+    newWidgetItem("&New/&Other/Co&lor Chooser", "ColorChooser");
+    newWidgetItem("&New/&Other/T&heme Choice", "ThemeChoice");
+    newWidgetItem("&New/&Other/OpenGL &Window", "GlWindow");
+    newWidgetItem("&New/&Other/&Cairo Window", "CairoWindow");
+    newWidgetItem("&New/&Other/Ch&art", "Chart");
     newNodeItem("&New/&Other/T&imer", "timer");
     {
         // Where the next widget made next to a selected one goes: to its
@@ -1192,7 +1198,7 @@ void runEditor(string[] args)
     // against `fluid.app_prefs.appPrefs` the same way every other
     // persisted UI setting in this app already works. Defaults chosen
     // to tile the same way FLTK's own do, just resized for this
-    // port's own `shelf_`/`widgetBinPanel` dimensions (280x400/599x102
+    // port's own `shelf_`/`widgetBinPanel` dimensions (280x400/623x102
     // here vs FLTK's 300x525/600x102) rather than copying FLTK's
     // literal pixel values verbatim.
     bool shelfVisible = positionWindow(shelf_, "main_window_pos", true, 10, 30);

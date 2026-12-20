@@ -94,6 +94,7 @@ import fluid.window_node : WindowNode, isNestedWindow;
 import fluid.widget_node : WidgetNode;
 import fluid.grid_proxy : GridProxy;
 import fluid.grid_node : GridNode;
+import fluid.group_node : GroupNode;
 import fluid.flex_node : FlexNode;
 import fluid.layout_edit : syncAllLayoutsFromLive, flexInsertChildAt, flexKeyboardMoveChild, gridInsertChildAt,
     gridKeyboardMoveChild, gridChildResized, syncLayoutFromLive;
@@ -1525,13 +1526,18 @@ final class ProjectCanvas : OverlayWindow
             // also always get the real `resize()` even when *resizing* --
             // their own `resize()` overrides always self-layout regardless
             // of this flag, matching FLTK's own forced bracket around
-            // exactly those two node kinds. Everything else (an ordinary
-            // `Group`/`Window`/etc. actually changing size) is gated: real
+            // exactly those two node kinds. So does a widget whose own
+            // children are its parts rather than widgets of the design (a
+            // `ColorChooser`, an `InputChoice`): only a Group or Window
+            // node holds design widgets. Those (an ordinary
+            // `Group`/`Window`/etc. actually changing size) are gated: real
             // `resize()` (the `FlGroup.resize()` cascade) when `allowLayout`
             // is on, `resizeBoundsOnly()` (skip the cascade, matching
             // FLTK's own `Fl_Group_Proxy::resize()` "off" branch
             // calling `Fl_Widget::resize()` instead) when it's off.
-            bool forceRealResize = (dragMode_ & dragMove) != 0
+            bool holdsDesign = cast(GroupNode) o.node !is null
+                || cast(WindowNode) o.node !is null;
+            bool forceRealResize = (dragMode_ & dragMove) != 0 || !holdsDesign
                 || cast(Flex) wgt !is null || cast(Grid) wgt !is null;
             if (allowLayout || forceRealResize)
                 wgt.resize(X, Y, neww, newh);
@@ -2717,3 +2723,63 @@ shared static this()
     nestedWindowFactory = (WindowNode wn, string projectDir) => cast(Widget) new ProjectCanvas(wn, projectDir);
 }
 
+
+unittest
+{
+    // Dragging a widget's corner with Resizing Applies Resizable
+    // Attribute off: a Group's children (widgets of the design) stay
+    // put, but a ColorChooser's own parts follow it, as in the program.
+    import fl.group : FlGroup;
+    import fl.color_chooser : ColorChooser;
+    FlGroup.current(null);
+
+    auto win = new WindowNode();
+    win.typeName = "Window";
+    win.x = 0; win.y = 0; win.w = 400; win.h = 400;
+    win.hasXywh = true;
+
+    auto cc = new WidgetNode();
+    cc.typeName = "ColorChooser";
+    cc.x = 10; cc.y = 10; cc.w = 215; cc.h = 115;
+    cc.hasXywh = true;
+    win.addChild(cc);
+
+    auto grp = new GroupNode();
+    grp.typeName = "Group";
+    grp.x = 10; grp.y = 200; grp.w = 100; grp.h = 100;
+    grp.hasXywh = true;
+    win.addChild(grp);
+    auto inner = new WidgetNode();
+    inner.typeName = "Button";
+    inner.x = 60; inner.y = 250; inner.w = 40; inner.h = 40;
+    inner.hasXywh = true;
+    grp.addChild(inner);
+
+    auto canvas = new ProjectCanvas(win);
+    assert(!canvas.allowLayout);
+
+    void dragCorner(Node n, int brx, int bry)
+    {
+        canvas.selectOnly(n);
+        fl.core.eventX(brx - 1); fl.core.eventY(bry - 1);
+        assert(canvas.handle(Event.push) == 1);
+        fl.core.eventX(brx - 1 + 40); fl.core.eventY(bry - 1 + 20);
+        assert(canvas.handle(Event.drag) == 1);
+        assert(canvas.handle(Event.release) == 1);
+    }
+
+    auto ccW = cast(ColorChooser) canvas.liveTree().widgetOf[cc];
+    auto valueBar = ccW.child(2);           // right of the hue area
+    assert(valueBar.x() == 10 + 135);
+    dragCorner(cc, 10 + 215, 10 + 115);
+    // (the drag snaps to the grid, so the size is roughly 40 x 20 larger)
+    assert(ccW.w() > 215 && ccW.h() > 115);
+    assert(valueBar.x() == 10 + 135 + ccW.w() - 215);  // moved along with the right edge
+
+    auto innerW = canvas.liveTree().widgetOf[inner];
+    dragCorner(grp, 10 + 100, 200 + 100);
+    assert(canvas.liveTree().widgetOf[grp].w() > 100);
+    assert(innerW.x() == 60 && innerW.w() == 40);  // left where it was
+
+    fl.core.eventX(0); fl.core.eventY(0);
+}

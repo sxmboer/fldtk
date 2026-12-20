@@ -334,6 +334,52 @@ perf record -g -o build/perf-xorg-fldtk-xlib.data -p $(pidof Xorg) &   # stop wi
 perf report -i build/perf-fldtk-xlib.data --no-children --sort dso,sym
 ```
 
+### Themes
+
+The same benchmark with a theme (`fl.theme`), which draws every box as a
+cached, antialiased tile with gradients, shadows and rounded corners,
+blended over what is behind it. 10,000 passes, single runs, on the
+machine above, fldtk a dmd debug build, on X11, with each of fldtk's two
+X11 renderers:
+
+```
+time FLDTK_BACKEND=x11 FLDTK_GRAPHICS=xlib build/valuators -theme none --benchmark=10000
+time FLDTK_BACKEND=x11 FLDTK_GRAPHICS=xlib build/valuators -theme modern --benchmark=10000
+time FLDTK_BACKEND=x11 FLDTK_GRAPHICS=xlib build/valuators -theme gold --benchmark=10000
+```
+
+and the same three with `FLDTK_GRAPHICS=cairo`.
+
+| Drawing | Theme | real | user | sys | real per pass |
+|---|---|---|---|---|---|
+| Xlib/Xft | none | 5.8 s | 2.6 s | 0.12 s | 0.58 ms |
+| Xlib/Xft | modern | 18.0 s | 11.6 s | 1.30 s | 1.8 ms |
+| Xlib/Xft | gold (every effect a theme offers) | 18.7 s | 13.3 s | 1.43 s | 1.9 ms |
+| Cairo/Pango | none | 21.7 s | 18.8 s | 0.32 s | 2.2 ms |
+| Cairo/Pango | modern | 32.2 s | 31.6 s | 1.38 s | 3.2 ms |
+| Cairo/Pango | gold | 37.8 s | 34.0 s | 1.31 s | 3.8 ms |
+
+The runs without a theme match the rows of the results above. With
+Xlib/Xft the tiles are blended on the X server with RENDER
+(`fl.xrender`); a theme makes a pass about three times as long, and a
+themed window drawn with Xlib/Xft is still faster than an unthemed one
+drawn with Cairo/Pango.
+
+Without RENDER (an X server lacking the extension, or `renderUsable()`
+in `fl.draw` made to return false), fldtk blends each tile by reading
+the window back with `XGetImage`, blending and writing it again. The
+same run with Modern then takes 24 min 38 s (real; user 1 min 39 s,
+sys 41 s), about 80 times as long: every read waits for the X server
+to finish all drawing before it, some 40 times a pass, so the program
+spends nearly all of the run waiting. With Cairo/Pango, Modern adds about half to a
+pass and gold about three quarters, nearly all of it the program's own
+CPU time (`user`). Each box is rendered once and then taken from the
+cache, so with either renderer that time goes mostly into putting the
+cached tiles on the window (not yet confirmed with `perf`); with Xlib/Xft
+each tile's pixels are sent to the X server on every draw. A
+3,000-pass run with gold and Cairo/Pango takes 11.4 s, the same time per
+pass.
+
 ### Changes to FLTK's `test/valuators.fl`
 
 `benchmarks/valuators-fltk.fl` is FLTK's `test/valuators.fl` (last

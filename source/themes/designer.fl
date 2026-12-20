@@ -1,0 +1,819 @@
+# data file for fldtk fluid (Fast Light User Interface Designer)
+version 1.0000
+dub_header 1
+comment {fldtk-themes: designs a theme and saves it in theme.prefs. The
+window takes the theme as it is edited: the parameters on the left are
+bound to the theme being designed (support.d); the preview on the right
+shows every state of every part, and real widgets and menus to try.}
+  {
+  }
+code {import support;}
+  {
+  }
+Function {}
+  {
+    open
+  }
+  {
+    code theme(designed);
+      {
+      }
+    Window win
+      {
+        label {Theme designer}
+        xywh {100 100 1000 765}
+        type Double
+      }
+      {
+        MenuBar {}
+          {
+            xywh {0 0 1000 25}
+          }
+          {
+            Submenu {}
+              {
+                label {&Theme}
+              }
+              {
+                MenuItem {}
+                  {
+                    label {&Random}
+                    callback {randomize(nameInput);}
+                    shortcut {0x40072}
+                  }
+                MenuItem {}
+                  {
+                    label {&Save}
+                    callback {saveDesigned(nameInput, startChoice);}
+                    shortcut {0x40073}
+                  }
+                MenuItem {}
+                  {
+                    label {&Copy as D}
+                    callback {copyAsD();}
+                    shortcut {0x50063}
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {&Quit}
+                    callback {win.hide();}
+                    shortcut {0x40071}
+                  }
+              }
+            Submenu {}
+              {
+                label {&Sample}
+              }
+              {
+                MenuItem {}
+                  {
+                    label {Checked item}
+                    value {1}
+                    type Toggle
+                  }
+                MenuItem {}
+                  {
+                    label {Unchecked item}
+                    type Toggle
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {Radio one}
+                    value {1}
+                    type Radio
+                  }
+                MenuItem {}
+                  {
+                    label {Radio two}
+                    type Radio
+                    divider
+                  }
+                MenuItem {}
+                  {
+                    label {Inactive item}
+                    deactivate
+                  }
+                Submenu {}
+                  {
+                    label {More}
+                  }
+                  {
+                    MenuItem {}
+                      {
+                        label {Item in a submenu}
+                      }
+                  }
+              }
+          }
+        Box {}
+          {
+            label {Parameters}
+            xywh {15 32 455 26}
+            labelfont 1
+            labelsize 16
+            align 20
+          }
+        Choice startChoice
+          {
+            label {Start from:}
+            xywh {15 80 150 25}
+            labelsize 12
+            textsize 12
+            align 5
+            tooltip {A built-in theme, one you saved, or a look-alike of a desktop to start from}
+          }
+          {
+          }
+        Button {}
+          {
+            label {Random}
+            callback {randomize(nameInput);}
+            xywh {175 80 75 25}
+            labelsize 12
+            tooltip {A new random theme to start from}
+          }
+        Input nameInput
+          {
+            label {Name:}
+            xywh {260 80 135 25}
+            labelsize 12
+            textsize 12
+            align 5
+            setup {fillStart(startChoice, o, "Built-in/modern");}
+            tooltip {The name to save the theme under}
+          }
+        Button {}
+          {
+            label {Save}
+            callback {saveDesigned(nameInput, startChoice);}
+            xywh {405 80 65 25}
+            labelsize 12
+            tooltip {Saves the theme in theme.prefs under its name}
+          }
+        Box {}
+          {
+            label {Whole theme}
+            xywh {15 115 455 20}
+            labelfont 1
+            align 20
+          }
+        Dial {}
+          {
+            label {Light}
+            callback {themeChanged();}
+            xywh {25 143 56 56}
+            labelsize 12
+            minimum {-180}
+            maximum {180}
+            step {1}
+            setup {o.angles(0, 360); // -180 and 180 at the bottom, 0 at the top}
+            tooltip {Where the light comes from: the top at 0, the right at 90, the left at -90}
+            bind {designed.lightAngle}
+          }
+        ValueSlider {}
+          {
+            label {Shadow blur:}
+            callback {themeChanged();}
+            xywh {100 155 222 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {12}
+            step {0.5}
+            align 5
+            type Horizontal
+            bind {designed.blur}
+          }
+        Button {}
+          {
+            label {Background:}
+            callback {pickColor(o, () { themeChanged(); });}
+            xywh {334 155 64 22}
+            labelsize 12
+            class Swatch
+            setup {o.target = &designed.background;}
+          }
+        Button {}
+          {
+            label {Selection:}
+            callback {pickColor(o, () { themeChanged(); });}
+            xywh {406 155 64 22}
+            labelsize 12
+            class Swatch
+            setup {o.target = &designed.selection;}
+            tooltip {Selected text and lines, check marks and slider fills}
+          }
+        Choice {}
+          {
+            label {Font:}
+            xywh {140 187 228 22}
+            labelsize 12
+            textsize 12
+            class FontChoice
+            tooltip {The font of the labels and text; Default is the system's own}
+          }
+          {
+          }
+        Button {}
+          {
+            label {Text:}
+            callback {pickColor(o, () { themeChanged(); });}
+            xywh {406 187 64 22}
+            labelsize 12
+            align 4
+            class Swatch
+            setup {o.target = &designed.text;}
+            tooltip {The colour of labels and text, on the background and in every part}
+          }
+        ValueSlider {}
+          {
+            label {Focus ring width:}
+            callback {themeChanged();}
+            xywh {15 232 184 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {4}
+            step {0.5}
+            align 5
+            type Horizontal
+            bind {designed.focusWidth}
+          }
+        ValueSlider {}
+          {
+            label {Focus ring size:}
+            callback {themeChanged();}
+            xywh {211 232 183 22}
+            labelsize 12
+            textsize 12
+            minimum {-8}
+            maximum {4}
+            step {0.5}
+            align 5
+            type Horizontal
+            tooltip {Size of the focus ring relative to the box, in px per side: positive larger than the box, negative smaller}
+            bind {designed.focusSize}
+          }
+        Button {}
+          {
+            label {Focus ring:}
+            callback {pickColor(o, () { themeChanged(); });}
+            xywh {406 232 64 22}
+            labelsize 12
+            class Swatch
+            setup {o.target = &designed.focusColor; o.alpha = true;}
+            tooltip {The focus ring's colour and opacity}
+          }
+        Box {}
+          {
+            label {Parts}
+            xywh {15 269 455 20}
+            labelfont 1
+            align 20
+          }
+        Choice {}
+          {
+            label {Part:}
+            callback {selectPart(o.value());}
+            xywh {15 307 90 25}
+            labelsize 12
+            textsize 12
+            align 5
+            tooltip {The part the controls below edit}
+            bind {part}
+          }
+          {
+            MenuItem {}
+              {
+                label {Button}
+              }
+            MenuItem {}
+              {
+                label {Field}
+              }
+            MenuItem {}
+              {
+                label {Frame}
+              }
+          }
+        LightButton {}
+          {
+            label {Link}
+            xywh {110 307 55 25}
+            labelsize 12
+            tooltip {On: a parameter you change is set in all three parts}
+            bind {linked}
+          }
+        Button {}
+          {
+            label {Face:}
+            callback {pickColor(o, () { partEdited(); });}
+            xywh {175 309 90 22}
+            labelsize 12
+            class Swatch
+            setup {o.target = &edit.face; o.alpha = true;}
+          }
+        Button {}
+          {
+            label {Border:}
+            callback {pickColor(o, () { partEdited(); });}
+            xywh {275 309 90 22}
+            labelsize 12
+            class Swatch
+            setup {o.target = &edit.border; o.alpha = true;}
+          }
+        Button {}
+          {
+            label {Hover border:}
+            callback {pickColor(o, () { partEdited(); });}
+            xywh {375 309 95 22}
+            labelsize 12
+            class Swatch
+            setup {o.target = &edit.hoverBorder; o.alpha = true;}
+          }
+        ValueSlider {}
+          {
+            label {Radius:}
+            callback {partEdited();}
+            xywh {15 357 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {30}
+            step {1}
+            align 5
+            type Horizontal
+            bind {edit.radius}
+          }
+        ValueSlider {}
+          {
+            label {Relief:}
+            callback {partEdited();}
+            xywh {250 357 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {0.5}
+            step {0.01}
+            align 5
+            type Horizontal
+            tooltip {How far the face's gradient runs toward white and black}
+            bind {edit.relief}
+          }
+        ValueSlider {}
+          {
+            label {Bevel:}
+            callback {partEdited();}
+            xywh {15 402 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {4}
+            step {0.5}
+            align 5
+            type Horizontal
+            tooltip {Width of the highlight and shadow edges}
+            bind {edit.bevel}
+          }
+        ValueSlider {}
+          {
+            label {Light:}
+            callback {partEdited();}
+            xywh {250 402 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {1}
+            step {0.01}
+            align 5
+            type Horizontal
+            tooltip {Strength of the highlight edge}
+            bind {edit.light}
+          }
+        ValueSlider {}
+          {
+            label {Dark:}
+            callback {partEdited();}
+            xywh {15 447 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {1}
+            step {0.01}
+            align 5
+            type Horizontal
+            tooltip {Strength of the shadow edge}
+            bind {edit.dark}
+          }
+        ValueSlider {}
+          {
+            label {Press:}
+            callback {partEdited();}
+            xywh {250 447 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {0.5}
+            step {0.01}
+            align 5
+            type Horizontal
+            tooltip {How much the face darkens when pressed}
+            bind {edit.press}
+          }
+        ValueSlider {}
+          {
+            label {Hover:}
+            callback {partEdited();}
+            xywh {15 492 220 22}
+            labelsize 12
+            textsize 12
+            minimum {-0.3}
+            maximum {0.3}
+            step {0.01}
+            align 5
+            type Horizontal
+            tooltip {How much the face lightens under the pointer; below 0 it darkens}
+            bind {edit.hover}
+          }
+        ValueSlider {}
+          {
+            label {Border width:}
+            callback {partEdited();}
+            xywh {250 492 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {4}
+            step {0.5}
+            align 5
+            type Horizontal
+            bind {edit.borderWidth}
+          }
+        ValueSlider {}
+          {
+            label {Drop:}
+            callback {partEdited();}
+            xywh {15 537 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {8}
+            step {0.5}
+            align 5
+            type Horizontal
+            tooltip {How far the shadow falls, away from the light}
+            bind {edit.drop}
+          }
+        ValueSlider {}
+          {
+            label {Drop alpha:}
+            callback {partEdited();}
+            xywh {250 537 220 22}
+            labelsize 12
+            textsize 12
+            minimum {0}
+            maximum {1}
+            step {0.01}
+            align 5
+            type Horizontal
+            tooltip {How dark the shadow is}
+            bind {edit.dropAlpha}
+          }
+        Button {}
+          {
+            label {Copy as D}
+            callback {copyAsD();}
+            xywh {15 582 100 25}
+            labelsize 12
+            tooltip {Copies the theme as D source, for a program that calls theme(t)}
+          }
+        Box {}
+          {
+            xywh {487 35 2 715}
+            box FLAT_BOX
+            color 39
+          }
+        Box {}
+          {
+            label {Preview}
+            xywh {505 32 480 26}
+            labelfont 1
+            labelsize 16
+            align 20
+          }
+        Box {}
+          {
+            label {Every state}
+            xywh {505 65 480 20}
+            labelfont 1
+            align 20
+          }
+        Box {}
+          {
+            xywh {505 88 480 150}
+            labelsize 12
+            class StateStrip
+          }
+        Box {}
+          {
+            label {Try them}
+            xywh {505 250 480 20}
+            labelfont 1
+            align 20
+          }
+        Button {}
+          {
+            label {OK}
+            xywh {505 277 90 30}
+          }
+        Button {}
+          {
+            label {Cancel}
+            xywh {602 277 90 30}
+          }
+        Button {}
+          {
+            label {Inactive}
+            xywh {699 277 90 30}
+            deactivate
+          }
+        Button {}
+          {
+            label {Toggle}
+            xywh {796 277 90 30}
+            value {1}
+            type Toggle
+            tooltip {A toggle button, held down}
+          }
+        Button {}
+          {
+            label {Round}
+            xywh {893 277 92 30}
+            box ROUND_UP_BOX
+          }
+        CheckButton {}
+          {
+            label {Check me}
+            xywh {505 317 140 25}
+            value {1}
+          }
+        CheckButton {}
+          {
+            label {Inactive}
+            xywh {650 317 140 25}
+            value {1}
+            deactivate
+          }
+        LightButton {}
+          {
+            label {Light}
+            xywh {795 317 100 25}
+          }
+        Group {}
+          {
+            label {Toolbar:}
+            xywh {505 372 150 30}
+            align 5
+            tooltip {Compact buttons joined into one bar}
+          }
+          {
+            Button {}
+              {
+                label {B}
+                xywh {505 372 30 30}
+                box THIN_UP_BOX
+                value {1}
+                compact {1}
+                type Toggle
+              }
+            Button {}
+              {
+                label {I}
+                xywh {535 372 30 30}
+                box THIN_UP_BOX
+                compact {1}
+                type Toggle
+              }
+            Button {}
+              {
+                label {U}
+                xywh {565 372 30 30}
+                box THIN_UP_BOX
+                compact {1}
+                type Toggle
+              }
+            Button {}
+              {
+                label {S}
+                xywh {595 372 30 30}
+                box THIN_UP_BOX
+                compact {1}
+                type Toggle
+              }
+            Button {}
+              {
+                label {X}
+                xywh {625 372 30 30}
+                box THIN_UP_BOX
+                compact {1}
+              }
+          }
+        Group {}
+          {
+            label {Palette:}
+            xywh {670 372 72 48}
+            align 5
+            tooltip {Compact buttons joined into one block}
+          }
+          {
+            Button {}
+              {
+                label {1}
+                xywh {670 372 24 24}
+                box THIN_UP_BOX
+                labelsize 11
+                compact {1}
+              }
+            Button {}
+              {
+                label {2}
+                xywh {694 372 24 24}
+                box THIN_UP_BOX
+                labelsize 11
+                compact {1}
+              }
+            Button {}
+              {
+                label {3}
+                xywh {718 372 24 24}
+                box THIN_UP_BOX
+                labelsize 11
+                compact {1}
+              }
+            Button {}
+              {
+                label {4}
+                xywh {670 396 24 24}
+                box THIN_UP_BOX
+                labelsize 11
+                compact {1}
+              }
+            Button {}
+              {
+                label {5}
+                xywh {694 396 24 24}
+                box THIN_UP_BOX
+                labelsize 11
+                compact {1}
+              }
+            Button {}
+              {
+                label {6}
+                xywh {718 396 24 24}
+                box THIN_UP_BOX
+                labelsize 11
+                compact {1}
+              }
+          }
+        Spinner {}
+          {
+            label {Count:}
+            xywh {760 372 80 28}
+            value {3}
+            align 5
+          }
+        Box {}
+          {
+            label {Thin box}
+            xywh {855 372 130 28}
+            box THIN_DOWN_BOX
+            align 5
+            tooltip {A thin sunken box}
+          }
+        Group {}
+          {
+            label {Options}
+            xywh {505 440 480 120}
+            box UP_BOX
+            align 5
+          }
+          {
+            RoundButton {}
+              {
+                label {Small}
+                xywh {520 450 100 25}
+                type Radio
+              }
+            RoundButton {}
+              {
+                label {Medium}
+                xywh {520 477 100 25}
+                value {1}
+                type Radio
+              }
+            RoundButton {}
+              {
+                label {Large}
+                xywh {520 504 100 25}
+                type Radio
+              }
+            FileInput {}
+              {
+                label {Path:}
+                xywh {635 458 170 35}
+                align 5
+                setup {o.value("/home/you/folder");}
+              }
+            Clock {}
+              {
+                xywh {870 450 100 100}
+                selection_color 32
+                tooltip {A clock: its hands cast the theme's shadow}
+              }
+            Button {}
+              {
+                label {Apply}
+                xywh {710 515 95 30}
+              }
+          }
+        Tabs {}
+          {
+            xywh {505 580 480 170}
+          }
+          {
+            Group {}
+              {
+                label {List}
+                xywh {505 605 480 145}
+              }
+              {
+                Browser {}
+                  {
+                    xywh {515 615 460 125}
+                    textsize 12
+                    type Multi
+                    setup
+                      {
+foreach (n; ["Apples", "Bananas", "Cherries", "Dates", "Elderberries", "Figs", "Grapes", "Kiwis", "Lemons", "Mangoes", "Oranges", "Pears"]) o.add(n);
+            o.select(3); o.select(5);
+                      }
+                  }
+              }
+            Group {}
+              {
+                label {Frames}
+                xywh {505 605 480 145}
+                hide
+              }
+              {
+                Box {}
+                  {
+                    label {Up frame}
+                    xywh {515 625 108 40}
+                    box UP_FRAME
+                    labelsize 12
+                  }
+                Box {}
+                  {
+                    label {Down frame}
+                    xywh {632 625 108 40}
+                    box DOWN_FRAME
+                    labelsize 12
+                  }
+                Box {}
+                  {
+                    label {Thin up frame}
+                    xywh {749 625 108 40}
+                    box THIN_UP_FRAME
+                    labelsize 12
+                  }
+                Box {}
+                  {
+                    label {Thin down frame}
+                    xywh {866 625 108 40}
+                    box THIN_DOWN_FRAME
+                    labelsize 12
+                  }
+                Group {}
+                  {
+                    label {Sunken group}
+                    xywh {515 685 225 50}
+                    box DOWN_BOX
+                    labelsize 12
+                    align 21
+                  }
+                  {
+                  }
+                Box {}
+                  {
+                    label {Thin up box}
+                    xywh {750 685 225 50}
+                    box THIN_UP_BOX
+                    labelsize 12
+                  }
+              }
+          }
+      }
+  }

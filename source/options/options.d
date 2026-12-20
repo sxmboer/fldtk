@@ -2,7 +2,7 @@
  * fldtk-options: shows and changes the settings every fldtk program
  * reads when it starts, for this user or for every user of the computer:
  * the on/off options (`fl.core.Option`) and the cursor's blinking, scheme,
- * zoom, display backend, graphics and bell command
+ * theme, zoom, display backend, graphics and bell command
  * (`fl.core.startupSetting()`).
  *
  * Build: dub build :options        (puts ./fldtk-options in the repo root)
@@ -10,8 +10,8 @@
  * Each setting has a "System" and a "User" value, either one of its
  * choices or "default". A program takes the user value if there is one,
  * otherwise the system value, otherwise the default. For the blinking,
- * scheme, zoom, backend, graphics and bell an environment variable
- * (`FLDTK_CURSOR_BLINK`, `FLDTK_SCHEME`, `FLDTK_SCALING_FACTOR`,
+ * scheme, theme, zoom, backend, graphics and bell an environment variable
+ * (`FLDTK_CURSOR_BLINK`, `FLDTK_SCHEME`, `FLDTK_THEME`, `FLDTK_SCALING_FACTOR`,
  * `FLDTK_BACKEND`, `FLDTK_GRAPHICS`, `FLDTK_BELL_COMMAND`) comes before both, for a
  * single run or a script. The bell command is free text, typed in. Ctrl +/-/0 in any fldtk program
  * store the user's zoom.
@@ -33,7 +33,6 @@ import fl;
 import std.stdio : writefln, writeln, stderr;
 import std.string : toLower, indexOf;
 import std.uni : icmp;
-import std.functional : toDelegate;
 import std.conv : to;
 
 /// One setting as fldtk-options shows it.
@@ -108,11 +107,21 @@ Entry[] makeEntries()
         ["0", "300", "400", "530", "700", "1000"], "530 ms", "FLDTK_CURSOR_BLINK");
 
     e ~= Entry("Appearance", "scheme", "Scheme", "Scheme",
-        "The look of programs that don't choose a scheme themselves.",
+        "Deprecated: the look of programs that don't choose a scheme themselves.",
         "The scheme gives buttons, boxes and sliders their look. A program "
-        ~ "that sets its own scheme keeps it.",
+        ~ "that sets its own scheme keeps it. A theme, when one is set, is "
+        ~ "drawn instead. Deprecated: this setting and every scheme but base "
+        ~ "will be removed in a coming release; choose a theme instead.",
         ["base", "plastic", "gtk+", "gleam", "oxy"],
         ["base", "plastic", "gtk+", "gleam", "oxy"], "base", "FLDTK_SCHEME");
+    e ~= Entry("", "theme", "Theme", "Theme",
+        "The theme of programs that don't choose a scheme or theme themselves.",
+        "A theme draws buttons, fields and panels and sets the colours, in "
+        ~ "place of the scheme. A program that sets its own scheme or theme "
+        ~ "keeps its look. Themes of your own, in theme.prefs next to this "
+        ~ "program's settings, are listed after the built-in ones.",
+        ["none", "classic", "modern", "dark", "flat"] ~ userThemeNames(),
+        ["none", "classic", "modern", "dark", "flat"] ~ userThemeNames(), "none", "FLDTK_THEME");
     string[] zl, zv;
     foreach (f; zoomSteps)
     {
@@ -319,6 +328,8 @@ void printUsage(string app)
     writeln("  -f  don't report missing permission to write a settings file");
     writeln("  -v, --verbose  say what was done");
     writeln("  -h[name], --help [name]  this text, or more about one setting");
+    writeln("      Long forms: --system=name[=value], --user=name[=value],");
+    writeln("      --list=all|system|user, --force, --info=name");
     writeln();
     writeln("Settings (names are not case sensitive):");
     foreach (ref e; entries)
@@ -423,48 +434,87 @@ void handleSetting(Context ctx, string arg)
     }
 }
 
-/// `fl.core.args()` handler for fldtk-options' own switches; the
-/// standard ones (`-scheme`, `-geometry`, ...) are left to `args()`.
-int handleArg(string[] argv, ref int i)
+/// The short switches, in the long spelling `getopt()` reads: `-Sname`
+/// and `-Uname` are `--system=name` and `--user=name`, `-L`/`-LS`/`-LU`
+/// are `--list`, `--list=system`/`user`, `-hname` and `--help name` are
+/// `--info=name`.
+string[] longSpellings(string[] argv)
 {
+    import std.algorithm : startsWith;
+    string[] r = argv.length ? [argv[0]] : [];
+    for (size_t i = 1; i < argv.length; i++)
+    {
+        string a = argv[i];
+        if (a == "-L") r ~= "--list=all";
+        else if (a == "-LS") r ~= "--list=system";
+        else if (a == "-LU") r ~= "--list=user";
+        else if (a == "-f") r ~= "--force";
+        else if (a == "-v") r ~= "--verbose";
+        else if (a.length > 2 && a.startsWith("-S")) r ~= "--system=" ~ a[2 .. $];
+        else if (a.length > 2 && a.startsWith("-U")) r ~= "--user=" ~ a[2 .. $];
+        else if (a.length > 2 && a.startsWith("-h")) r ~= "--info=" ~ a[2 .. $];
+        else if (a == "--help" && i + 1 < argv.length && argv[i + 1].length
+            && argv[i + 1][0] != '-')
+            r ~= "--info=" ~ argv[++i];
+        else r ~= a;
+    }
+    return r;
+}
+
+/// Reads fldtk-options' own switches and does what they ask; the standard
+/// ones (`-scheme`, `-geometry`, ...) stay in `args` for the window.
+/// Returns false after an error.
+bool parseSwitches(ref string[] args)
+{
+    import std.getopt : getopt, config, GetOptException;
     import std.path : baseName;
 
-    string a = argv[i];
-    string app = baseName(argv[0]);
-    if (a == "--help" || a == "-h")
+    string app = args.length ? baseName(args[0]) : "fldtk-options";
+    args = longSpellings(args);
+    string[] system, user, info;
+    string list;
+    try
     {
-        i++;
-        if (a == "--help" && i < argv.length && argv[i].length && argv[i][0] != '-')
-            printInfo(argv[i++]);
-        else
+        // verbose and force come first: getopt reads the options in this
+        // order, so they are set before any value is changed.
+        auto r = getopt(args, config.passThrough,
+            "verbose", "say what was done", &verbose,
+            "force", "don't report missing permission to write a settings file", &forceWrite,
+            "system", "name[=value]: change or print a value for every user", &system,
+            "user", "name[=value]: change or print a value for this user", &user,
+            "list", "all, system or user: list the values", &list,
+            "info", "name: more about one setting", &info);
+        if (r.helpWanted)
+        {
             printUsage(app);
-        batchMode = true;
-        return 1;
+            batchMode = true;
+            return true;
+        }
     }
-    if (a.length > 2 && a[0 .. 2] == "-h")
+    catch (GetOptException e)
     {
-        i++;
-        printInfo(a[2 .. $]);
-        batchMode = true;
-        return 1;
+        stderr.writefln("%s; -h lists the switches.", e.msg);
+        return false;
     }
-    if (a == "-v" || a == "--verbose") { i++; verbose = true; return 1; }
-    if (a == "-f") { i++; forceWrite = true; return 1; }
-    if (a == "-L" || a == "-LS" || a == "-LU")
+    // Changes first, so a list shows the new values.
+    foreach (v; system) handleSetting(Context.system, v);
+    foreach (v; user) handleSetting(Context.user, v);
+    foreach (n; info) printInfo(n);
+    if (list.length)
     {
-        i++;
-        listValues(a.length > 2 ? a[2] : 0);
-        batchMode = true;
-        return 1;
+        switch (list)
+        {
+        case "all": listValues(0); break;
+        case "system": listValues('S'); break;
+        case "user": listValues('U'); break;
+        default:
+            stderr.writefln("Unknown list \"%s\"; use all, system or user.", list);
+            return false;
+        }
     }
-    if (a.length > 2 && (a[0 .. 2] == "-S" || a[0 .. 2] == "-U"))
-    {
-        i++;
-        handleSetting(a[1] == 'S' ? Context.system : Context.user, a[2 .. $]);
+    if (info.length || list.length || system.length || user.length)
         batchMode = true;
-        return 1;
-    }
-    return 0;
+    return true;
 }
 
 // ---- the window --------------------------------------------------------
@@ -681,10 +731,12 @@ Window buildWindow()
 int main(string[] args)
 {
     entries = makeEntries();
+    if (!parseSwitches(args)) return 1;
     int i;
-    if (fl.core.args(args, i, toDelegate(&handleArg)) < args.length)
+    if (fl.core.args(args, i) < args.length)
     {
-        stderr.writefln("Unknown switch \"%s\"; -h lists the switches.", args[i]);
+        stderr.writefln("Unknown switch \"%s\"; -h lists the switches.",
+            i < args.length ? args[i] : "");
         return 1;
     }
     if (batchMode) return exitStatus;

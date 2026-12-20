@@ -9,12 +9,11 @@
 //    bundle branch). The CMAKE_INTDIR (Visual Studio/Xcode multi-config build
 //    type subdirectory) handling is dropped too -- this project builds
 //    with dub, which has no equivalent concept.
-//  - Fl_Terminal, Fl_Menu_Button, Fl_Scheme_Choice have no fldtk
-//    equivalent yet (no menu subsystem, no terminal widget -- see
-//    PORTING.md); Terminal/MenuButton/SchemeChoice below reuse the
-//    names already established by source/examples/simple_terminal.d,
-//    source/examples/howto_menu_with_images.d, and
-//    source/test/boxtype.d respectively. Terminal.historyLines()/
+//  - Fl_Terminal and Fl_Menu_Button are Terminal and MenuButton,
+//    the names already established by source/examples/simple_terminal.d
+//    and source/examples/howto_menu_with_images.d. The look is picked
+//    with a ThemeChoice (fl.theme_choice), which sets the theme of
+//    every window. Terminal.historyLines()/
 //    displayRows()/displayColumns()/textsize() are new invented methods
 //    (camelCase of FLTK's history_lines()/display_rows()/
 //    display_columns()/textsize()) following the same convention.
@@ -57,7 +56,7 @@ enum int TTY_H = 200;
 DoubleWindow form;
 FlGroup demogrp;
 Terminal tty;
-SchemeChoice schemeChoice;
+ThemeChoice themeChoice;
 Button[9] but;
 Button exitButton;
 Button backButton; // back to the menu above; inactive on the main menu
@@ -65,7 +64,7 @@ Button backButton; // back to the menu above; inactive on the main menu
 // Global path variables.
 string appPath;     // directory of all demo binaries
 string fluidPath;   // binary directory of fluid
-string optionsPath; // binary directory of fldtk-options
+string optionsPath; // binary directory of fldtk-options and fldtk-themes
 string dataPath;    // working directory of all demos
 
 version (Windows)
@@ -124,8 +123,8 @@ void createTheForms()
     obj = new Box(Boxtype.engravedBox, 10, 65, 330, 330, null);
     obj.color(gray - 8);
 
-    schemeChoice = new SchemeChoice(90, 405, 100, 25, "Scheme:");
-    schemeChoice.labelfont(helveticaBold);
+    themeChoice = new ThemeChoice(90, 405, 100, 25, "Theme:");
+    themeChoice.labelfont(helveticaBold);
 
     backButton = new Button(210, 405, 60, 25, "Back");
     backButton.callback((w) { doback(w); });
@@ -360,10 +359,11 @@ void dobut(int arg)
     }
 
     // select application path: either app_path, fluid_path, or options_path
+    // (fldtk-options and fldtk-themes)
     string path = appPath;
     if (cmdbuf.startsWith("fluid"))
         path = fluidPath;
-    else if (cmdbuf.startsWith("fldtk-options"))
+    else if (cmdbuf.startsWith("fldtk-"))
         path = optionsPath;
 
     // format commandline with optional parameters
@@ -464,7 +464,7 @@ void main(string[] args)
     // construct app_path for all executable files
     appPath = fixPath(filenameAbsolute(args[0]));
 
-    // fluid's/fldtk-options' paths are relative to app_path -- just the
+    // fluid's, fldtk-options' and fldtk-themes' paths are relative to app_path -- just the
     // parent directory (no CMAKE_INTDIR build-type subdirectory to strip,
     // see the file header note)
     fluidPath = fixPath(appPath);   // remove folder name ("test")

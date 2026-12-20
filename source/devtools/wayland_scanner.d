@@ -278,25 +278,29 @@ string summaryComment(string s, string indent)
 
 int main(string[] args)
 {
+    import std.getopt : getopt, defaultGetoptPrinter, GetOptException;
+    enum usage = "usage: rdmd source/devtools/wayland_scanner.d [--core] [--import <module>]... <protocol.xml> <module name> <output.d>";
     bool core = false;
     string[] imports;
-    for (;;)
+    try
     {
-        if (args.length > 1 && args[1] == "--core")
+        auto info = getopt(args,
+            "core", "the core protocol (wayland.xml)", &core,
+            "import", "a module the generated one imports; may be repeated", &imports);
+        if (info.helpWanted)
         {
-            core = true;
-            args = args[0] ~ args[2 .. $];
+            defaultGetoptPrinter(usage, info.options);
+            return 0;
         }
-        else if (args.length > 2 && args[1] == "--import")
-        {
-            imports ~= args[2];
-            args = args[0] ~ args[3 .. $];
-        }
-        else break;
+    }
+    catch (GetOptException e)
+    {
+        stderr.writeln("wayland_scanner: ", e.msg);
+        return 1;
     }
     if (args.length != 4)
     {
-        stderr.writeln("usage: rdmd source/devtools/wayland_scanner.d [--core] [--import <module>]... <protocol.xml> <module name> <output.d>");
+        stderr.writeln(usage);
         return 1;
     }
     string xmlPath = args[1], moduleName = args[2], outPath = args[3];

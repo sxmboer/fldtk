@@ -13,6 +13,12 @@ import fl.enumerations : Event;
 static import fl.core;
 import fl.scheme;
 
+/**
+ * A choice listing the schemes; picking one switches the scheme.
+ *
+ * Deprecated: the gtk+, gleam, oxy and plastic schemes will be removed in
+ * a coming release, and this widget with them. Use `ThemeChoice` instead.
+ */
 class SchemeChoice : Choice
 {
     this(int x, int y, int w, int h, string label = null)

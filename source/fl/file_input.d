@@ -140,17 +140,17 @@ class FileInput : Input
             {
                 if (X < xscroll())
                 {
-                    drawBox(pressed_ == i ? fl_down(downBox()) : downBox(),
+                    drawInnerButton(pressed_ == i ? fl_down(downBox()) : downBox(), pressed_ == i,
                         x(), y(), X + buttons_[i] - xscroll(), dirHeight, gray);
                 }
                 else if (X + buttons_[i] - xscroll() > w())
                 {
-                    drawBox(pressed_ == i ? fl_down(downBox()) : downBox(),
+                    drawInnerButton(pressed_ == i ? fl_down(downBox()) : downBox(), pressed_ == i,
                         x() + X - xscroll(), y(), w() - X + xscroll(), dirHeight, gray);
                 }
                 else
                 {
-                    drawBox(pressed_ == i ? fl_down(downBox()) : downBox(),
+                    drawInnerButton(pressed_ == i ? fl_down(downBox()) : downBox(), pressed_ == i,
                         x() + X - xscroll(), y(), buttons_[i], dirHeight, gray);
                 }
             }
@@ -159,7 +159,7 @@ class FileInput : Input
 
         if (X < w())
         {
-            drawBox(pressed_ == i ? fl_down(downBox()) : downBox(),
+            drawInnerButton(pressed_ == i ? fl_down(downBox()) : downBox(), pressed_ == i,
                 x() + X - xscroll(), y(), w() - X + xscroll(), dirHeight, gray);
         }
     }

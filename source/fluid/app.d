@@ -83,9 +83,10 @@ module fluid.app;
 import std.stdio : writefln, stderr;
 import fl.enumerations : FL_MAJOR_VERSION, FL_MINOR_VERSION, FL_PATCH_VERSION;
 static import fl.core;
+static import fl.theme;
 import fluid.compile : CommandLine, parseCommandLine, compileFile, normalizeProject;
 
-/// Applies `--bg`, `--fg`, `--scheme` and `--scaling-factor`, which style
+/// Applies `--bg`, `--fg`, `--scheme`, `--theme` and `--scaling-factor`, which style
 /// the editor itself and don't touch the generated code.
 private void applyEditorStyle(const ref CommandLine cl)
 {
@@ -96,6 +97,7 @@ private void applyEditorStyle(const ref CommandLine cl)
         if (cl.fg.length && fl.core.flParseColor(cl.fg, r, g, b)) fl.core.foreground(r, g, b);
     }
     if (cl.scheme.length) fl.core.scheme(cl.scheme);
+    if (cl.theme.length) fl.theme.theme(cl.theme);
     if (cl.scalingFactor != 1.0f) fl.core.normalizedScreenScale(-1, cl.scalingFactor);
 }
 
@@ -113,7 +115,7 @@ private enum usageLine = "usage: fluid [options] [filename.fl]\n"
  * descriptions. `std.getopt` has no multi-letter single-dash options, so
  * a word like `-cs`, `-mb` or `-scheme` that names an option is rewritten
  * to its long form first (`compile.d`'s `longSpelling()`). `-bg`, `-fg`,
- * `--scheme` and `-sf`/`--scaling-factor` style the editor itself and
+ * `--scheme`, `--theme` and `-sf`/`--scaling-factor` style the editor itself and
  * don't touch the generated code. Whatever the parser doesn't know is
  * handed to `fl.core.args()`, which takes FLTK's other standard switches
  * (`-geometry`, `-display`, `-name`, `-title`, ...).

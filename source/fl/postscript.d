@@ -725,9 +725,8 @@ class PostscriptGraphicsDriver : GraphicsDriver
     }
 
     /// Ported from `Fl_PostScript_Graphics_Driver::line_style()`. The
-    /// `(style>>8)&3`/`(style>>12)&3` cap/join extraction and the
-    /// `fl.draw.dashPatternFor()` reuse for the auto-dash-from-style-
-    /// bits case are the same bit-layout adaptation `fl.svg_file_
+    /// `(style>>8)&3`/`(style>>12)&3` cap/join extraction is the same
+    /// bit-layout adaptation `fl.svg_file_
     /// surface.SvgGraphicsDriver.lineStyle()` already established
     /// (this port's own simpler `lineStyle()` bit layout, not
     /// FLTK's `FL_CAP_*`/`FL_JOIN_*` masks) -- ported independently

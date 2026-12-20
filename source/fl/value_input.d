@@ -183,7 +183,7 @@ class ValueInput : Valuator
     /**
      * Ported from Fl_Value_Input::handle(). The mouse wheel changes the
      * value: a notch up, or a sideways wheel to the right, adds
-     * `wheelStepFactor()` steps (10; 1 with Shift held, 100 with Ctrl),
+     * `wheelSteps()` steps (1; 5 with Ctrl held, 1/5 with Shift),
      * a notch down or to the left subtracts them. Clicking and dragging
      * edit the text, as in any input field.
      */
@@ -197,7 +197,7 @@ class ValueInput : Valuator
         {
             int n = wheelNotches();
             if (n == 0) return 0;
-            double v = round(increment(value(), n * wheelStepFactor()));
+            double v = wheelIncrement(value(), n);
             changeByWheel(soft_ ? softclamp(v) : clamp(v));
             return 1;
         }
@@ -271,7 +271,8 @@ unittest
 
 unittest
 {
-    // The wheel: a notch up adds 10 steps, with Shift 1, with Ctrl 100;
+    // The wheel: a notch up adds one step, with Ctrl 5 (Shift's fifth
+    // of a step is still one whole step);
     // down subtracts, a sideways wheel to the right adds. Dragging no
     // longer changes the value.
     import fl.group : FlGroup;
@@ -284,19 +285,19 @@ unittest
 
     fl.core.eDy_ = -1;
     v.handle(Event.mouseWheel);
-    assert(v.value() == 10);
+    assert(v.value() == 1);
     fl.core.eState_ = stateShift;
     v.handle(Event.mouseWheel);
-    assert(v.value() == 11);
+    assert(v.value() == 2);
     fl.core.eState_ = stateCtrl;
     fl.core.eDy_ = 1;
     v.handle(Event.mouseWheel);
-    assert(v.value() == -89);
+    assert(v.value() == -3);
     fl.core.eState_ = 0;
     fl.core.eDy_ = 0;
     fl.core.eDx_ = 1;
     v.handle(Event.mouseWheel);
-    assert(v.value() == -79);
+    assert(v.value() == -2);
 
     // Shift + wheel up, which the platform reports as a scroll to the
     // left, still adds.
@@ -304,7 +305,7 @@ unittest
     fl.core.eDx_ = -1;
     fl.core.eWheelSwapped_ = true;
     v.handle(Event.mouseWheel);
-    assert(v.value() == -78);
+    assert(v.value() == -1);
 
     fl.core.eState_ = 0;
     fl.core.eDx_ = 0;
@@ -313,7 +314,7 @@ unittest
     v.handle(Event.push);
     fl.core.eXRoot_ = 80;
     v.handle(Event.drag);
-    assert(v.value() == -78);
+    assert(v.value() == -1);
 
     fl.core.eKeysym_ = 0;
     fl.core.resetForTest();

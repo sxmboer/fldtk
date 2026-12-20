@@ -50,7 +50,7 @@
  */
 module fluid.instantiate;
 
-import fluid.subtypes : subtypeClass, subtypeFor;
+import fluid.subtypes : isDoubleWindow, subtypeClass, subtypeFor, subtypeMode;
 import fl;
 import std.path : buildPath;
 import std.format : format;
@@ -66,6 +66,7 @@ import fluid.flex_node : FlexNode;
 import fluid.conditional_node : ConditionalNode;
 import fluid.menu_item_node : MenuItemNode, SubmenuNode;
 import fluid.table_proxy : TableProxy;
+import fluid.drawing_area_proxy : DrawingAreaProxy;
 import fluid.scroll_proxy : ScrollProxy;
 import fluid.grid_proxy : GridProxy;
 import fluid.font_menu : fontMenuItems;
@@ -285,6 +286,21 @@ static this()
     registry["FileBrowser"] = registry["Fl_File_Browser"];
     reg("Table", (x, y, w, h, l) => new TableProxy(x, y, w, h, l));
     reg("Progress", (x, y, w, h, l) => new Progress(x, y, w, h, l));
+    registry["ColorChooser"] = (x, y, w, h, l) => cast(Widget) new ColorChooser(x, y, w, h, l);
+    registry["ThemeChoice"] = (x, y, w, h, l) => cast(Widget) new ThemeChoice(x, y, w, h, l);
+    // Stand-ins (`fluid.drawing_area_proxy`): the canvas makes no GL or
+    // Cairo subwindow.
+    registry["GlWindow"] = (x, y, w, h, l) => cast(Widget) new DrawingAreaProxy(x, y, w, h, true);
+    registry["CairoWindow"] = (x, y, w, h, l) => cast(Widget) new DrawingAreaProxy(x, y, w, h, false);
+    // A few sample values, so the chart and its Subtype show on the
+    // canvas; the program adds its own with add().
+    registry["Chart"] = (x, y, w, h, l) {
+        auto c = new Chart(x, y, w, h, l);
+        foreach (i, v; [3.0, 5, 2, 6, 4])
+            c.add(v, null, cast(Color)(1 + i));
+        return cast(Widget) c;
+    };
+    registry["Positioner"] = (x, y, w, h, l) => cast(Widget) new Positioner(x, y, w, h, l);
 
     reg("Menu_Button", (x, y, w, h, l) => new MenuButton(x, y, w, h, l));
     registry["MenuButton"] = (x, y, w, h, l) => new MenuButton(x, y, w, h, l);
@@ -596,8 +612,10 @@ Widget instantiateStandalone(Node n, ref LiveTree live, string projectDir = ".")
     if (auto wn = cast(WindowNode) n)
     {
         FlGroup.current(null);
-        auto win = new Window(wn.hasXywh ? wn.w : 400, wn.hasXywh ? wn.h : 300,
-            wn.hasLabel ? wn.label : null);
+        immutable W = wn.hasXywh ? wn.w : 400, H = wn.hasXywh ? wn.h : 300;
+        immutable L = wn.hasLabel ? wn.label : null;
+        Window win = isDoubleWindow(wn.typeName, wn.typeWord) ? new DoubleWindow(W, H, L)
+                                                              : new Window(W, H, L);
         applyProperties(wn, win, projectDir, false); // false: see instantiate()'s
                                                       // own identical root-window call
         if (wn.xclass.length) win.xclass(wn.xclass);
@@ -981,7 +999,7 @@ Widget instantiateOne(WidgetNode wn, string projectDir = ".")
 /// and all but the Markdown editor a `textfont()` and `textcolor()`.
 private alias TextStuffTypes = AliasSeq!(Input_, ValueOutput, ValueInput, ValueSlider,
     Menu_, Browser_, Counter, Spinner, TextDisplay, HtmlView, MarkdownView, MarkdownEditor,
-    Terminal, InputChoice);
+    Terminal, InputChoice, Chart);
 
 /// Reads `w`'s text font and size; `false` if `w` has none. A widget
 /// with a text size but no text font of its own gets the default font.
@@ -1089,6 +1107,10 @@ Widget defaultWidgetFor(WidgetNode n)
     {
         if (auto st = subtypeFor(n.typeName, n.typeWord))
             w.type(st.value);
+        else if (auto m = subtypeMode(n.typeName, n.typeWord))
+        {
+            if (auto cc = cast(ColorChooser) w) cc.mode(m.value);
+        }
         else if (auto p = n.typeWord in typeWordValueMap)
             w.type(*p);
     }
@@ -1205,6 +1227,10 @@ void clearDefaultProperties(WidgetNode n)
     else if (auto pr = cast(Progress) d)
     {
         minimum = pr.minimum(); maximum = pr.maximum(); step = double.nan; value = pr.value();
+    }
+    else if (auto po = cast(Positioner) d)
+    {
+        minimum = po.xminimum(); maximum = po.xmaximum(); step = po.xstep(); value = double.nan;
     }
     else
     {
@@ -1341,6 +1367,10 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
     {
         if (auto st = subtypeFor(n.typeName, n.typeWord))
             w.type(st.value);
+        else if (auto m = subtypeMode(n.typeName, n.typeWord))
+        {
+            if (auto cc = cast(ColorChooser) w) cc.mode(m.value);
+        }
         else if (auto p = n.typeWord in typeWordValueMap)
             w.type(*p);
     }
@@ -1473,6 +1503,14 @@ void applyProperties(WidgetNode n, Widget w, string projectDir = ".", bool apply
                 if (valuator !is null) valuator.value(v);
                 else spinner.value(v);
             }
+        }
+        else if (auto po = cast(Positioner) w)
+        {
+            // Minimum, Maximum and Step are both axes'.
+            double v;
+            if (n.hasMinimum && tryParseDouble(n.minimumRaw, v)) po.minimum(v);
+            if (n.hasMaximum && tryParseDouble(n.maximumRaw, v)) po.maximum(v);
+            if (n.hasStep && tryParseDouble(n.stepRaw, v)) po.step(v);
         }
         else if (auto pr = cast(Progress) w)
         {
@@ -2084,6 +2122,7 @@ package(fluid) void idealSizeFor(string typeName, out int w, out int h,
         break;
     case "Input": case "Output": case "FloatInput": case "IntInput":
     case "MenuBar": case "MenuButton": case "Choice": case "InputChoice":
+    case "ThemeChoice":
         h = layout.textsizeNotNull() + 8;
         w = layout.textsizeNotNull() * 6 + 8;
         break;
@@ -2126,6 +2165,12 @@ package(fluid) void idealSizeFor(string typeName, out int w, out int h,
     case "Progress":
         h = layout.labelsize + 8;
         w = layout.labelsize * 12;
+        break;
+    case "ColorChooser":
+        w = 215; h = 115; // its natural size
+        break;
+    case "Positioner":
+        w = 100; h = 100;
         break;
 
     default:
@@ -2173,6 +2218,8 @@ package(fluid) string defaultLabelFor(string typeName)
         return "menu";
     case "Choice":
         return "choice:";
+    case "ThemeChoice":
+        return "theme:";
     case "InputChoice":
         return "input choice:";
     default:

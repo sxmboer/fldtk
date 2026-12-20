@@ -35,6 +35,8 @@ entries go here, in the newest `FLTK_ISSUES_n.md`.
 | Fluid's Size Range fields show the Values row's tooltips | Not yet | Open |
 | Fluid's window Modal and Nonmodal buttons can both be on | Yes, at `17b5466d8` and in a 2026-07-21 build | Open |
 | `Fl_Cairo_Graphics_Driver`: `fl_antialias(0)` is undone by the next rectangle, thin line or line style | Not yet | Open |
+| macOS `Fl::get_key()`/`Fl::event_key(int)` miss lowercase letters and report another key for keys not in the table | Not yet | Open |
+| Quartz and Xlib `line_style()`: dash lengths computed in a `char` wrap for wide lines | Not yet | Open |
 
 ### `Fl_Gl_Window_Driver::capture_gl_rectangle()` (`src/Fl_Gl_Window.cxx`): reads the back buffer after the swap
 
@@ -469,3 +471,114 @@ int main() {
 **Fixed in the port**: fldtk's `CairoGraphicsDriver` keeps the setting
 `antialias(int)` asked for and restores that instead of
 `CAIRO_ANTIALIAS_DEFAULT` (`smooth()`).
+
+### `fltk2mac()` (`src/Fl_get_key_mac.cxx` lines 34-92): `Fl::get_key()` and `Fl::event_key(int)` miss lowercase letters on macOS and report another key for keys not in the table
+
+**Reproduced in FLTK:** Not yet (needs a Mac). Read in the source at
+`17b5466d8`.
+
+**FLTK status:** Open. Not on FLTK's tracker; the same problem on Wayland
+was #404 ("Wayland: Fl::get_key(c) for lower case letters different
+behaviour from X11"), fixed there.
+
+`Fl_Cocoa_Screen_Driver::get_key()` and `event_key()` look the key up
+with `fltk2mac()`, a binary search of `vktab`. Two things go wrong:
+
+- `vktab` holds the letters as `'A'`..`'Z'` only. `Fl::event_key(int)`'s
+  documentation (`FL/core/events.H` line 322) identifies keys by their
+  unshifted values, so the letter keys are `'a'`..`'z'`, and those are
+  not in the table. The X11 driver finds both cases
+  (`XKeysymToKeycode()`), and the Windows driver maps `'a'`..`'z'` to
+  `'A'`..`'Z'` before searching (`fltk2ms()`, `src/Fl_get_key_win32.cxx`
+  line 106).
+- When the key isn't found, the search ends with `a` at the first entry
+  above it and returns `vktab[a].vk`, a different key's code, instead of
+  "no key" (the Windows version returns 0). So `Fl::get_key('a')` reports
+  the Volume Down key (the entry after the backquote), and
+  `Fl::event_key(FL_Button+1)`, which X11 answers from the mouse state,
+  reports Backspace. A key above `FL_Delete` (`0xffff`) leaves `a` equal
+  to the table's length and reads one entry past its end.
+
+To see it on a Mac, run #404's program and hold the A key: X11 prints
+`key 'a' pressed`, macOS prints nothing for `'a'`.
+
+```cpp
+// g++ keys.cxx -o keys `fltk-config --cxxflags --ldflags`
+#include <FL/Fl.H>
+#include <FL/Fl_Window.H>
+#include <stdio.h>
+int main() {
+  Fl_Window win(200, 200);
+  win.show();
+  while (Fl::wait(0.01) >= 0) {
+    if (Fl::get_key('a')) printf("key 'a' pressed\n");
+    if (Fl::get_key('A')) printf("key 'A' pressed\n");
+  }
+  return 0;
+}
+```
+
+Fix: search the whole table, treat `'a'`..`'z'` as `'A'`..`'Z'`, and
+return a key code that matches no key (or 0 from `get_key()`) when the
+key isn't in the table.
+
+**In the port**: fldtk has no macOS backend.
+
+### `Fl_Quartz_Graphics_Driver::line_style()` (`src/drivers/Quartz/Fl_Quartz_Graphics_Driver_line_style.cxx` lines 59-75) and `Fl_Xlib_Graphics_Driver::line_style_unscaled()` (`src/drivers/Xlib/Fl_Xlib_Graphics_Driver_line_style.cxx` lines 36-55): dash lengths computed in a `char` wrap for wide lines
+
+**Reproduced in FLTK:** Not yet. Read in the source at `17b5466d8`; the
+local FLTK build draws with Cairo, whose driver keeps the lengths in a
+wider type.
+
+**FLTK status:** Open. Not on FLTK's tracker.
+
+For `FL_DASH`, `FL_DOT`, `FL_DASHDOT` and `FL_DASHDOTDOT` without
+explicit dashes, both drivers compute `char dash = char(3*w)` (or
+`char(2*w)` with `FL_CAP_ROUND`), `gap = char(w)` (or `char(2*w-1)`):
+
+- **Quartz**: `char` is signed on macOS (Intel and Apple silicon), so
+  from a line width of 43 (64 with `FL_CAP_ROUND`) the dash length turns
+  negative before it is copied into the `CGFloat` pattern given to
+  `CGContextSetLineDash()`.
+- **Xlib**: the width is in device pixels (`line_style_unscaled()`), and
+  X reads the dash list as unsigned bytes, so lengths are right up to
+  255 and wrap beyond: from 86 pixels (a width of 29 at 300%) a dash is
+  `3*w - 256` pixels long. At a multiple of 256 pixels every length
+  wraps to 0, and the `*dashes == 0` guard then draws a solid line.
+
+To see it with an Xlib build (`-DFLTK_GRAPHICS_CAIRO=OFF`), run this: the
+dashes should be 300 pixels long with 100-pixel gaps, and come out 44
+pixels long.
+
+```cpp
+// g++ dash.cxx -o dash `fltk-config --cxxflags --ldflags`
+#include <FL/Fl.H>
+#include <FL/Fl_Double_Window.H>
+#include <FL/Fl_Box.H>
+#include <FL/fl_draw.H>
+struct Dashes : Fl_Box {
+  Dashes() : Fl_Box(0, 0, 900, 200) {}
+  void draw() FL_OVERRIDE {
+    fl_color(FL_WHITE); fl_rectf(x(), y(), w(), h());
+    fl_color(FL_BLACK);
+    fl_line_style(FL_DASH, 100);
+    fl_line(0, 100, 900, 100);
+    fl_line_style(0);
+  }
+};
+int main() {
+  Fl_Double_Window win(900, 200);
+  new Dashes;
+  win.end();
+  win.show();
+  return Fl::run();
+}
+```
+
+Fix: compute the lengths in an `int`, clamp them to 1..127 for Quartz's
+use of `char` (or compute straight into the `CGFloat` pattern) and to
+1..255 for Xlib.
+
+**Fixed in the port**: fldtk's X11 path (`fl.draw.dashPatternFor()`)
+works the lengths out as `int`s and keeps them within 1..255, so a dash
+for a line wider than 85 pixels is 255 pixels long instead of wrapping.

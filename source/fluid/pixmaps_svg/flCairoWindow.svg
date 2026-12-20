@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- A drawing area with an orange beetle: an artistic rendering inspired
+       by Cairo's scarab logo, drawn from scratch for fldtk. -->
+  <rect x="3" y="4" width="26" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="2.0" stroke-linejoin="round"/>
+  <!-- legs: three a side -->
+  <path d="M11,13 L7.5,10.5 M10.5,17.5 L6.5,17.5 M11,22 L7.5,25.5 M21,13 L24.5,10.5 M21.5,17.5 L25.5,17.5 M21,22 L24.5,25.5"
+        fill="none" stroke="#B35A00" stroke-width="1.4" stroke-linecap="round"/>
+  <!-- feelers -->
+  <path d="M14.8,7.2 L13,5.5 M17.2,7.2 L19,5.5" fill="none" stroke="#B35A00" stroke-width="1.1" stroke-linecap="round"/>
+  <!-- head, thorax, and the wing cases with the line between them -->
+  <ellipse cx="16" cy="8.6" rx="2.3" ry="1.8" fill="#FF8000" stroke="#B35A00" stroke-width="0.9"/>
+  <ellipse cx="16" cy="12.2" rx="4.2" ry="2.4" fill="#FF8000" stroke="#B35A00" stroke-width="0.9"/>
+  <ellipse cx="16" cy="19.4" rx="5.6" ry="6.2" fill="#FF8000" stroke="#B35A00" stroke-width="0.9"/>
+  <path d="M16,14.2 V25.4" fill="none" stroke="#B35A00" stroke-width="0.9"/>
+  <ellipse cx="13.8" cy="17.5" rx="1.2" ry="2.2" fill="#FFB060"/>
+</svg>

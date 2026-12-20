@@ -191,6 +191,12 @@ void loadPixmaps()
     pixmaps_["HtmlView"] = pixmaps_["Fl_Help_View"];
     pixmaps_["MarkdownView"] = load!"flMarkdownView";
     pixmaps_["MarkdownEditor"] = load!"flMarkdownEditor";
+    pixmaps_["ColorChooser"] = load!"flColorChooser";
+    pixmaps_["ThemeChoice"] = load!"flThemeChoice";
+    pixmaps_["GlWindow"] = load!"flGlWindow";
+    pixmaps_["CairoWindow"] = load!"flCairoWindow";
+    pixmaps_["Chart"] = load!"flChart";
+    pixmaps_["Positioner"] = load!"flPositioner";
 
     addSymbol("fd_zoom", &fdZoom, true);
     addSymbol("fd_beaker", &fdBeaker, true);

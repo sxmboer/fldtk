@@ -9,8 +9,8 @@
  * calcMouseobj()/incrementCb(), handle()'s FL_PUSH/FL_DRAG/FL_RELEASE/
  * FL_MOUSEWHEEL/FL_KEYBOARD/FL_FOCUS/FL_UNFOCUS/FL_ENTER/FL_LEAVE
  * cases), and `step(double,double)`/`step(double)`/`step() const`.
- * The mouse wheel changes the value by Valuator.wheelStepFactor()
- * steps per notch; up, or a sideways wheel to the right, adds.
+ * The mouse wheel changes the value by Valuator.wheelSteps() steps
+ * per notch; up, or a sideways wheel to the right, adds.
  *
  * One D-vs-C++ language difference needed real care, not just a
  * cosmetic workaround: FLTK declares its three `step` overloads
@@ -232,7 +232,7 @@ class Counter : Valuator
         {
             int n = wheelNotches();
             if (n == 0) return 0;
-            changeByWheel(clamp(increment(value(), n * wheelStepFactor())));
+            changeByWheel(clamp(wheelIncrement(value(), n)));
             return 1;
         }
 
@@ -331,7 +331,7 @@ class Counter : Valuator
         {
             if (ab[i].width > 0)
             {
-                drawBox(ab[i].boxtype, xo, y(), ab[i].width, h(), color());
+                drawInnerButton(ab[i].boxtype, mouseobj_ == i + 1, xo, y(), ab[i].width, h(), color());
                 auto bb = Rect(xo, y(), ab[i].width, h());
                 drawArrow(bb, ab[i].arrowType, ab[i].orientation, arrowColor);
                 xo += ab[i].width;
@@ -480,12 +480,17 @@ unittest
 
     fl.core.eDy_ = -1;
     c.handle(Event.mouseWheel);
-    assert(c.value() == 20);
+    assert(c.value() == 11);
 
-    fl.core.eDy_ = 2;
+    fl.core.eState_ = stateCtrl;
+    c.handle(Event.mouseWheel);
+    assert(c.value() == 16);
+
+    // With a whole step, Shift's fifth of a step is still one step.
+    fl.core.eDy_ = 1;
     fl.core.eState_ = stateShift;
     c.handle(Event.mouseWheel);
-    assert(c.value() == 18);
+    assert(c.value() == 15);
 
     fl.core.resetForTest();
 }

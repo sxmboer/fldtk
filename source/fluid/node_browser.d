@@ -358,7 +358,9 @@ final class NodeBrowserItem : TreeItem
         auto typeIcon = usericon();
         int iconW = typeIcon !is null ? typeIcon.w() : 0;
         int iconH = typeIcon !is null ? typeIcon.h() : 16;
-        int x = labelX() - prefs.labelmarginleft() - iconW + 1;
+        // The type icon's left edge; the tags sit 1 pixel right of it.
+        int iconX = labelX() - prefs.labelmarginleft() - iconW;
+        int x = iconX + 1;
         int y = ((this.y() + h() / 2) | 1) - (iconH >> 1);
 
         switch (publicLevel(node_))
@@ -374,7 +376,7 @@ final class NodeBrowserItem : TreeItem
             // The orange of the resizable widget's lines in the design
             // window and of the Resizable button.
             auto col = useColor(rgbColor(255, 140, 0));
-            fl_rect(x - 1, y - 1, iconW + 2, iconH + 2);
+            fl_rect(iconX - 1, y - 1, iconW + 2, iconH + 2);
         }
         if (wn !is null && cast(WindowNode) wn is null && wn.hidden && invisiblePixmap !is null)
         {

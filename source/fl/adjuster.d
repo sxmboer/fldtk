@@ -2,9 +2,9 @@
  * Ported from FL/Fl_Adjuster.H + src/Fl_Adjuster.cxx (FLTK 1.5.0).
  *
  * A 3-button "slider" (fast/medium/slow buttons side by side, 100x/10x/
- * 1x step()), changed by clicking a button or by the mouse wheel over
- * one (see handle()). value_damage() is a no-op, as in FLTK: changing
- * the value doesn't change the drawn appearance.
+ * 1x step()), changed by clicking a button, by the mouse wheel over
+ * one or by the arrow keys (see handle()). value_damage() is a no-op,
+ * as in FLTK: changing the value doesn't change the drawn appearance.
  *
  * draw() is structurally ported (same box-splitting/layout math as
  * FLTK), including the three little directional-arrow icons, one per
@@ -99,9 +99,9 @@ class Adjuster : Valuator
             W = w();
             dy = H = h() / 3;
         }
-        drawBox(drag_ == 1 ? Boxtype.downBox : box(), x(), y() + 2 * dy, W, H, color());
-        drawBox(drag_ == 2 ? Boxtype.downBox : box(), x() + dx, y() + dy, W, H, color());
-        drawBox(drag_ == 3 ? Boxtype.downBox : box(), x() + 2 * dx, y(), W, H, color());
+        drawInnerButton(drag_ == 1 ? Boxtype.downBox : box(), drag_ == 1, x(), y() + 2 * dy, W, H, color());
+        drawInnerButton(drag_ == 2 ? Boxtype.downBox : box(), drag_ == 2, x() + dx, y() + dy, W, H, color());
+        drawInnerButton(drag_ == 3 ? Boxtype.downBox : box(), drag_ == 3, x() + 2 * dx, y(), W, H, color());
 
         fl_color(activeR() ? selectionColor() : inactive(selectionColor()));
         foreach (i; 0 .. 3)
@@ -128,9 +128,10 @@ class Adjuster : Valuator
      * value by 10 times that button's speed (100x, 10x or 1x step()),
      * with Shift held in the other direction. The mouse wheel over a
      * button changes it by the button's speed per notch (up, or a
-     * sideways wheel to the right, adds); with Shift held each notch is
-     * one step, with Ctrl 100 steps. The arrow keys change it by one
-     * step.
+     * sideways wheel to the right, adds); with Shift held a fifth of
+     * that, with Ctrl five times it. The arrow keys along the
+     * adjuster change it by one step, with Shift by 10, with Ctrl by
+     * 100.
      */
     override int handle(Event event)
     {
@@ -156,11 +157,8 @@ class Adjuster : Valuator
         {
             int n = wheelNotches();
             if (n == 0) return 0;
-            int f = [100, 10, 1][buttonAt(fl.core.eventX(), fl.core.eventY()) - 1];
-            auto state = fl.core.eventState();
-            if (state & stateShift) f = 1;
-            else if (state & stateCtrl) f = 100;
-            v = increment(value(), n * f);
+            double f = [100, 10, 1][buttonAt(fl.core.eventX(), fl.core.eventY()) - 1];
+            v = wheelIncrement(value(), n, f);
             changeByWheel(soft_ ? softclamp(v) : clamp(v));
             return 1;
         }
@@ -188,27 +186,33 @@ class Adjuster : Valuator
             return 1;
 
         case Event.keyDown:
+        {
+            // One step a key, the slow button's speed; with Shift the
+            // medium one's (10), with Ctrl the fast one's (100).
+            auto state = fl.core.eventState();
+            immutable f = state & stateCtrl ? 100 : state & stateShift ? 10 : 1;
             switch (fl.core.eventKey())
             {
             case up:
                 if (w() > h()) return 0;
-                handleDrag(clamp(increment(value(), -1)));
+                handleDrag(clamp(increment(value(), -f)));
                 return 1;
             case down:
                 if (w() > h()) return 0;
-                handleDrag(clamp(increment(value(), 1)));
+                handleDrag(clamp(increment(value(), f)));
                 return 1;
             case left:
                 if (w() < h()) return 0;
-                handleDrag(clamp(increment(value(), -1)));
+                handleDrag(clamp(increment(value(), -f)));
                 return 1;
             case right:
                 if (w() < h()) return 0;
-                handleDrag(clamp(increment(value(), 1)));
+                handleDrag(clamp(increment(value(), f)));
                 return 1;
             default:
                 return 0;
             }
+        }
 
         case Event.focus:
         case Event.unfocus:
@@ -250,8 +254,9 @@ unittest
 unittest
 {
     // The wheel changes the value by the speed of the button under the
-    // mouse per notch (the leftmost button is the fast, 100x one); Shift
-    // makes a notch one step, Ctrl 100 steps. Dragging changes nothing.
+    // mouse per notch (the leftmost button is the fast, 100x one), a
+    // fifth of it with Shift held, five times it with Ctrl. Dragging
+    // changes nothing.
     import fl.group : FlGroup;
     FlGroup.current(null);
 
@@ -275,10 +280,10 @@ unittest
     fl.core.eDy_ = -1;
     fl.core.eState_ = stateShift;
     a.handle(Event.mouseWheel);
-    assert(a.value() == 99);
+    assert(a.value() == 100);
     fl.core.eState_ = stateCtrl;
     a.handle(Event.mouseWheel);
-    assert(a.value() == 199);
+    assert(a.value() == 150);
     fl.core.eState_ = 0;
     fl.core.eDy_ = 0;
 
@@ -286,9 +291,9 @@ unittest
     a.handle(Event.push);
     fl.core.eX_ = 200;
     a.handle(Event.drag);
-    assert(a.value() == 199);
+    assert(a.value() == 150);
     a.handle(Event.release);
-    assert(a.value() == 199);
+    assert(a.value() == 150);
 
     fl.core.resetForTest();
 }

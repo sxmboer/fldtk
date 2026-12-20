@@ -81,6 +81,7 @@ import fl.enumerations;
 import fl.core;
 import fl.widget : Widget, Callback;
 import fl.window : Window;
+import fl.double_window : DoubleWindow;
 import fl.box : Box;
 import fl.button : Button;
 import fl.return_button : ReturnButton;
@@ -292,7 +293,7 @@ private class MessageDialog
         auto previousGroup = FlGroup.current();
         FlGroup.current(null);
 
-        window_ = new Window(400, 150, null);
+        window_ = new DoubleWindow(400, 150, null);
         message_ = new MessageBox(60, 25, 340, 20);
         message_.alignment(alignLeft | alignInside | alignWrap);
 

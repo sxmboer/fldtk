@@ -62,6 +62,7 @@ import fl.widget_tracker : WidgetTracker;
 import fl.window : Window;
 import fl.draw;
 import fl.core;
+static import fl.theme;
 
 /// File-local helper in src/Fl_Group.cxx: translates the current
 /// keystroke into a navigation direction (left/right/up/down), or 0 if
@@ -845,12 +846,15 @@ class FlGroup : Widget
 
         if (damage() & ~damageChild)
         {
-            // Redraw the entire thing.
+            // Redraw the entire thing. A theme draws the children's
+            // focus rings on top of them all.
+            immutable rings = fl.theme.beginChildRings(this);
             foreach (o; rawArray())
             {
                 drawChild(o);
                 drawOutsideLabel(o);
             }
+            if (rings) fl.theme.endChildRings(this);
         }
         else
         {
@@ -870,6 +874,7 @@ class FlGroup : Widget
             && paintsInClip(widget))
         {
             widget.draw();
+            fl.theme.widgetDrawn(widget);
             widget.clearDamage();
         }
     }
@@ -882,6 +887,7 @@ class FlGroup : Widget
         {
             widget.clearDamage(damageAll);
             widget.draw();
+            fl.theme.widgetDrawn(widget);
             widget.clearDamage();
         }
     }
@@ -901,11 +907,16 @@ class FlGroup : Widget
      * its children and their outside labels paint beyond its box: a
      * label's text can be wider or taller than the space left for it next
      * to the widget, and then reaches past the group's edge. A repaint of
-     * only that part of the window still draws the group.
+     * only that part of the window still draws the group. A themed box
+     * blended over what is behind it also paints its shadow and focus ring
+     * around it (`fl.theme.redrawBehindMargin()`): a repaint next to the
+     * widget that reaches its shadow draws the widget again too.
      */
     private static bool paintsInClip(const(Widget) widget)
     {
-        if (notClipped(widget.x, widget.y, widget.w, widget.h)) return true;
+        import std.algorithm.comparison : max;
+        immutable m = max(0, fl.theme.redrawBehindMargin(cast(Widget) widget));
+        if (notClipped(widget.x - m, widget.y - m, widget.w + 2 * m, widget.h + 2 * m)) return true;
         auto g = widget.asGroup();
         return g !is null && !g.clipChildren() && g.childrenPaintInClip();
     }
@@ -1619,7 +1630,7 @@ unittest
     fl.core.eX_ = 210;
     fl.core.eY_ = 60;
     assert(g.handle(Event.mouseWheel) == 1);
-    assert(v.value() == 10);
+    assert(v.value() == 1);
 
     fl.core.eDy_ = 0;
     fl.core.eX_ = 0;

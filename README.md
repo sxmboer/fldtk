@@ -25,16 +25,17 @@ import std;
 
 void main()
 {
-  auto win = new Window(480, 320, "Minimal fldtk Application");
-  auto btn = new Button(150, 100, 200, 100, "fldtk");
+  auto win = new Window(300, 20, "Minimal fldtk Application");
+  auto btn = new Button(50, 50, 200, 100, "fldtk");
   btn.labelsize(32);
+  btn.callback((_){message("Hello, World!");});
 
   win.show();
   fl.run();
 }
 ```
 
-which produces a window with a clickable button.
+which produces a window with a clickable button and when you click it you get a message dialogue.
 
 ![A window with a clickable button](https://raw.githubusercontent.com/sxmboer/fldtk/main/docs/button.png)
 
@@ -45,6 +46,10 @@ which produces a window with a clickable button.
   viewer, a native Markdown viewer and editor, a terminal widget, file
   choosers, dialogs, and the rest of FLTK's widget set, with FLTK's box
   types and schemes (base, gtk+, gleam, plastic, oxy).
+- **Themable**, with a completely revamped drawing model to give fldtk a modern look: rounded corners,
+  soft shadows, gradients, transparent color, beveled edges, a focus ring and hover
+  highlights. fldtk comes with four built-in themes as well as falling back to the original FLTK scheme when no theme is selected. Themes are completely controlled by a  set of parameters to give an almost infinite number of possible themes.  The new  theme
+  designer allows you to make your own, which every fldtk program can use by name or save it as an internal set of parameters with your distributed program.
 - **Images**, decoded natively in D: PNG, JPEG, GIF (including animated), SVG,
   BMP, ICO, XPM, XBM and PNM.
 - **OpenGL** windows (with FLTK widgets drawn over them) and the GLUT
@@ -62,14 +67,14 @@ which produces a window with a clickable button.
     code, builds it with dub and starts the program, in seconds. It sets
     up a single-file program or a full dub project for you, or joins an
     existing one;
+  - **lets you edit your code in the Code Editor**, amid the code it
+    writes, exactly as F5 writes it, with D syntax highlighting and the
+    selected widget's part highlighted;
   - **leads you to compiler errors**: a failed build selects the widget
     or code node the first error is about, opens its properties and
     shows its line in the Code Editor, with the compiler's messages in red
     under the lines they are about and in tooltips; a double-click on any
     other message in the Run window does the same for that one;
-  - **lets you edit your code in the Code Editor**, amid the code it
-    writes, exactly as F5 writes it, with D syntax highlighting and the
-    selected widget's part highlighted;
   - **keeps code simple**: five code nodes (Code, Function, Class,
     Conditional, Comment) for everything that isn't a widget, a
     Conditional wrapped around any selection, and files built into your
@@ -79,85 +84,64 @@ which produces a window with a clickable button.
   - **edits faster**: Change To turns a widget into another kind in
     place, Ctrl-drag copies, and new widgets can stack below the
     selected one;
+  - **sizeable** widgets are consistently marked and delineated in orange; 
   - **has its documentation built in**: the README, the tutorials and
     the Technical Reference open in Fluid's own viewer, Help on a node
     opens the reference at that kind of widget or code node, and a click
-    on a tutorial's design opens it in Fluid.
+    on a tutorial's design opens it in Fluid. 
 
 ![Fluid: the project tree, the design window and the widget bin](https://raw.githubusercontent.com/sxmboer/fldtk/main/docs/fluid-overview.png)
 
-## Highlights of v1.2.1
+## Highlights of v1.3.0
 
-- **Give an existing program a GUI without changing it.** Bind a widget
-  to one of your program's own variables, and the two stay in step with
-  no callback code at all:
+- **Themes: a new look for every widget.** One line gives every window
+  of a program rounded corners, soft shadows, gradients, bevel edges, a
+  focus ring, and buttons and fields that light up when  the mouse pointer hovers over them:
 
   ``` D
-  int volume = 40;          // your program's variable, as it always was
-  slider.bind(&volume);     // the slider shows 40
-  volume = 80;              // the slider moves to 80
-                            // the user drags it to 30: volume is 30
+  theme("dark");            // every window, at once
   ```
 
-  The variable stays a plain variable, so the code that uses it needs no
-  change: put a window next to it, bind the widgets, and the program has
-  a GUI. In Fluid it is one field: type the variable's name in **Bind
-  to**. Numbers, `bool`s and `string`s can be bound, several widgets can
-  share one variable, and the widget's When setting decides when the
-  variable follows, a slider while it is dragged, a text field when you
-  leave it (`build/bind_variables`).
-- **Fluid, reworked for D.** The Properties window speaks D: fields in
-  the order the generated code has them, `private`/`public`/`protected`
-  access, D attributes (`override`, `static`, `final`, `abstract`), a
-  Conditional's `static if`, `version` and `debug`, and the `module` line
-  written for you. When is a menu of choices in plain words, such as "On
-  Enter, always" or "On release, if changed", made for the selected
-  widget. A field that does nothing for the selected widget is greyed
-  out, and Fluid no longer writes code that doesn't compile for a value
-  that can't apply. The New menu and the widget bin sort the widgets
-  into the same groups, under the same names.
-- **As fast as FLTK, and with Xlib/Xft faster.** A repaint benchmark
-  draws the same window in fldtk and in FLTK (`docs/BENCHMARKS.md`).
-  What it showed was fixed: a label's text is measured once per draw,
-  drawing allocates far less memory, and a repaint no longer stops to
-  wait for an answer from the X server. Optimized, fldtk now uses the
-  same CPU time as FLTK, with Cairo/Pango and with Xlib/Xft alike, and
-  with Xlib/Xft it finishes about 15% sooner, because the X server has
-  less work with what fldtk sends it.
-- **Timers.** `new Timer(0.5)` calls its callback every half second until
-  `stop()`. In Fluid a Timer sits in the Other group next to the Clock,
-  with its interval and callback on its own page (`build/stopwatch`).
-- **Images by `import()`.** The generated code names a widget's image
-  file, `import("pictures/logo.png")`, instead of holding a copy of its
-  bytes, so the code stays small and every build takes the picture as
-  it is now. A design also builds from any folder, including your home
-  folder.
+  fldtk comes with four themes, Classic, Modern, Dark and Flat. It draws
+  them itself, sharp and antialiased at any screen scale, the same on
+  Linux and Windows, with no extra library. Users can pick a preferred theme for all
+  their fldtk programs in `fldtk-options`, with `FLDTK_THEME=dark` or
+  with `-theme dark`; a program that chooses its own look keeps it.
+  Fluid has a theme choice in its Settings.
+- **A new drawing model.** A theme is not code but a handful of parameter 
+  and colours. Every box it draws, a button, a field or a frame, is the
+  same shape, a rectangle with rounded corners, painted in up to five
+  layers: the drop shadow, the face with its gradient, the lit edge, the
+  shadowed edge and the border. One light direction serves the whole
+  theme: highlights face it, shadows fall away from it, and a pressed
+  button turns hollow under the same light. It's not a ray-tracing model, but the light direction driven parametrization makes physical sense and almost all randomly chosen set of parameters look pleasing to the eye. Each layer is worked out for
+  every screen pixel from its distance to the shape's edge, which keeps
+  edges and shadows smooth at 100%, 150% or 200% alike, and a box once
+  drawn is cahced, so drawing it again costs a single copy. Widgets lie on
+  the window as one surface: a shadow falls on the frame a widget sits
+  on but never on the widget next to it, and the focus ring stays on
+  top. Widgets of your own draw the same boxes with `drawThemedBox()`.
+- **Design your own theme.** `fldtk-themes`, the theme designer, takes
+  the theme you edit as its own look and shows every state of buttons,
+  fields and frames next to real widgets and menus. Start from a
+  built-in theme, a random one, or one of over forty look-alikes of
+  desktops through the years (Windows 3.1 to 11, Mac from System 7,
+  GNOME, KDE, NeXTSTEP, BeOS, Amiga and more). A theme can set the font
+  and colours too, including see-through ones. Save it by name, and
+  every fldtk program can use it by that name.
 
-## Highlights of v1.2.0
-
-- **Edit your code in Fluid's Code Editor.** The code you write (Code
-  nodes, callbacks, setup and finalize code) is edited in place, amid the
-  code Fluid generates, which stays locked so the design stays valid.
-  Renaming a widget, function or class renames every use of it.
-- **Crashes say where they happened**, with a stack trace naming the
-  source line. After F5, the Code Editor opens at the line where the
-  error happened and marks it with the error message, as it does for a
-  compiler error.
-- **A native WYSIWYG Markdown editor.** The Markdown editor widget is a
-  full word processor for Markdown: type on the formatted page and see
-  headings, lists, tables, links and pictures as they will look, with
-  the familiar format keys (Ctrl+B, Ctrl+I, ...) and table rows and
-  columns added and removed from a right click. The Markdown text can
-  be shown beside the page, or hidden altogether (Shift+Tab). It is
-  drawn by fldtk itself, so it needs no web browser or browser engine.
-- **Forms called like functions**: `Window.showAndWait()` shows a form as
-  a modal dialog and returns the button that was pressed.
-- **A new visual guiding system in Fluid's design window.** A grid that
-  widgets snap to, orange markers for what grows and what moves when the
-  window is resized, and positioning guides that show every alignment a
-  dragged widget meets. Flex and Grid settings take effect as you type.
-- **Two new tutorials** (form design and resizing; menus and files) and a
-  two-minute [Getting Started](docs/GETTING_STARTED.md).
+  More information: [`docs/THEMES.md`](docs/THEMES.md).
+- **Six more widgets in Fluid's bin** complete the available widgets in the fldtk library:
+  - **Color Chooser**: a colour picker to place in a window.
+  - **Theme Choice**: lets the user switch the program's theme, with no
+    code at all.
+  - **Chart**: bars, lines or a pie of the program's values.
+  - **Positioner**: a point dragged in a square, for two values at once.
+  - **OpenGL Window** and **Cairo Window**: areas of the design that the
+    program draws in itself for a better integrated design of a GUI window including making the drawing areas resizable. Fluid shows where they go and lets you define the drawing callback function.        
+- **Smoother everyday use.** The mouse wheel picks the next item of a
+  closed Choice and moves value widgets by one step a notch. Menus longer
+  than the screen no longer run off the window so work  on Wayland too.
 
 Every change in this and earlier releases is in
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
@@ -166,7 +150,7 @@ Every change in this and earlier releases is in
 
 The library and Fluid run stably on **Linux/X11**, **Linux/Wayland** and
 **Windows**; Linux binaries pick Wayland or X11 at run time. macOS is out
-of scope for now because I don't have the hardware to test it.
+of scope for now because I don't have the hardware to test it. However, help is on the way and the next release will probably offer support for it so stay tuned.
 
 [`docs/PORTING.md`](docs/PORTING.md) lists the state of every part of the
 library that came from FLTK. Bugs found in FLTK itself are collected in the
@@ -192,14 +176,14 @@ each part of the toolkit working on screen.
 Release **v1.0.2** is the version that resembles FLTK as closely as
 possible. If you know FLTK and want an easy move to D, use that release.
 
-From here on, fldtk goes its own way, and it has grown well past what
-FLTK offers: a designer that builds and runs your program with F5 and
+With newer versions, fldtk evolved  its own way, and it has grown well past what
+FLTK offers: a designer that builds and runs your program with a single button (F5) and
 leads you to compiler errors and crashes in your own code, a Code
 Editor that edits your code amid the generated code, a visual layout
 guiding system, native Markdown viewing and WYSIWYG editing, and D
 features such as enums for choices, `foreach` over widgets and work in
-the background. Later releases are for D programmers
-who are new to GUI programming and want the ease of a graphical designer,
+the background. Fluid now supports all widgets and facilitates such things as backgrounding, setting timers and linking widgets to variables so multiple widgets can easily be linked to the same variable. fldtk has a completely new, modern  drawing engine for the widgets and  Fluid is completely redesigned and optimized for programming in D and has a much more logical layout in terms of keeping the order of the produced code. At the same time, the objective of Fluid is to offer D programmers
+who are new to GUI programming the ease of a graphical designer,
 presented in the simplest, easiest-to-understand way, much like what Visual
 Basic did for many people in its day. The rule is KISS: keep it simple.
 Where FLTK's way and a simpler way differ, the simpler way wins, so expect
@@ -213,22 +197,25 @@ install beyond what the system provides.
 ## Building
 
 You need a D compiler (dmd, ldc or gdc) and `dub`. On Linux the development
-packages for X11, Xft, Xinerama, fontconfig, Xcursor, Xfixes, Xext, Xi, OpenGL,
+packages for X11, Xft, Xrender, Xinerama, fontconfig, Xcursor, Xfixes, Xext, Xi, OpenGL,
 GLU and zlib must be installed, which is the case by default on most
 Linux distributions. Then, from the repository root:
 
     dub build                # the library: ./libfldtk.so
     dub build :fluid         # the Fluid designer: ./fluid
-    rdmd buildsamples.d      # the demo programs: ./build/*
     dub build :options       # the settings program: ./fldtk-options
+    dub build :themes        # the theme editor program: ./fldtk-themes
     dub run :demo            # builds the demo programs and starts the demo
+    rdmd buildsamples.d      # build the demo programs yourself: ./build/*
+    
+    
 
 New to fldtk? Start with the [tutorials](docs/TUTORIALS.md).
 [`docs/BUILDING.md`](docs/BUILDING.md) has the details, including how to compile your own
 programs against the library and the Windows instructions.
 fldtk builds with dmd (the default), ldc and gdc: set `DC=ldc2` or
 `DC=gdc` in front of the commands above to use another compiler for the
-library, Fluid and the demo programs alike. For an optimized release
+library, Fluid and the demo programs alike. An optimized fldtk library offers almost no noticeable speed gain. However, for an optimized release
 build, use ldc or gdc. Released versions of dmd (up to 2.114) can't
 optimize fldtk yet, because of a dmd bug that is fixed in dmd's git
 repository ([dlang/dmd#23802](https://github.com/dlang/dmd/issues/23802))
@@ -245,6 +232,7 @@ construct, so it doesn't affect building fldtk with any dmd. See
 - [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md): a two-minute look at Fluid and its windows
 - [`docs/TUTORIALS.md`](docs/TUTORIALS.md): step-by-step tutorials, from a first Fluid program on
 - [`docs/TECHNICAL_REFERENCE.md`](docs/TECHNICAL_REFERENCE.md): every widget, code node and library function a program uses
+- [`docs/THEMES.md`](docs/THEMES.md): the built-in themes, and designing your own
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md): what each release added
 - [`docs/PORTING.md`](docs/PORTING.md): porting status, module by module
 - [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md): how FLTK maps onto D, and the design decisions behind it

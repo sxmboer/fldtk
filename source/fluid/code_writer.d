@@ -100,7 +100,7 @@ import fluid.timer_node : TimerNode;
 import fluid.i18n : I18nSettings, I18nType;
 import fluid.project_settings : ProjectSettings;
 import fluid.code_block : BlockKind;
-import fluid.subtypes : isDoubleWindow, subtypeClass, subtypeFor, subtypePicksClass;
+import fluid.subtypes : isDoubleWindow, subtypeClass, subtypeFor, subtypeMode, subtypePicksClass;
 import fl.enumerations : stateAlt, stateCommand, stateControl, stateCtrl, stateMeta, stateShift;
 
 // Grounded directly in source/fl/enumerations.d and each widget's own
@@ -2197,6 +2197,10 @@ class Writer
         line("{");
         indent_++;
         line(format("%s%d, %d, %d, %d%s);", ctorAssign(n, cls), n.x, n.y, n.w, n.h, labelArg));
+        // A drawing area is a subwindow, which makes itself the current
+        // group: the widgets after it go into the window around it.
+        if (isDrawingArea(n.typeName))
+            line(format("%s.end();", v));
         writeCommonProps(n, v);
         ownNone();
         own(n, true);
@@ -2206,6 +2210,14 @@ class Writer
         line("}");
         ownNone();
         blank();
+    }
+
+    /// Whether `typeName` is a `GlWindow` or a `CairoWindow`: a subwindow
+    /// placed as a leaf, whose content the program's draw callback draws.
+    private static bool isDrawingArea(string typeName)
+    {
+        immutable k = stripFlPrefix(typeName);
+        return k == "GlWindow" || k == "CairoWindow";
     }
 
     /// A bare "resizable" flag on anything other than a Window means
@@ -2456,7 +2468,10 @@ class Writer
         // itself (see className()) rather than a runtime .type() call
         // -- every other widget's "type" keyword *is* a real .type()
         // call (e.g. Fl_Button/Fl_Round_Button's "type Radio").
-        if (n.typeWord.length && cast(WindowNode) n is null && !subtypePicksClass(n.typeName))
+        // A ColorChooser's keyword is its mode().
+        if (auto m = n.typeWord.length ? subtypeMode(n.typeName, n.typeWord) : null)
+            line(format("%s.mode(%s);", v, m.dName));
+        else if (n.typeWord.length && cast(WindowNode) n is null && !subtypePicksClass(n.typeName))
             line(format("%s.type(%s);", v, translateTypeWord(n.typeWord, n.typeName)));
         if (n.hasMinimum)
             line(format("%s.minimum(%s);", v, n.minimumRaw));
@@ -2962,7 +2977,7 @@ private immutable string[] builtinClassNames = [
     "SharedImage", "ShortcutButton", "SimpleCounter", "SingleWindow", "Slider",
     "Spinner", "SurfaceDevice", "SvgFileSurface", "SvgGraphicsDriver", "SysMenuBar",
     "Table", "TableRow", "Tabs", "Terminal", "TextBuffer", "TextDisplay",
-    "TextEditor", "Tile", "TiledImage", "ToggleButton", "ToggleLightButton",
+    "TextEditor", "ThemeChoice", "Tile", "TiledImage", "ToggleButton", "ToggleLightButton",
     "ToggleRoundButton", "Tree", "TreeItem", "TreePrefs", "Valuator", "ValueInput",
     "ValueOutput", "ValueSlider", "Widget", "WidgetSurface", "Window", "Wizard",
     "XBMImage", "XPMImage",
@@ -5061,5 +5076,84 @@ unittest
     string fl = new ProjectWriter().generate(roots);
     assert(fl.canFind("timer tick"));
     assert(fl.canFind("interval {0.5}"));
+    assert(new Writer().generate(new Reader(fl).readProject()) == d);
+}
+
+unittest
+{
+    // A ColorChooser's subtype is its mode(), not a type(); a ThemeChoice
+    // is made like any widget. Both survive a save and a reload.
+    import std.algorithm : canFind;
+    import fluid.project_reader : Reader;
+    import fluid.project_writer : ProjectWriter;
+
+    string src = "Function {makeWindow()} {} {\n"
+        ~ "  Window {} {xywh {0 0 300 200}} {\n"
+        ~ "    ColorChooser picker {xywh {10 10 215 115} type hex}\n"
+        ~ "    ThemeChoice {} {label {theme:} xywh {60 150 120 25}}\n"
+        ~ "  }\n"
+        ~ "}\n";
+    auto roots = new Reader(src).readProject();
+    string d = new Writer().generate(roots);
+    assert(d.canFind("picker = new ColorChooser(10, 10, 215, 115);\n"));
+    assert(d.canFind("picker.mode(hexMode);\n"));
+    assert(!d.canFind("picker.type("));
+    assert(d.canFind("new ThemeChoice(60, 150, 120, 25, \"theme:\");\n"));
+
+    string fl = new ProjectWriter().generate(roots);
+    assert(fl.canFind("type hex"));
+    assert(new Writer().generate(new Reader(fl).readProject()) == d);
+}
+
+unittest
+{
+    // A GlWindow or CairoWindow is placed as a leaf: ended right after it
+    // is made, so the widgets after it go into the window around it, and
+    // its drawing code is set in Setup.
+    import std.algorithm : canFind;
+    import std.string : indexOf;
+    import fluid.project_reader : Reader;
+
+    string src = "Function {makeWindow()} {} {\n"
+        ~ "  Window {} {xywh {0 0 400 300}} {\n"
+        ~ "    GlWindow view {xywh {10 10 200 150} setup {o.setDrawCb((w) { drawScene(w); });}}\n"
+        ~ "    CairoWindow plot {xywh {220 10 170 150}}\n"
+        ~ "    Button {} {label {OK} xywh {10 200 80 25}}\n"
+        ~ "  }\n"
+        ~ "}\n";
+    string d = new Writer().generate(new Reader(src).readProject());
+    assert(d.canFind("view = new GlWindow(10, 10, 200, 150);\n"));
+    assert(d.canFind("view.end();\n"));
+    assert(d.canFind("view.setDrawCb((w) { drawScene(w); });"));
+    assert(d.canFind("plot = new CairoWindow(220, 10, 170, 150);\n"));
+    assert(d.canFind("plot.end();\n"));
+    // ended before the next widget is made
+    assert(d.indexOf("plot.end();") < d.indexOf("new Button("));
+}
+
+unittest
+{
+    // A Chart's kind is its type(); a Positioner's Minimum, Maximum and
+    // Step are both axes', written as the calls that set both.
+    import std.algorithm : canFind;
+    import fluid.project_reader : Reader;
+    import fluid.project_writer : ProjectWriter;
+
+    string src = "Function {makeWindow()} {} {\n"
+        ~ "  Window {} {xywh {0 0 400 300}} {\n"
+        ~ "    Chart sales {xywh {10 10 200 150} type Pie}\n"
+        ~ "    Positioner pan {xywh {220 10 100 100} minimum {-1} maximum {1} step {0.1}}\n"
+        ~ "  }\n"
+        ~ "}\n";
+    auto roots = new Reader(src).readProject();
+    string d = new Writer().generate(roots);
+    assert(d.canFind("sales = new Chart(10, 10, 200, 150);\n"));
+    assert(d.canFind("sales.type(pieChart);\n"));
+    assert(d.canFind("pan = new Positioner(220, 10, 100, 100);\n"));
+    assert(d.canFind("pan.minimum(-1);\n"));
+    assert(d.canFind("pan.maximum(1);\n"));
+    assert(d.canFind("pan.step(0.1);\n"));
+
+    string fl = new ProjectWriter().generate(roots);
     assert(new Writer().generate(new Reader(fl).readProject()) == d);
 }

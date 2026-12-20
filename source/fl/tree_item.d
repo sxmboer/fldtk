@@ -85,6 +85,7 @@ import fl.image : Image;
 import fl.tree_prefs;
 import fl.tree : Tree;
 import fl.core;
+static import fl.theme;
 import fl.draw;
 
 /**
@@ -1144,7 +1145,9 @@ class TreeItem
                     && fl.core.focus() is tree_ && prefs.selectmode() != TreeSelect.selectNone)
                 {
                     Color fg = drawfgcolor(), bg = drawbgcolor();
-                    drawBoxFocus(Boxtype.noBox, labelX() + 1, labelY() + 1, labelW() - 1, labelH() - 1, fg, bg);
+                    // A theme marks the item with its focus ring.
+                    if (!fl.theme.drawItemFocus(labelX(), labelY(), labelW(), labelH()))
+                        drawBoxFocus(Boxtype.noBox, labelX() + 1, labelY() + 1, labelW() - 1, labelH() - 1, fg, bg);
                 }
             }
         }

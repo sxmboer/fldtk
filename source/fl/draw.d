@@ -196,7 +196,7 @@
  * double-arrow style for the choice arrow). The choice-arrow branch
  * (`drawArrowChoice()`'s "gtk+"/"gleam"/"plastic" cases, plus "oxy"'s
  * own dedicated `oxyArrow()`) is real and reachable via
- * `fl.core.isScheme()` -- see `drawArrow()`'s own doc
+ * `fl.theme.schemeLook()` -- see `drawArrow()`'s own doc
  * comment. The "chevron style" single-arrow variant stays genuinely
  * unported: unlike the choice-arrow branches, FLTK itself hardcodes
  * that one off (`gtk_chevron = false` unconditionally, reverted per
@@ -250,6 +250,7 @@ import fl.enumerations : Color, Align, Font, Fontsize, Boxtype, ArrowType, Orien
     ContrastMode, ContrastFunction, freeFont;
 import fl.rect : Rect;
 import fl.core;
+static import fl.theme;
 import fl.symbols : drawSymbol;
 import fl.graphics_driver : currentDriver, GraphicsDriver, Point;
 import std.math : sin, cos, acos, ceil, PI, abs, sqrt;
@@ -338,6 +339,7 @@ version (linux)
     import core.stdc.config : c_ulong;
     import fl.xlib;
     import fl.xft;
+    import fl.xrender;
 
     /// Matches FLTK's `typedef Fl_Pixmap Fl_Offscreen` on X11
     /// (`FL/platform_types.H`) -- an opaque handle for
@@ -455,6 +457,11 @@ version (linux)
         visualBitsPerPixel_ = 32;
         visualDepth_ = 24;
         warnedNonTrueColor_ = false;
+        renderState_ = 0;
+        renderArgb_ = renderDst_ = null;
+        renderPixmap_ = renderPicture_ = 0;
+        renderGc_ = null;
+        renderPixmapW_ = renderPixmapH_ = 0;
     }
 
     /**
@@ -3731,7 +3738,7 @@ else
 /**
  * Draws a filled circle (radio button dot) of diameter d at (x,y).
  * Ported from src/fl_draw.cxx's fl_draw_radio(). The real "gtk+" scheme
- * branch (`fl.core.isScheme()`): a lighter highlight ring (an inner near-white disc plus a
+ * branch (`fl.theme.schemeLook()`): a lighter highlight ring (an inner near-white disc plus a
  * partial highlight arc), reachable once the user
  * activates the "gtk+" scheme (`fl.core.scheme("gtk+")`) -- a
  * self-contained addition to this
@@ -3741,7 +3748,7 @@ else
 void drawRadio(int x, int y, int d, Color color)
 {
     Color old = fl_color();
-    if (fl.core.isScheme("gtk+"))
+    if (fl.theme.schemeLook("gtk+"))
     {
         fl_color(color);
         fl_pie(x, y, d, d, 0.0, 360.0);
@@ -3872,7 +3879,7 @@ private bool drawArrowDouble(Rect bb, Orientation o, Color col)
 /// Draws the arrow used by a Choice-like dropdown indicator, in color
 /// col. Ported from src/fl_draw_arrow.cxx's fl_draw_arrow_choice(). Real
 /// "gtk+"/"gleam" (small double-arrow) and "plastic" (larger double-
-/// arrow) scheme branches (`fl.core.isScheme()`), reachable once the
+/// arrow) scheme branches (`fl.theme.schemeLook()`), reachable once the
 /// user activates one of those schemes; the default/"none" branch (a
 /// single plain down arrow) still applies otherwise. FLTK's own
 /// gtk+/gleam branch shadows its outer w1/x1/y1 with its own local
@@ -3886,7 +3893,7 @@ private bool drawArrowChoice(Rect bb, Color col)
     int x1 = bb.x() + (bb.w() - 2 * w1 - 1) / 2;
     int y1 = bb.y() + (bb.h() - w1 - 1) / 2;
 
-    if (fl.core.isScheme("gtk+") || fl.core.isScheme("gleam"))
+    if (fl.theme.schemeLook("gtk+") || fl.theme.schemeLook("gleam"))
     {
         int sx = bb.x() + (bb.w() - 6) / 2;
         int sy = bb.y() + bb.h() / 2;
@@ -3895,7 +3902,7 @@ private bool drawArrowChoice(Rect bb, Color col)
         fl_polygon(sx, sy + 2, sx + 3, sy + 5, sx + 6, sy + 2);
         return true;
     }
-    else if (fl.core.isScheme("plastic"))
+    else if (fl.theme.schemeLook("plastic"))
     {
         fl_color(col);
         fl_polygon(x1, y1 + 3, x1 + w1, y1 + w1 + 3, x1 + 2 * w1, y1 + 3);
@@ -3920,7 +3927,7 @@ void drawArrow(Rect bb, ArrowType t, Orientation o, Color color)
 {
     Color old = fl_color();
 
-    if (fl.core.isScheme("oxy"))
+    if (fl.theme.schemeLook("oxy"))
     {
         oxyArrow(bb, t, o, color);
         fl_color(old);
@@ -4897,10 +4904,96 @@ string getFont(Font fnum)
 void setFont(Font fnum, string name)
 {
     fontNameOverride_[fnum] = name;
+    dropFontCache(fnum);
+}
+
+/// The name `setFont()` gave font `fnum`; null when it has none.
+package(fl) string fontRename(Font fnum)
+{
+    if (auto p = fnum in fontNameOverride_) return *p;
+    return null;
+}
+
+/// Gives font `fnum` back the name it had: `name` as from
+/// `fontRename()`, where null means its built-in name.
+package(fl) void restoreFont(Font fnum, string name)
+{
+    if (name is null) fontNameOverride_.remove(fnum);
+    else fontNameOverride_[fnum] = name;
+    dropFontCache(fnum);
+}
+
+/**
+ * The font families installed, sorted, each once: the names that
+ * `setFont()` and a theme's `fontName` take, such as "DejaVu Sans". The
+ * same on every drawing path of a platform; on Linux, Fontconfig's.
+ */
+string[] fontFamilies()
+{
+    import std.algorithm : sort, uniq;
+    import std.array : array;
+    import std.uni : icmp;
+
+    string[] names;
+    version (linux)
+    {
+        import fl.fontconfig;
+        import std.string : fromStringz;
+        if (!FcInit()) return null;
+        auto pattern = FcPatternCreate();
+        auto objects = FcObjectSetCreate();
+        FcObjectSetAdd(objects, FC_FAMILY.ptr);
+        auto set = FcFontList(null, pattern, objects);
+        FcPatternDestroy(pattern);
+        FcObjectSetDestroy(objects);
+        if (set !is null)
+        {
+            foreach (i; 0 .. set.nfont)
+            {
+                FcChar8* s;
+                if (FcPatternGetString(set.fonts[i], FC_FAMILY.ptr, 0, &s) == FcResult.fcResultMatch
+                    && s !is null)
+                    names ~= (cast(const(char)*) s).fromStringz.idup;
+            }
+            FcFontSetDestroy(set);
+        }
+    }
+    else version (Windows)
+    {
+        import core.sys.windows.windows;
+        static extern (Windows) int addFamily(const(LOGFONTW)* lf, const(TEXTMETRICW)*, DWORD,
+                                              LPARAM p) nothrow
+        {
+            import std.utf : toUTF8;
+            try
+            {
+                size_t n = 0;
+                while (n < lf.lfFaceName.length && lf.lfFaceName[n] != 0) n++;
+                // A name starting with '@' is the family turned for vertical text.
+                if (n && lf.lfFaceName[0] != '@')
+                    *cast(string[]*) p ~= lf.lfFaceName[0 .. n].toUTF8;
+            }
+            catch (Exception) {}
+            return 1;
+        }
+        HDC gc = GetDC(null);
+        scope (exit) ReleaseDC(null, gc);
+        EnumFontFamiliesW(gc, null, &addFamily, cast(LPARAM) &names);
+    }
+    names.sort!((a, b) => icmp(a, b) < 0);
+    return names.uniq!((a, b) => icmp(a, b) == 0).array;
+}
+
+// Closes the fonts open for `fnum`, so the next `fl_font()` opens it
+// under its present name.
+private void dropFontCache(Font fnum)
+{
     version (linux)
     {
         foreach (key; fontCache_.keys.dup)
             if (key.face == fnum) fontCache_.remove(key);
+        foreach (key; angledFontCache_.keys.dup)
+            if (key.face == fnum) angledFontCache_.remove(key);
         if (currentFontFace_ == fnum) currentFontFace_ = -1;
     }
     else version (Windows)
@@ -6815,35 +6908,27 @@ package(fl) immutable double[][5] dashesCap = [[], [2, 2], [0.01, 1.99], [2, 2, 
  * as a pure function (no XSetDashes() call) so it's testable without a
  * live X display, unlike the rest of this section.
  *
- * Not ported: FLTK's `if (*dashes == 0) ndashes = 0` guard against a
- * zero-length first byte from extremely small *scaled* widths -- this
- * function itself doesn't consult `fl.core.screenScale(int)`, but its
- * caller `lineStyle()` does, and passes in an
- * already-scaled `width`, so the guard's real-world trigger (a `char`
- * dash/dot length wrapping to 0) is only reachable at scale factors
- * large enough to overflow a `ubyte` -- not exercised by anything in
- * this port yet.
- *
- * `package(fl)`, not `private`: `fl.svg_file_surface.SvgGraphicsDriver.
- * lineStyle()` reuses this directly rather than re-deriving FLTK's
- * own separate, SVG-specific dash-computing logic (`Fl_SVG_Graphics_
- * Driver::compute_dasharray()`) -- same auto-dash-from-style-bits
- * arithmetic either way, no reason to duplicate it.
+ * `width` is in device pixels (`lineStyle()` scales it first). The
+ * lengths are worked out as `int`s and kept within 1..255, the range of
+ * X's dash list (one unsigned byte per length, none of them 0): a dash
+ * for a line wider than 85 pixels is drawn 255 pixels long rather than
+ * wrapping round to a short one.
  */
 package(fl) ubyte[] dashPatternFor(int style, int width)
 {
+    static ubyte len(int n) { return cast(ubyte)(n < 1 ? 1 : n > 255 ? 255 : n); }
     int w = width ? width : 1;
     ubyte dash, dot, gap;
     if (style & capRound)
     {
-        dash = cast(ubyte)(2 * w);
+        dash = len(2 * w);
         dot = 1; // unfortunately 0 does not work (FLTK's own comment)
-        gap = cast(ubyte)(2 * w - 1);
+        gap = len(2 * w - 1);
     }
     else
     {
-        dash = cast(ubyte)(3 * w);
-        dot = gap = cast(ubyte) w;
+        dash = len(3 * w);
+        dot = gap = len(w);
     }
 
     switch (style & 0xff)
@@ -6877,6 +6962,12 @@ unittest
     // width 0 normalizes to 1 inside dashPatternFor() itself (`width ?
     // width : 1`), matching FLTK's `int w = width ? width : 1;`.
     assert(dashPatternFor(lineDash, 0) == [3, 1]);
+
+    // Wide lines: lengths stay within X's 1..255 instead of wrapping
+    // (3 * 100 would wrap to 44, 256 to 0).
+    assert(dashPatternFor(lineDash, 100) == [255, 100]);
+    assert(dashPatternFor(lineDot, 256) == [255, 255]);
+    assert(dashPatternFor(lineDash | capRound, 200) == [255, 255]);
 }
 
 /**
@@ -7275,6 +7366,36 @@ private __gshared bool drawItActive_ = true;
 /// FLTK's `Fl_Widget::draw_box()` setting `draw_it_active` around
 /// its own dispatch into the box table).
 package(fl) void drawBoxActive(bool v) { drawItActive_ = v; }
+
+/// Whether the box being drawn belongs to an active widget (see
+/// `drawItActive_`).
+package(fl) bool boxActive() { return drawItActive_; }
+
+/// The widget whose `drawBox()` is drawing the current box, and the
+/// colour it asked for before any dimming; `null` for a box drawn
+/// outside a widget's `drawBox()`. A themed boxtype (`fl.theme`) reads
+/// them to tell a button from a field and to find its state.
+private __gshared Object boxWidget_;
+private __gshared Color boxColor_;
+
+/// Sets or (with `null`) clears the widget drawing the current box.
+package(fl) void boxContext(Object w, Color c) { boxWidget_ = w; boxColor_ = c; }
+
+/// ditto
+package(fl) Object boxWidget() { return boxWidget_; }
+
+/// ditto
+package(fl) Color boxColor() { return boxColor_; }
+
+/// Whether the box being drawn is a push button inside its widget, held
+/// down (`Widget.drawInnerButton()`).
+private __gshared bool boxPressed_;
+
+/// ditto
+package(fl) void boxPressed(bool v) { boxPressed_ = v; }
+
+/// ditto
+package(fl) bool boxPressed() { return boxPressed_; }
 
 /// Button bevels/outlines
 /// and slider "decorations" -- the thin-down-box bevel drawn around a
@@ -10003,11 +10124,12 @@ unittest
 // live consumer is fl.ico_image, whose real .ico files commonly carry
 // genuine anti-aliased alpha edges that need real compositing rather
 // than rendering as solid
-// squared-off blocks. Ported from Fl_Xlib_Graphics_Driver's own
-// `alpha_blend()` (src/drivers/Xlib/Fl_Xlib_Graphics_Driver_image.cxx)
-// -- this port's non-XRender fallback path, since no XRender binding
-// exists here either (`fl_can_do_alpha_blending()` is always
-// FLTK's own "false" case as far as this port is concerned): reads
+// squared-off blocks; every themed box (`fl.theme`) is one too. With the
+// RENDER extension, which every current X server has, the image is
+// blended on the server (`renderBlendImage()`, `XRenderComposite()`
+// with `PictOpOver`). Without it, the blend is ported from
+// Fl_Xlib_Graphics_Driver's own `alpha_blend()`
+// (src/drivers/Xlib/Fl_Xlib_Graphics_Driver_image.cxx): reads
 // the destination rectangle back via the already-real
 // readPixelsFromDrawable(), blends source-over-dest per pixel
 // (srca==255 "copy", srca==0 "ignore dest", else a premultiplied
@@ -10294,10 +10416,10 @@ version (linux)
      * Composites a gray+alpha (`d==2`) or RGBA (`d==4`) image over
      * whatever is currently drawn at `(x,y,w,h)` on the active
      * drawable, source-over, and blits the blended result back as
-     * plain opaque RGB. Ported from `Fl_Xlib_Graphics_Driver`'s own
-     * `alpha_blend()` -- see this section's own top comment for why
-     * this port needs its manual fallback path unconditionally (no
-     * XRender binding exists here to accelerate it). Returns `false`
+     * plain opaque RGB. With RENDER the blend is done on the X server
+     * (`renderBlendImage()`); otherwise it is ported from
+     * `Fl_Xlib_Graphics_Driver`'s own `alpha_blend()` (see this
+     * section's own top comment), reading the drawable back. Returns `false`
      * (drawing nothing) if reading the destination back fails, letting
      * the caller fall back to the previous always-opaque path instead.
      * The actual blend math lives in `blendOverRgb()` below (module-
@@ -10327,6 +10449,8 @@ version (linux)
      */
     private bool alphaBlendImage(const(ubyte)* buf, int x, int y, int w, int h, int d, int l)
     {
+        if (renderBlendImage(buf, x, y, w, h, d, l)) return true;
+
         // Reads from the same *offset-shifted* location putPackedImage()
         // below will actually write to (that function adds offsetX_/
         // offsetY_ internally) -- otherwise this would composite over
@@ -10389,6 +10513,124 @@ version (linux)
 
         putPackedImage(packImageBuffer(dst.ptr, rw, rh, 3, rw * 3, false),
             x + srcSkipX, y + srcSkipY, rw, rh);
+        return true;
+    }
+
+    // The RENDER extension (`fl.xrender`), with which an image with
+    // alpha is blended on the X server rather than read back.
+    private __gshared int renderState_;                 // 0: not asked yet, 1: usable, -1: not
+    private __gshared XRenderPictFormat* renderArgb_;   // the source's format
+    private __gshared XRenderPictFormat* renderDst_;    // the windows' and offscreens' format
+    private __gshared fl.xlib.Pixmap renderPixmap_;             // the source, a depth-32 pixmap reused by every image
+    private __gshared Picture renderPicture_;
+    private __gshared GC renderGc_;                     // a GC for depth-32 pixmaps
+    private __gshared int renderPixmapW_, renderPixmapH_;
+    private __gshared uint[] renderPixels_;
+
+    /// Whether images with alpha can be blended with RENDER: the
+    /// display has the extension and a format for the visual.
+    private bool renderUsable()
+    {
+        if (renderState_ == 0)
+        {
+            renderState_ = -1;
+            int ev, err;
+            if (display_ !is null && visual_ !is null && XRenderQueryExtension(display_, &ev, &err))
+            {
+                renderArgb_ = XRenderFindStandardFormat(display_, PictStandardARGB32);
+                renderDst_ = XRenderFindVisualFormat(display_, visual_);
+                if (renderArgb_ !is null && renderDst_ !is null) renderState_ = 1;
+            }
+        }
+        return renderState_ == 1;
+    }
+
+    /**
+     * Blends a gray+alpha (`d==2`) or RGBA (`d==4`) image over the
+     * active drawable at device position (x, y), within the current
+     * clip, on the X server: the image goes into a depth-32 pixmap as
+     * premultiplied ARGB and `XRenderComposite()` draws it with
+     * `PictOpOver`. `d` and `l` as in `drawImage()`, negative ones
+     * included. Returns false, drawing nothing, when RENDER can't be
+     * used; `alphaBlendImage()` then blends on the client.
+     */
+    private bool renderBlendImage(const(ubyte)* buf, int x, int y, int w, int h, int d, int l)
+    {
+        if (w <= 0 || h <= 0 || drawable_ == 0) return false;
+        version (FLDTK_HAVE_CAIRO)
+            if (cairoWithoutX()) return false;
+        if (!renderUsable()) return false;
+
+        if (w > renderPixmapW_ || h > renderPixmapH_)
+        {
+            if (renderPicture_) XRenderFreePicture(display_, renderPicture_);
+            if (renderPixmap_) XFreePixmap(display_, renderPixmap_);
+            renderPixmapW_ = w > renderPixmapW_ ? w : renderPixmapW_;
+            renderPixmapH_ = h > renderPixmapH_ ? h : renderPixmapH_;
+            renderPixmap_ = XCreatePixmap(display_, drawable_, renderPixmapW_, renderPixmapH_, 32);
+            if (renderGc_ is null) renderGc_ = XCreateGC(display_, renderPixmap_, 0, null);
+            renderPicture_ = XRenderCreatePicture(display_, renderPixmap_, renderArgb_, 0, null);
+        }
+
+        // Premultiplied ARGB, one native uint a pixel.
+        immutable int ad = d < 0 ? -d : d;
+        immutable ptrdiff_t lineDelta = l ? l : w * ad;
+        if (renderPixels_.length < cast(size_t) w * h) renderPixels_.length = cast(size_t) w * h;
+        uint* dst = renderPixels_.ptr;
+        foreach (j; 0 .. h)
+        {
+            const(ubyte)* src = buf + j * lineDelta;
+            foreach (i; 0 .. w)
+            {
+                uint r, g, b, a;
+                if (ad == 2) { r = g = b = src[0]; a = src[1]; }
+                else { r = src[0]; g = src[1]; b = src[2]; a = src[3]; }
+                if (a != 255)
+                {
+                    r = (r * a + 127) / 255;
+                    g = (g * a + 127) / 255;
+                    b = (b * a + 127) / 255;
+                }
+                *dst++ = (a << 24) | (r << 16) | (g << 8) | b;
+                src += d;
+            }
+        }
+
+        XImage xi;
+        xi.width = w;
+        xi.height = h;
+        xi.format = ZPixmap;
+        xi.data = cast(char*) renderPixels_.ptr;
+        version (LittleEndian) xi.byte_order = LSBFirst;
+        else xi.byte_order = MSBFirst;
+        xi.bitmap_unit = 32;
+        xi.bitmap_bit_order = xi.byte_order;
+        xi.bitmap_pad = 32;
+        xi.depth = 32;
+        xi.bytes_per_line = w * 4;
+        xi.bits_per_pixel = 32;
+        XPutImage(display_, renderPixmap_, renderGc_, &xi, 0, 0, 0, 0, w, h);
+
+        Picture target = XRenderCreatePicture(display_, drawable_, renderDst_, 0, null);
+        if (!target) return false;
+        auto c = currentClip();
+        if (c.active)
+        {
+            // The rectangle restoreClip() gives the GC.
+            int sx = scaledFloor(c.x) + offsetX_;
+            int sy = scaledFloor(c.y) + offsetY_;
+            int sw = scaledFloor(c.x + (c.w > 0 ? c.w : 0)) + offsetX_ - sx;
+            int sh = scaledFloor(c.y + (c.h > 0 ? c.h : 0)) + offsetY_ - sy;
+            XRectangle r;
+            r.x = cast(short) sx;
+            r.y = cast(short) sy;
+            r.width = cast(ushort)(sw > 0 ? sw : 0);
+            r.height = cast(ushort)(sh > 0 ? sh : 0);
+            XRenderSetPictureClipRectangles(display_, target, 0, 0, &r, 1);
+        }
+        XRenderComposite(display_, PictOpOver, renderPicture_, 0, target, 0, 0, 0, 0,
+                         x + offsetX_, y + offsetY_, w, h);
+        XRenderFreePicture(display_, target);
         return true;
     }
 

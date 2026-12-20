@@ -319,7 +319,8 @@ class Button : Widget
     /// Draws this button's box `bt` in `col`: the ordinary box, or with
     /// compact() set, the part of one box spanning the whole parent group
     /// that this button covers, plus a short divider where it meets the
-    /// next button, so the buttons of a group join into one bar. A light
+    /// next button, so the buttons of a group join into one bar. Under a
+    /// theme, its focus ring and outline go around the button itself. A light
     /// button and a return button draw their frame through here too, so
     /// they join the bar, their light or arrow inside their own part.
     protected void drawButtonBox(Boxtype bt, Color col)
@@ -335,9 +336,16 @@ class Button : Widget
         if (p.asWindow() !is null) { px = 0; py = 0; }
         else { px = p.x(); py = p.y(); }
 
-        fldraw.pushClip(x(), y(), w(), h());
+        // On a side where it is the bar's edge, the button's part reaches
+        // as far as a theme draws beyond a box (its shadow and focus
+        // ring), which the theme redraws behind it.
+        import fl.theme : redrawBehindMargin;
+        import std.algorithm.comparison : max;
+        immutable m = max(0, redrawBehindMargin(this));
+        immutable cl = x() == px ? m : 0, ct = y() == py ? m : 0;
+        immutable cr = x() + w() == px + pw ? m : 0, cb = y() + h() == py + ph ? m : 0;
+        fldraw.pushClip(x() - cl, y() - ct, w() + cl + cr, h() + ct + cb);
         drawBox(bt, px, py, pw, ph, col);
-        fldraw.popClip();
 
         enum hh = 5, ww = 5;
         Color dividerColor = fl_gray_ramp(numGray / 3);
@@ -352,6 +360,11 @@ class Button : Widget
             fldraw.fl_color(dividerColor);
             fldraw.fl_xyline(x() + ww, y() + h() - 1, x() + w() - 1 - ww);
         }
+        // A theme's focus ring and outline around this button go over
+        // its dividers.
+        import fl.theme : buttonOverlays;
+        buttonOverlays(this);
+        fldraw.popClip();
     }
 
     private int triggeredByKeyboard()

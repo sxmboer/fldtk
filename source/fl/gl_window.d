@@ -1,9 +1,10 @@
 /*
  * Port of `FL/Fl_Gl_Window.H` + `src/Fl_Gl_Window.cxx` (FLTK 1.5.0). See `PORTING.md`'s own row for current status.
  *
- * A `GlWindow` subclass that overrides `draw()` with plain immediate-
- * mode GL calls and never calls `super.draw()` -- the common case,
- * matching `test/shape.cxx` -- is fully supported: visual selection,
+ * A `GlWindow` given its drawing code with `setDrawCb()`, or a subclass
+ * that overrides `draw()` with plain immediate-mode GL calls and never
+ * calls `super.draw()` -- the common case, matching `test/shape.cxx` --
+ * is fully supported: visual selection,
  * context creation, `makeCurrent()`, buffer swap, resize, `mode()`.
  *
  * **Compositing ordinary FLTK child widgets over the GL scene** (the
@@ -90,6 +91,10 @@ private enum int nonLocalContext = 0x8000_0000; // FLTK's NON_LOCAL_CONTEXT
 
 class GlWindow : Window
 {
+    /// Type of the draw callback: the window, whose GL context is current
+    /// when it is called.
+    alias GlDrawCb = void delegate(GlWindow self);
+
     /// Ported from `Fl_Gl_Window::as_gl_window()`.
     override GlWindow asGlWindow() { return this; }
     override const(GlWindow) asGlWindow() const { return this; } /// ditto
@@ -100,6 +105,7 @@ private:
     GlChoice g_;
     GLContext context_;
     ubyte validF_;
+    GlDrawCb drawCb_;
 
     void init()
     {
@@ -624,10 +630,32 @@ public:
     /// functions, never call `super.draw()`) is unaffected.
     override void draw()
     {
+        if (drawCb_ !is null)
+        {
+            drawCb_(this);
+            return;
+        }
         drawBegin();
         super.draw();
         drawEnd();
     }
+
+    /**
+     * Sets the function that draws the window's content with GL, in place
+     * of overriding `draw()`. It is called with the window's GL context
+     * current; `valid()` is false on its first call and after a resize,
+     * when it should set up the viewport and projection:
+     * ---
+     * view.setDrawCb((GlWindow w) {
+     *     if (!w.valid())
+     *         glViewport(0, 0, w.pixelW(), w.pixelH());
+     *     glClear(GL_COLOR_BUFFER_BIT);
+     *     // ... draw the scene ...
+     * });
+     * ---
+     * Child widgets of the window are not drawn while a callback is set.
+     */
+    void setDrawCb(GlDrawCb cb) { drawCb_ = cb; }
 
     override int handle(Event event)
     {

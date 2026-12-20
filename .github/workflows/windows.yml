@@ -1,0 +1,69 @@
+# Builds fldtk on Windows and runs its unit tests, on every push to main
+# and every pull request.
+#
+# It uses dmd (64-bit), the compiler docs/BUILDING.md names for Windows,
+# and the windows-default configuration (GDI and GDI+, no Cairo). A
+# green run shows that the library, Fluid, fldtk-options, the theme
+# designer and the demo programs compile and link, and that the unit
+# tests pass; how programs look and behave on screen is tested by hand,
+# with the demo programs.
+#
+# A pull request from a fork runs with a read-only token and without the
+# repository's secrets; a first-time contributor's run waits for the
+# "Approve and run" button on the pull request page.
+
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # dmd with its dub and rdmd; sets DC=dmd for dub and the build scripts.
+      - uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: dmd-latest
+
+      - name: Compiler versions
+        run: |
+          dmd --version
+          dub --version
+
+      - name: Library
+        run: dub build
+
+      - name: Fluid
+        run: dub build :fluid
+
+      - name: fldtk-options
+        run: dub build :options
+
+      - name: Theme designer
+        run: dub build :themes
+
+      - name: Unit tests (library)
+        run: dub test
+
+      - name: Unit tests (Fluid)
+        run: dub test :fluid
+
+      - name: Demo programs
+        run: rdmd buildsamples.d
+
+      - name: Demo launcher
+        run: dub build :demo

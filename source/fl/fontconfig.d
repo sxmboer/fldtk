@@ -88,6 +88,7 @@ FcBool FcPatternAddInteger(FcPattern* p, const(char)* object, int i);
 FcBool FcPatternAddDouble(FcPattern* p, const(char)* object, double d);
 FcBool FcPatternAddMatrix(FcPattern* p, const(char)* object, const(FcMatrix)* m);
 FcResult FcPatternGetDouble(const(FcPattern)* p, const(char)* object, int n, double* d);
+FcResult FcPatternGetString(const(FcPattern)* p, const(char)* object, int n, FcChar8** s);
 
 FcObjectSet* FcObjectSetCreate();
 FcBool FcObjectSetAdd(FcObjectSet* os, const(char)* object);

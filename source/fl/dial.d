@@ -4,9 +4,10 @@
  * an angle from the widget's center, mapped onto [minimum(),
  * maximum()] between angle1()/angle2() (default 45/315 degrees, 0
  * degrees pointing straight down, increasing clockwise). The mouse
- * wheel changes the value by Valuator.wheelStepFactor() steps per notch
- * (one hundredth of the range per step while step() is 0); up, or a
- * sideways wheel to the right, adds.
+ * wheel changes the value by one step per notch, five with Ctrl held
+ * and a fifth with Shift (`Valuator.wheelSteps()`; a step is one
+ * hundredth of the range while step() is 0); up, or a sideways wheel to
+ * the right, adds.
  *
  * Faithful, complete port of the numeric/event logic, including the
  * protected draw(int,int,int,int)/handle(int,int,int,int,int)
@@ -33,6 +34,7 @@ import fl.enumerations;
 import fl.valuator : Valuator;
 import fl.draw;
 import fl.core;
+static import fl.theme;
 
 /// type() for a dial variant with a dot (the default).
 enum ubyte normalDial = 0;
@@ -78,7 +80,10 @@ class Dial : Valuator
     /// full bounds, letting a subclass confine it to a smaller area.
     void draw(int X, int Y, int W, int H)
     {
-        if (damage() & damageAll) drawBox(box(), X, Y, W, H, color());
+        // A theme's face has a gradient: it is drawn again rather than
+        // painted over with a flat circle.
+        immutable whole = (damage() & damageAll) || fl.theme.themeActive();
+        if (whole) drawBox(box(), X, Y, W, H, color());
         X += fl.core.boxDx(box());
         Y += fl.core.boxDy(box());
         W -= fl.core.boxDw(box());
@@ -100,7 +105,7 @@ class Dial : Valuator
             }
             return;
         }
-        if (!(damage() & damageAll))
+        if (!whole)
         {
             fl_color(activeR() ? color() : inactive(color()));
             fl_pie(X + 1, Y + 1, W - 2, H - 2, 0, 360);
@@ -177,7 +182,7 @@ class Dial : Valuator
         {
             int n = wheelNotches();
             if (n == 0) return 0;
-            changeByWheel(clamp(round(increment(value(), n * wheelStepFactor()))));
+            changeByWheel(clamp(wheelIncrement(value(), n)));
             return 1;
         }
 
@@ -307,7 +312,8 @@ unittest
 
 unittest
 {
-    // A wheel notch up adds 10 steps, with Shift one, with Ctrl 100.
+    // A wheel notch up adds one step, with Ctrl five; with Shift a
+    // fifth, which is still one step while step() is set.
     import fl.group : FlGroup;
     FlGroup.current(null);
 
@@ -318,15 +324,26 @@ unittest
 
     fl.core.eDy_ = -1;
     assert(d.handle(Event.mouseWheel) == 1);
-    assert(d.value() == 510);
+    assert(d.value() == 501);
     fl.core.eState_ = stateShift;
     fl.core.eDy_ = 1;
     d.handle(Event.mouseWheel);
-    assert(d.value() == 509);
+    assert(d.value() == 500);
     fl.core.eState_ = stateCtrl;
     fl.core.eDy_ = -1;
     d.handle(Event.mouseWheel);
-    assert(d.value() == 609);
+    assert(d.value() == 505);
+
+    // Without a step a notch is a hundredth of the range, with Shift a
+    // fifth of that.
+    d.step(0);
+    fl.core.eState_ = 0;
+    d.handle(Event.mouseWheel);
+    assert(d.value() == 515);
+    fl.core.eState_ = stateShift;
+    d.handle(Event.mouseWheel);
+    assert(d.value() == 517);
+    fl.core.eState_ = 0;
 
     fl.core.resetForTest();
 }

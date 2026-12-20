@@ -7,12 +7,15 @@
 /fluid
 /fluid-bootstrap
 /fldtk-options
+/fldtk-themes
 /build/
 /smoke-tests/*
 !/smoke-tests/*.d
 !/smoke-tests/*.cxx
+!/smoke-tests/*.fl
 !/smoke-tests/Makefile*
 /source/fluid/panels/generated/
+/source/themes/generated/
 /source/test/generated/
 /source/examples/generated/
 .claude

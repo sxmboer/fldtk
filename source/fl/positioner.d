@@ -21,7 +21,7 @@
  * the right, so moving the crosshair up or right moves it toward the
  * maximum. The mouse wheel over the positioner moves the crosshair the
  * way the wheel turns: turned up or down it changes yvalue(), turned
- * sideways xvalue(), by Valuator.wheelStepFactor() steps per notch (a
+ * sideways xvalue(), by Valuator.wheelSteps() steps per notch (a
  * step is xstep()/ystep(), or a hundredth of the range when that is 0).
  */
 module fl.positioner;
@@ -118,8 +118,20 @@ class Positioner : Widget
 
     /// Sets the stepping value for the X axis.
     void xstep(double a) { xstep_ = a; }
+    /// The stepping value for the X axis; 0 for none.
+    double xstep() const { return xstep_; }
     /// Sets the stepping value for the Y axis.
     void ystep(double a) { ystep_ = a; }
+    /// The stepping value for the Y axis; 0 for none.
+    double ystep() const { return ystep_; }
+
+    /// Sets the minimum of both axes, for a positioner whose axes share
+    /// one range.
+    void minimum(double a) { xbounds(a, xmax_); ybounds(a, ymax_); }
+    /// Sets the maximum of both axes.
+    void maximum(double a) { xbounds(xmin_, a); ybounds(ymin_, a); }
+    /// Sets the stepping value of both axes.
+    void step(double a) { xstep_ = ystep_ = a; }
 
     override int handle(Event event) { return handle(event, x(), y(), w(), h()); }
     override void draw() { draw(x(), y(), w(), h()); drawLabel(); }
@@ -170,9 +182,8 @@ class Positioner : Widget
             int dx, dy;
             fl.core.wheelUnswapped(dx, dy);
             if (dx == 0 && dy == 0) return 0;
-            int f = Valuator.wheelStepFactor();
-            double xx = stepped(xvalue_, dx * f, xmin_, xmax_, xstep_);
-            double yy = stepped(yvalue_, -dy * f, ymin_, ymax_, ystep_);
+            double xx = stepped(xvalue_, Valuator.wheelSteps(dx, xstep_ != 0), xmin_, xmax_, xstep_);
+            double yy = stepped(yvalue_, Valuator.wheelSteps(-dy, ystep_ != 0), ymin_, ymax_, ystep_);
             // One complete change, as a click: a release when only
             // release callbacks are wanted.
             moveTo(xx, yy, (when() & whenChanged) ? Event.drag : Event.release);
@@ -193,7 +204,7 @@ class Positioner : Widget
 
     /// v moved n steps toward max: a step is `step`, or a hundredth of
     /// the range when that is 0.
-    static double stepped(double v, int n, double min, double max, double step)
+    static double stepped(double v, double n, double min, double max, double step)
     {
         if (n == 0) return v;
         if (step == 0) return v + n * (max - min) / 100;
@@ -359,7 +370,7 @@ unittest
 unittest
 {
     // The wheel moves the crosshair the way it turns: up adds to
-    // yvalue(), right to xvalue(), 10 steps a notch (1 with Shift); only
+    // yvalue(), right to xvalue(), one step a notch; only
     // over the positioner.
     import fl.group : FlGroup;
     FlGroup.current(null);
@@ -376,18 +387,18 @@ unittest
     fl.core.eX_ = fl.core.eY_ = 50;
     fl.core.eDy_ = -1; // up
     assert(p.handle(Event.mouseWheel) == 1);
-    assert(p.yvalue() == 60 && p.xvalue() == 50);
+    assert(p.yvalue() == 51 && p.xvalue() == 50);
     assert(calls == 1);
 
     fl.core.eDy_ = 0;
     fl.core.eDx_ = 1; // right
-    fl.core.eState_ = stateShift;
+    fl.core.eState_ = stateCtrl;
     p.handle(Event.mouseWheel);
-    assert(p.xvalue() == 51 && p.yvalue() == 60);
+    assert(p.xvalue() == 55 && p.yvalue() == 51);
     fl.core.eState_ = 0;
 
     fl.core.eDx_ = 0;
-    fl.core.eDy_ = 20; // far down: clamped
+    fl.core.eDy_ = 100; // far down: clamped
     p.handle(Event.mouseWheel);
     assert(p.yvalue() == 0);
 
@@ -395,4 +406,18 @@ unittest
     assert(p.handle(Event.mouseWheel) == 0);
 
     fl.core.resetForTest();
+}
+
+unittest
+{
+    // minimum(), maximum() and step() set both axes.
+    import fl.group : FlGroup;
+    FlGroup.current(null);
+    auto p = new Positioner(0, 0, 100, 100);
+    p.minimum(-10);
+    p.maximum(10);
+    p.step(0.5);
+    assert(p.xminimum() == -10 && p.yminimum() == -10);
+    assert(p.xmaximum() == 10 && p.ymaximum() == 10);
+    assert(p.xstep() == 0.5 && p.ystep() == 0.5);
 }

@@ -1055,7 +1055,8 @@ The mouse wheel changes any of them: 10 steps a notch, 1 with Shift,
 
 | Member | What it does |
 |---|---|
-| `int wheelStepFactor()` | How many steps one notch of the mouse wheel moves a value: 10, or 1 with Shift held (fine control), or 100 with Ctrl held (coarse). |
+| `double wheelStepFactor()` | How many steps one notch of the mouse wheel moves a value: 1, or 5 with Ctrl held (coarse), or 1/5 with Shift held (fine). |
+| `double wheelSteps(int notches, bool stepped, double scale = 1)` | The steps `notches` notches of the mouse wheel move a value, times `scale` (`wheelStepFactor()`). |
 | `void bounds(double a, double b)` | Sets the minimum (a) and maximum (b) values. |
 | `double minimum()`<br>`void minimum(double a)` |  |
 | `double maximum()`<br>`void maximum(double a)` |  |
@@ -1283,6 +1284,37 @@ new ValueInput(int x, int y, int w, int h, string label = null)
 | `Color textcolor()`<br>`void textcolor(Color c)` |  |
 | `Color cursorColor()`<br>`void cursorColor(Color c)` |  |
 | `int shortcut()`<br>`void shortcut(int s)` |  |
+
+### ![](../source/fluid/pixmaps_svg/flPositioner.svg) Positioner
+
+![Positioner](widgets/positioner.png)
+
+A point in a square that the user drags, giving two values at once:
+`xvalue()` across and `yvalue()` up, as in a colour picker's square or
+a sound panner. Fluid's Minimum, Maximum and Step set both axes; give
+each axis its own range in Setup with `o.xbounds(0, 100);` and
+`o.ybounds(-1, 1);`. Its callback runs while the point moves.
+
+```D
+new Positioner(int x, int y, int w, int h, string label = null)
+```
+
+| Member | What it does |
+|---|---|
+| `double xvalue()`<br>`bool xvalue(double X)` |  |
+| `double yvalue()`<br>`bool yvalue(double Y)` |  |
+| `bool value(double X, double Y)` | Sets the current position in x and y. |
+| `void xbounds(double a, double b)` | Sets the X axis bounds. |
+| `double xminimum()`<br>`void xminimum(double a)` | Same as xbounds(a, xmaximum()). |
+| `double xmaximum()`<br>`void xmaximum(double a)` | Same as xbounds(xminimum(), a). |
+| `void ybounds(double a, double b)` | Sets the Y axis bounds. |
+| `double yminimum()`<br>`void yminimum(double a)` | Same as ybounds(a, ymaximum()). |
+| `double ymaximum()`<br>`void ymaximum(double a)` | Same as ybounds(yminimum(), a). |
+| `void xstep(double a)`<br>`double xstep()` | Sets the stepping value for the X axis. |
+| `void ystep(double a)`<br>`double ystep()` | Sets the stepping value for the Y axis. |
+| `void minimum(double a)` | Sets the minimum of both axes, for a positioner whose axes share one range. |
+| `void maximum(double a)` | Sets the maximum of both axes. |
+| `void step(double a)` | Sets the stepping value of both axes. |
 
 ## 7. Text
 
@@ -2443,6 +2475,142 @@ new Timer(double interval = 0)
 | `bool running()` | Whether the timer runs. |
 | `TimerCallback callback()`<br>`void callback(TimerCallback cb)` | The code called at every tick. |
 
+### ![](../source/fluid/pixmaps_svg/flColorChooser.svg) Color Chooser
+
+![Color Chooser](widgets/color_chooser.png)
+
+A colour picker to place in a window: a hue and saturation area, a
+saturation bar, a brightness bar, and three number fields. Its callback
+runs at every change; `r()`, `g()` and `b()` give the colour, from 0 to
+1. Fluid's Subtype sets what the number fields show (`mode()`), and the
+user can change it with the choice above them. 215 by 115 is its
+natural size. To ask for a colour in a window of its own, call
+`colorChooser()` instead.
+
+```D
+new ColorChooser(int X, int Y, int W, int H, string L = null)
+```
+
+| Member | What it does |
+|---|---|
+| `int mode()`<br>`void mode(int newMode)` | What the three number fields show: `rgbMode`, `byteMode`, `hexMode` or `hsvMode`, as the choice above them does. |
+| `double hue()` | The current hue. |
+| `double saturation()` | The current saturation, 0 <= saturation <= 1. |
+| `double value()` | The current value/brightness, 0 <= value <= 1. |
+| `double r()` | The current red value, 0 <= r <= 1. |
+| `double g()` | The current green value, 0 <= g <= 1. |
+| `double b()` | The current blue value, 0 <= b <= 1. |
+| `int hsv(double H, double S, double V)` | Sets the current hsv values. |
+| `int rgb(double R, double G, double B)` | Sets the current rgb values. |
+| `void hsv2rgb(double H, double S, double V, out double R, out double G, out double B)` | Converts HSV to RGB colorspace. |
+| `void rgb2hsv(double R, double G, double B, double H, double S, double V)` | Converts RGB to HSV colorspace. |
+
+`mode()` values:
+
+| Constant | Value | |
+|---|---|---|
+| `rgbMode` | `0` | red, green and blue, 0 to 1 (the default) |
+| `byteMode` | `1` | red, green and blue, 0 to 255 |
+| `hexMode` | `2` | red, green and blue, 0x00 to 0xFF |
+| `hsvMode` | `3` | hue (0 to 6), saturation and brightness (0 to 1) |
+
+### ![](../source/fluid/pixmaps_svg/flThemeChoice.svg) Theme Choice
+
+![Theme Choice](widgets/theme_choice.png)
+
+A Choice listing "none", the built-in themes and the user's own themes
+from `theme.prefs`. Picking one gives every window of the program that
+look at once (`fl.theme.theme()`); "none" goes back to the scheme's
+look. It needs no callback of its own.
+
+```D
+new ThemeChoice(int x, int y, int w, int h, string label = null)
+```
+
+| Member | What it does |
+|---|---|
+| `void initValue()` | Fills the list with the themes there are and sets value() to the theme in use (`fl.theme.themeName()`). |
+
+### ![](../source/fluid/pixmaps_svg/flGlWindow.svg) ![](../source/fluid/pixmaps_svg/flCairoWindow.svg) OpenGL Window and Cairo Window
+
+An area of the window that the program draws in itself: with OpenGL in
+an OpenGL Window (`GlWindow`), with Cairo in a Cairo Window
+(`CairoWindow`). Fluid shows where the area goes; the drawing is a
+function of the program's own, set in the area's **Setup** code and
+called whenever the area needs drawing, after a resize too:
+
+```D
+o.setDrawCb((w) { drawScene(w); });         // an OpenGL Window
+o.setDrawCb((w, cr) { drawPlot(w, cr); });  // a Cairo Window
+```
+
+`drawScene(GlWindow w)` is called with the window's GL context current;
+when `w.valid()` is false, the first time and after a resize, it sets
+up `glViewport(0, 0, w.pixelW(), w.pixelH())`. `drawPlot(CairoWindow w,
+cairo_t* cr)` draws on `cr` in the area's own coordinates, from 0 to
+`w.w()` and `w.h()`. `redraw()` draws the area again. A Cairo Window
+needs fldtk built with Cairo, the default on Linux.
+`source/test/drawing_areas.fl` uses both. The members of `GlWindow` are
+under [OpenGL](#opengl).
+
+```D
+new GlWindow(int w, int h, string label = null)
+new GlWindow(int x, int y, int w, int h, string label = null)
+```
+
+```D
+new CairoWindow(int w, int h, string label = null)
+new CairoWindow(int x, int y, int w, int h, string label = null)
+```
+
+| Member | What it does |
+|---|---|
+| `void setDrawCb(CairoDrawCb cb)` | Sets the Cairo draw callback that implements your Cairo rendering. |
+
+### ![](../source/fluid/pixmaps_svg/flChart.svg) Chart
+
+![Chart](widgets/chart.png)
+
+A chart of values: bars, a line, a filled area, spikes or a pie,
+chosen with Fluid's Subtype. The program adds the values, each with an
+optional label and colour: `o.add(42, "May", blue);`. The text font,
+size and colour are the labels'. Fluid shows a few sample values on the
+canvas; the chart starts empty in the program.
+
+```D
+new Chart(int x, int y, int w, int h, string label = null)
+```
+
+| Member | What it does |
+|---|---|
+| `void clear()` | Removes all values from the chart. |
+| `void add(double val, string str = null, Color col = 0)` | Adds a data value, with optional label and color, to the chart. |
+| `void insert(int ind, double val, string str = null, Color col = 0)` | Inserts a data value at index ind, counting from 0 (size() appends). |
+| `void replace(int ind, double val, string str = null, Color col = 0)` | Replaces the data value at index ind, counting from 0. |
+| `double boundsMin()` | Gets the lower/upper bounds of the chart values. |
+| `double boundsMax()` |  |
+| `void bounds(double a, double b)` | Sets the lower/upper bounds of the chart values. |
+| `int size()` | Number of data values currently in the chart. |
+| `int maxsize()`<br>`void maxsize(int m)` | Gets the maximum number of data values kept; 0 means unlimited. |
+| `Font textfont()`<br>`void textfont(Font f)` |  |
+| `Fontsize textsize()`<br>`void textsize(Fontsize s)` |  |
+| `Color textcolor()`<br>`void textcolor(Color c)` |  |
+| `bool autosize()`<br>`void autosize(bool n)` |  |
+
+`type()` values:
+
+| Constant | Value | |
+|---|---|---|
+| `barChart` | `0` | Values for type(); mirrors Fl_Chart.H's #defines. |
+| `horbarChart` | `1` |  |
+| `lineChart` | `2` |  |
+| `fillChart` | `3` |  |
+| `filledChart` | `fillChart` | for compatibility, matching FLTK's FL_FILLED_CHART alias |
+| `spikeChart` | `4` |  |
+| `pieChart` | `5` |  |
+| `specialpieChart` | `6` |  |
+
+
 ## 11. Beyond widgets
 
 ### The program: `fl.core`
@@ -2851,6 +3019,7 @@ override void draw()
 | `Color lighter(Color c)` | A slightly lighter variant of c (67% toward white); see the module note above on why this lives here rather than fl.enumerations. |
 | `string getFont(Font fnum)` | Gets the raw internal name string for `fnum` -- ported from `Fl::get_font()`/`Fl_Graphics_Driver::font_name(Fl_Font)`. |
 | `void setFont(Font fnum, string name)`<br>`void setFont(Font fnum, Font from)` | Registers `name` as font `fnum`'s internal name, overriding whatever `getFont()` would otherwise resolve it to (built-in or not) -- ported from `Fl::set_font(Fl_Font, const char*)`. |
+| `string[] fontFamilies()` | The font families installed, sorted, each once: the names that `setFont()` and a theme's `fontName` take, such as "DejaVu Sans". |
 | `Font setFonts(string pattern = "*")` | Adds every font Fontconfig knows about to the custom-font range (`freeFont` and up), returning the new, larger `freeFont`- equivalent boundary (one past the last font index now valid). |
 | `int getFontSizes(Font fnum, out int[] sizes)` | Returns every pixel size Fontconfig lists as fixed for `fnum`'s family, via `sizes` -- `[0]` alone means "scalable" (works at any size), matching FLTK's own convention for outline/TrueType fonts (which is what `sizes == [0]` will be for the overwhelming majority of fonts on a modern system). |
 | `void fl_font(Font face, Fontsize size)`<br>`Font fl_font()` | Returns the font face last set via `fl_font()` -- ported from FLTK's own `Fl_Font fl_font()` getter (`FL/fl_draw.H`), not previously ported. |
@@ -2993,8 +3162,8 @@ user of the computer.
 
 ### OpenGL
 
-`GlWindow` is a window that draws with OpenGL: a subclass overrides
-`draw()`.
+`GlWindow` is a window that draws with OpenGL: the function given to
+`setDrawCb()` draws its content, or a subclass overrides `draw()`.
 
 | Member | What it does |
 |---|---|
@@ -3014,4 +3183,5 @@ user of the computer.
 | `void ortho()` | Sets the projection so (0,0) is the lower-left corner and each pixel is one unit wide/tall. |
 | `int pixelW()` |  |
 | `int pixelH()` |  |
+| `void setDrawCb(GlDrawCb cb)` | Sets the function that draws the window's content with GL, in place of overriding `draw()`. |
 | `RGBImage capture(int x, int y, int w, int h)` | Captures a rectangle of this window's GL content as an `RGBImage`, or null if the window isn't shown. |

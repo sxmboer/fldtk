@@ -165,6 +165,16 @@ static this()
     registry["FileBrowser"] = () => cast(Node) new WidgetNode();
     reg("Table", () => cast(Node) new GroupNode());
     reg("Progress", () => cast(Node) new WidgetNode());
+    // A Group and a Choice in the library, leaves here: their parts and
+    // items are their own.
+    registry["ColorChooser"] = () => cast(Node) new WidgetNode();
+    registry["ThemeChoice"] = () => cast(Node) new WidgetNode();
+    // Subwindows in the library, drawing areas here: what they show is
+    // the program's draw callback.
+    registry["GlWindow"] = () => cast(Node) new WidgetNode();
+    registry["CairoWindow"] = () => cast(Node) new WidgetNode();
+    registry["Chart"] = () => cast(Node) new WidgetNode();
+    registry["Positioner"] = () => cast(Node) new WidgetNode();
 
     reg("Menu_Button", () => cast(Node) new MenuOwnerNode());
     registry["MenuButton"] = () => cast(Node) new MenuOwnerNode();

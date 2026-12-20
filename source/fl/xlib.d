@@ -1355,9 +1355,9 @@ int XImageByteOrder(Display* display);
 int XPutImage(Display* display, Drawable d, GC gc, XImage* image,
     int srcX, int srcY, int destX, int destY, uint width, uint height);
 
-/// Reads pixel data back from a drawable -- backs `Fl_Pixmap`'s
-/// manual alpha-compositing fallback (`fl.image`'s row, no
-/// `XRENDER`/hardware-alpha-compositing binding exists in this port).
+/// Reads pixel data back from a drawable -- backs `fl.draw`'s
+/// alpha blending on a display without the RENDER extension
+/// (`fl.xrender`).
 /// Ported from `XGetImage()` (`X11/Xlib.h`). Returns an `XImage*` the
 /// caller must free with `XDestroyImage()` -- unlike the stack-
 /// allocated `XImage` above, this one really is server/library-

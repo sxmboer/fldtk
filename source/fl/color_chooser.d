@@ -2,13 +2,14 @@
  * Ported from FL/Fl_Color_Chooser.H + src/Fl_Color_Chooser.cxx (FLTK
  * 1.5.0). A standard RGB color chooser: a "hue
  * box" (click/drag to pick hue+saturation, or a circular wheel),
- * a vertical brightness slider, and three numeric fields that can show
+ * vertical saturation and brightness bars, and three numeric fields that can show
  * rgb/byte/hex/hsv values via a dropdown. Plus `colorChooser()`,
- * a ready-made modal popup dialog built on top of it.
+ * a ready-made modal popup dialog built on top of it, which can also ask
+ * for an opacity.
  *
  * Deviations from FLTK, all deliberate:
  *
- *  - `HueBox`/`ValueBox.draw()` call the callback-based
+ *  - `HueBox`/`ChannelBox.draw()` call the callback-based
  *    `fl.draw.drawImage()` overload -- a direct port of FLTK's own
  *    `generate_image()`/`generate_vimage()` feeding `fl_draw_image()`
  *    -- reducing every redraw to one `XPutImage()` call each, matching
@@ -38,16 +39,18 @@ import fl.button : Button;
 import fl.return_button : ReturnButton;
 import fl.choice : Choice;
 import fl.value_input : ValueInput;
+import fl.hor_value_slider : HorValueSlider;
 import fl.menu_item : MenuItem;
-import fl.window : Window;
+import fl.double_window : DoubleWindow;
 import fl.ask : ok, fl_cancel;
 import fl.draw;
 import fl.core;
 
-private enum modeRgb = 0;
-private enum modeByte = 1;
-private enum modeHex = 2;
-private enum modeHsv = 3;
+// `ColorChooser.mode()` values: what its three number fields show.
+enum rgbMode = 0;   /// red, green and blue, 0 to 1 (the default)
+enum byteMode = 1;  /// red, green and blue, 0 to 255
+enum hexMode = 2;   /// red, green and blue, 0x00 to 0xFF
+enum hsvMode = 3;   /// hue (0 to 6), saturation and brightness (0 to 1)
 
 private MenuItem[] modeMenuItems()
 {
@@ -201,39 +204,54 @@ private final class HueBox : Widget
     }
 }
 
-/// For internal use only.
-private final class ValueBox : Widget
+/// For internal use only. A vertical bar for one HSV component:
+/// saturation (from grey at the bottom to the full colour at the top)
+/// or value (from black at the bottom to the full colour at the top).
+private final class ChannelBox : Widget
 {
+    private immutable bool sat_; // saturation, else value
     private int py;
-    private double iv_; // value when the drag started
+    private double iv_; // the component when the drag started
 
-    this(int X, int Y, int W, int H) { super(X, Y, W, H); }
+    this(int X, int Y, int W, int H, bool saturation)
+    {
+        super(X, Y, W, H);
+        sat_ = saturation;
+    }
 
     private ColorChooser owner() { return cast(ColorChooser) parent(); }
+
+    private double component() { return sat_ ? owner().saturation() : owner().value(); }
+
+    private void setComponent(double f, CallbackReason why)
+    {
+        auto c = owner();
+        immutable changed = sat_ ? c.hsv(c.hue(), f, c.value()) : c.hsv(c.hue(), c.saturation(), f);
+        if (changed) c.doCallback(why);
+    }
 
     protected override void draw()
     {
         if ((damage() & damageAll) != 0) drawBox();
         auto c = owner();
-        double tr, tg, tb;
-        ColorChooser.hsv2rgb(c.hue(), c.saturation(), 1.0, tr, tg, tb);
         int x1 = x() + fl.core.boxDx(box());
         int y1 = y() + fl.core.boxDy(box());
         int w1 = w() - fl.core.boxDw(box());
         int h1 = h() - fl.core.boxDh(box());
         if (w1 > 0 && h1 > 0)
         {
-            // Same FL_DAMAGE_EXPOSE-only optimization as HueBox.draw()
-            // above -- ValueBox's crosshair is a horizontal strip
-            // rather than a 6x6 box, since its gradient only varies
-            // with y.
+            // A plain re-expose only redraws the strip under the knob;
+            // the gradient varies with y only.
             bool exposeOnly = damage() == damageExpose;
             if (exposeOnly) pushClip(x1, y1 + py, w1, 6);
+            immutable H = c.hue(), S = c.saturation(), V = c.value();
             drawImage((int xx, int yy, int ww, ubyte[] buf) {
-                double Yf = 255 * (1.0 - cast(double) yy / h1);
-                ubyte r = cast(ubyte)(tr * Yf + .5);
-                ubyte g = cast(ubyte)(tg * Yf + .5);
-                ubyte b = cast(ubyte)(tb * Yf + .5);
+                double f = 1.0 - cast(double) yy / h1;
+                double tr, tg, tb;
+                ColorChooser.hsv2rgb(H, sat_ ? f : S, sat_ ? V : f, tr, tg, tb);
+                ubyte r = cast(ubyte)(255 * tr + .5);
+                ubyte g = cast(ubyte)(255 * tg + .5);
+                ubyte b = cast(ubyte)(255 * tb + .5);
                 size_t idx = 0;
                 foreach (col; 0 .. ww)
                 {
@@ -244,7 +262,7 @@ private final class ValueBox : Widget
             }, x1, y1, w1, h1);
             if (exposeOnly) popClip();
         }
-        int Y = cast(int)((1 - c.value()) * (h1 - 6));
+        int Y = cast(int)((1 - component()) * (h1 - 6));
         if (Y < 0) Y = 0; else if (Y > h1 - 6) Y = h1 - 6;
         drawBox(Boxtype.upBox, x1, y1 + Y, w1, 6, fl.core.focus() is this ? foregroundColor : gray0 + 12);
         py = Y;
@@ -253,9 +271,8 @@ private final class ValueBox : Widget
     private int handleKey(int key)
     {
         int h1 = h() - fl.core.boxDh(box()) - 6;
-        auto c = owner();
 
-        int Y = cast(int)((1 - c.value()) * h1);
+        int Y = cast(int)((1 - component()) * h1);
         if (Y < 0) Y = 0; else if (Y > h1) Y = h1;
 
         switch (key)
@@ -265,14 +282,12 @@ private final class ValueBox : Widget
         default: return 0;
         }
 
-        double Yf = 1 - cast(double) Y / h1;
-        if (c.hsv(c.hue(), c.saturation(), Yf)) c.doCallback(CallbackReason.changed);
+        setComponent(1 - cast(double) Y / h1, CallbackReason.changed);
         return 1;
     }
 
     override int handle(Event e)
     {
-        auto c = owner();
         switch (e)
         {
         case Event.push:
@@ -281,7 +296,7 @@ private final class ValueBox : Widget
                 fl.core.focus(this);
                 redraw();
             }
-            iv_ = c.value();
+            iv_ = component();
             goto case Event.drag;
         case Event.drag:
         {
@@ -289,7 +304,7 @@ private final class ValueBox : Widget
             import std.math : fabs;
 
             if (fabs(Yf - iv_) < 3 * 1.0 / h()) Yf = iv_;
-            if (c.hsv(c.hue(), c.saturation(), Yf)) c.doCallback(CallbackReason.dragged);
+            setComponent(Yf, CallbackReason.dragged);
             return 1;
         }
         case Event.focus, Event.unfocus:
@@ -328,14 +343,14 @@ private final class ChooserValueInput : ValueInput
         // "D also does not build up the vtable progressively during
         // construction" note, first hit by fl.table.Table). Guard against
         // that not-yet-constructed window.
-        if (owner_ !is null && owner_.mode() == modeHex) return "0x%02X".format(cast(int) value());
+        if (owner_ !is null && owner_.mode() == hexMode) return "0x%02X".format(cast(int) value());
         return super.format();
     }
 }
 
 /**
- * A standard RGB color chooser widget: a hue/saturation wheel, a
- * brightness slider, and rgb/byte/hex/hsv numeric fields. Place any
+ * A standard RGB color chooser widget: a hue/saturation wheel,
+ * saturation and brightness bars, and rgb/byte/hex/hsv numeric fields. Place any
  * number of these into a panel of your own design, or use the
  * ready-made `fl_color_chooser()` popup below. Ported from
  * `Fl_Color_Chooser`.
@@ -347,7 +362,8 @@ class ColorChooser : FlGroup
     override Widget[] widgets() { return null; }
 
     private HueBox huebox_;
-    private ValueBox valuebox_;
+    private ChannelBox satbox_;
+    private ChannelBox valuebox_;
     private Choice choice_;
     private ChooserValueInput rvalue_;
     private ChooserValueInput gvalue_;
@@ -356,17 +372,18 @@ class ColorChooser : FlGroup
     private double hue_, saturation_, value_;
     private double r_, g_, b_;
 
-    /// Recommended dimensions are 200x95. The color is initialized to
+    /// Recommended dimensions are 215x115. The color is initialized to
     /// black.
     this(int X, int Y, int W, int H, string L = null)
     {
-        super(0, 0, 195, 115, L);
+        super(0, 0, 215, 115, L);
         huebox_ = new HueBox(0, 0, 115, 115);
-        valuebox_ = new ValueBox(115, 0, 20, 115);
-        choice_ = new Choice(140, 0, 55, 25);
-        rvalue_ = new ChooserValueInput(140, 30, 55, 25, this);
-        gvalue_ = new ChooserValueInput(140, 60, 55, 25, this);
-        bvalue_ = new ChooserValueInput(140, 90, 55, 25, this);
+        satbox_ = new ChannelBox(115, 0, 20, 115, true);
+        valuebox_ = new ChannelBox(135, 0, 20, 115, false);
+        choice_ = new Choice(160, 0, 55, 25);
+        rvalue_ = new ChooserValueInput(160, 30, 55, 25, this);
+        gvalue_ = new ChooserValueInput(160, 60, 55, 25, this);
+        bvalue_ = new ChooserValueInput(160, 90, 55, 25, this);
         resizeBox_ = new Box(0, 0, 115, 115);
         end();
         resizable(resizeBox_);
@@ -376,6 +393,7 @@ class ColorChooser : FlGroup
         saturation_ = 0.0;
         value_ = 0.0;
         huebox_.box(Boxtype.downFrame);
+        satbox_.box(Boxtype.downFrame);
         valuebox_.box(Boxtype.downFrame);
         choice_.menu(modeMenuItems());
         setValuators();
@@ -421,7 +439,8 @@ class ColorChooser : FlGroup
         return 1;
     }
 
-    /// Which variant is currently active: rgb(0), byte(1), hex(2), or hsv(3).
+    /// What the three number fields show: `rgbMode`, `byteMode`,
+    /// `hexMode` or `hsvMode`, as the choice above them does.
     int mode() const { return choice_.value(); }
     /// ditto
     void mode(int newMode)
@@ -459,16 +478,7 @@ class ColorChooser : FlGroup
         hue_ = H;
         saturation_ = S;
         value_ = V;
-        if (value_ != pv)
-        {
-            huebox_.damage(damageScroll);
-            valuebox_.damage(damageExpose);
-        }
-        if (hue_ != ph || saturation_ != ps)
-        {
-            huebox_.damage(damageExpose);
-            valuebox_.damage(damageScroll);
-        }
+        damageBoxes(ph, ps, pv);
         hsv2rgb(H, S, V, r_, g_, b_);
         setValuators();
         setChanged();
@@ -488,9 +498,18 @@ class ColorChooser : FlGroup
         rgb2hsv(R, G, B, hue_, saturation_, value_);
         setValuators();
         setChanged();
+        damageBoxes(ph, ps, pv);
+        return 1;
+    }
+
+    // Redraws what changed with hue, saturation and value: a bar's
+    // gradient when another component moved, its knob when its own did.
+    private void damageBoxes(double ph, double ps, double pv)
+    {
         if (value_ != pv)
         {
             huebox_.damage(damageScroll);
+            satbox_.damage(damageScroll);
             valuebox_.damage(damageExpose);
         }
         if (hue_ != ph || saturation_ != ps)
@@ -498,7 +517,8 @@ class ColorChooser : FlGroup
             huebox_.damage(damageExpose);
             valuebox_.damage(damageScroll);
         }
-        return 1;
+        if (hue_ != ph) satbox_.damage(damageScroll);
+        else if (saturation_ != ps) satbox_.damage(damageExpose);
     }
 
     /// Converts HSV to RGB colorspace.
@@ -565,17 +585,17 @@ class ColorChooser : FlGroup
     {
         final switch (mode())
         {
-        case modeRgb:
+        case rgbMode:
             rvalue_.range(0, 1); rvalue_.step(1, 1000); rvalue_.value(r_);
             gvalue_.range(0, 1); gvalue_.step(1, 1000); gvalue_.value(g_);
             bvalue_.range(0, 1); bvalue_.step(1, 1000); bvalue_.value(b_);
             break;
-        case modeByte, modeHex:
+        case byteMode, hexMode:
             rvalue_.range(0, 255); rvalue_.step(1); rvalue_.value(cast(int)(255 * r_ + .5));
             gvalue_.range(0, 255); gvalue_.step(1); gvalue_.value(cast(int)(255 * g_ + .5));
             bvalue_.range(0, 255); bvalue_.step(1); bvalue_.value(cast(int)(255 * b_ + .5));
             break;
-        case modeHsv:
+        case hsvMode:
             rvalue_.range(0, 6); rvalue_.step(1, 1000); rvalue_.value(hue_);
             gvalue_.range(0, 1); gvalue_.step(1, 1000); gvalue_.value(saturation_);
             bvalue_.range(0, 1); bvalue_.step(1, 1000); bvalue_.value(value_);
@@ -592,12 +612,12 @@ class ColorChooser : FlGroup
         rvalue_.value(R);
         gvalue_.value(G);
         bvalue_.value(B);
-        if (mode() == modeHsv)
+        if (mode() == hsvMode)
         {
             if (hsv(R, G, B)) doCallback(CallbackReason.changed);
             return;
         }
-        if (mode() != modeRgb)
+        if (mode() != rgbMode)
         {
             R /= 255;
             G /= 255;
@@ -619,9 +639,12 @@ class ColorChooser : FlGroup
 ////////////////////////////////////////////////////////////////
 // colorChooser()
 
+/// A sample of a colour; one that isn't opaque is shown over a
+/// checkerboard, which shows through it.
 private final class ColorChip : Widget
 {
     ubyte r, g, b;
+    double a = 1;
     this(int X, int Y, int W, int H)
     {
         super(X, Y, W, H);
@@ -630,8 +653,24 @@ private final class ColorChip : Widget
     protected override void draw()
     {
         if ((damage() & damageAll) != 0) drawBox();
-        fl_rectf(x() + fl.core.boxDx(box()), y() + fl.core.boxDy(box()),
-            w() - fl.core.boxDw(box()), h() - fl.core.boxDh(box()), rgbColor(r, g, b));
+        immutable X = x() + fl.core.boxDx(box()), Y = y() + fl.core.boxDy(box());
+        immutable W = w() - fl.core.boxDw(box()), H = h() - fl.core.boxDh(box());
+        if (a >= 1)
+        {
+            fl_rectf(X, Y, W, H, rgbColor(r, g, b));
+            return;
+        }
+        ubyte over(ubyte c, ubyte back) { return cast(ubyte)(back + (c - back) * a + .5); }
+        enum sq = 6;
+        pushClip(X, Y, W, H);
+        for (int j = 0; j * sq < H; j++)
+            for (int i = 0; i * sq < W; i++)
+            {
+                immutable ubyte back = (i + j) % 2 ? 0x99 : 0xcc;
+                fl_rectf(X + i * sq, Y + j * sq, sq, sq,
+                         rgbColor(over(r, back), over(g, back), over(b, back)));
+            }
+        popClip();
     }
 }
 
@@ -639,17 +678,43 @@ private final class ColorChip : Widget
  * Pops up a window to let the user pick an arbitrary RGB color.
  * Returns 1 if the user confirms the selection (updating r/g/b), or 0
  * if they cancel or close the window (r/g/b left unchanged). Color
- * components are in the range 0.0 to 1.0. cmode optionally sets the
- * initial display mode (see ColorChooser.mode()); -1 (default) means
- * rgb mode.
+ * components are in the range 0.0 to 1.0. cmode optionally sets what
+ * the number fields show at first (`rgbMode`, `byteMode`, `hexMode`,
+ * `hsvMode`; see ColorChooser.mode()); -1 (default) means `rgbMode`.
+ *
+ * `changed`, when given, is called with every colour the user tries
+ * while the window is open, and with the colour it started with when
+ * they cancel or close it, so a program can show the colour in place
+ * as it is being picked.
  */
-int colorChooser(string name, ref double r, ref double g, ref double b, int cmode = -1)
+int colorChooser(string name, ref double r, ref double g, ref double b, int cmode = -1,
+                 void delegate(double r, double g, double b) changed = null)
+{
+    return chooseColor(name, r, g, b, null, cmode,
+                       changed is null ? null : (double r, double g, double b, double) { changed(r, g, b); });
+}
+
+/**
+ * Same as the RGB overload, and asks for an opacity `a` as well, from
+ * 0 (invisible) to 1 (opaque), with a slider under the colour. The
+ * samples show a colour that isn't opaque over a checkerboard.
+ */
+int colorChooser(string name, ref double r, ref double g, ref double b, ref double a,
+                 int cmode = -1, void delegate(double r, double g, double b, double a) changed = null)
+{
+    return chooseColor(name, r, g, b, &a, cmode, changed);
+}
+
+// The dialog of colorChooser(); with `a`, it asks for the opacity too.
+private int chooseColor(string name, ref double r, ref double g, ref double b, double* a,
+                        int cmode, void delegate(double, double, double, double) changed)
 {
     import fl.group : FlGroup;
 
     int ret = 0;
+    immutable dy = a !is null ? 45 : 0; // room for the opacity slider
     FlGroup.current(null);
-    auto window = new Window(215, 200, name);
+    auto window = new DoubleWindow(235, 200 + dy, name);
     // Deterministic destruction, matching every dialog in fl.ask.d
     // (`scope(exit) destroy(msg);`) -- relying on eventual,
     // nondeterministic GC finalization instead risks an
@@ -658,16 +723,41 @@ int colorChooser(string name, ref double r, ref double g, ref double b, int cmod
     // reliance for this dialog specifically.
     scope (exit) destroy(window);
     window.callback((w) { ret = 0; w.hide(); });
-    auto chooser = new ColorChooser(10, 10, 195, 115);
-    auto okColor = new ColorChip(10, 130, 95, 25);
-    auto okButton = new ReturnButton(10, 165, 95, 25, ok);
+    auto chooser = new ColorChooser(10, 10, 215, 115);
+    HorValueSlider opacity;
+    // Reports the colour in the window to `changed`.
+    void tell()
+    {
+        if (changed !is null)
+            changed(chooser.r(), chooser.g(), chooser.b(), opacity !is null ? opacity.value() : 1);
+    }
+    if (a !is null)
+    {
+        opacity = new HorValueSlider(10, 145, 215, 22, "Opacity:");
+        opacity.alignment(alignTopLeft);
+        opacity.bounds(0, 1);
+        opacity.step(0.01);
+        opacity.value(*a < 0 ? 0 : *a > 1 ? 1 : *a);
+    }
+    auto okColor = new ColorChip(10, 130 + dy, 105, 25);
+    auto okButton = new ReturnButton(10, 165 + dy, 105, 25, ok);
     okButton.callback((w) { ret = 1; w.window().hide(); });
-    auto cancelColor = new ColorChip(110, 130, 95, 25);
+    auto cancelColor = new ColorChip(120, 130 + dy, 105, 25);
     cancelColor.r = cast(ubyte)(255 * r + .5);
     okColor.r = cancelColor.r;
     okColor.g = cancelColor.g = cast(ubyte)(255 * g + .5);
     okColor.b = cancelColor.b = cast(ubyte)(255 * b + .5);
-    auto cancelButton = new Button(110, 165, 95, 25, fl_cancel);
+    if (a !is null)
+    {
+        okColor.a = cancelColor.a = opacity.value();
+        opacity.callback((w)
+        {
+            okColor.a = (cast(HorValueSlider) w).value();
+            okColor.damage(damageExpose);
+            tell();
+        });
+    }
+    auto cancelButton = new Button(120, 165 + dy, 105, 25, fl_cancel);
     cancelButton.callback((w) { ret = 0; w.window().hide(); });
     window.resizable(chooser);
     chooser.rgb(r, g, b);
@@ -678,6 +768,7 @@ int colorChooser(string name, ref double r, ref double g, ref double b, int cmod
         okColor.g = cast(ubyte)(255 * c.g() + .5);
         okColor.b = cast(ubyte)(255 * c.b() + .5);
         okColor.damage(damageExpose);
+        tell();
     });
     if (cmode != -1) chooser.mode(cmode);
     window.end();
@@ -690,22 +781,50 @@ int colorChooser(string name, ref double r, ref double g, ref double b, int cmod
         r = chooser.r();
         g = chooser.g();
         b = chooser.b();
+        if (a !is null) *a = opacity.value();
     }
+    else if (changed !is null)
+        changed(r, g, b, a !is null ? *a : 1);
     return ret;
 }
+
+/// A colour component from 0.0 to 1.0 as 0 to 255.
+private ubyte toByte(double v) { return cast(ubyte)(255 * v + .5); }
 
 /**
  * Same as the double overload, but color components are in the range
  * 0 to 255.
  */
-int colorChooser(string name, ref ubyte r, ref ubyte g, ref ubyte b, int cmode = -1)
+int colorChooser(string name, ref ubyte r, ref ubyte g, ref ubyte b, int cmode = -1,
+                 void delegate(ubyte r, ubyte g, ubyte b) changed = null)
 {
     double dr = r / 255.0, dg = g / 255.0, db = b / 255.0;
-    if (colorChooser(name, dr, dg, db, cmode))
+    if (chooseColor(name, dr, dg, db, null, cmode, changed is null ? null
+            : (double r, double g, double b, double) { changed(toByte(r), toByte(g), toByte(b)); }))
     {
         r = cast(ubyte)(255 * dr + .5);
         g = cast(ubyte)(255 * dg + .5);
         b = cast(ubyte)(255 * db + .5);
+        return 1;
+    }
+    return 0;
+}
+
+/**
+ * Same as the double overload with an opacity, but the color components
+ * and the opacity are in the range 0 to 255.
+ */
+int colorChooser(string name, ref ubyte r, ref ubyte g, ref ubyte b, ref ubyte a, int cmode = -1,
+                 void delegate(ubyte r, ubyte g, ubyte b, ubyte a) changed = null)
+{
+    double dr = r / 255.0, dg = g / 255.0, db = b / 255.0, da = a / 255.0;
+    if (chooseColor(name, dr, dg, db, &da, cmode, changed is null ? null
+            : (double r, double g, double b, double a) { changed(toByte(r), toByte(g), toByte(b), toByte(a)); }))
+    {
+        r = cast(ubyte)(255 * dr + .5);
+        g = cast(ubyte)(255 * dg + .5);
+        b = cast(ubyte)(255 * db + .5);
+        a = cast(ubyte)(255 * da + .5);
         return 1;
     }
     return 0;
@@ -779,7 +898,7 @@ unittest
     import fl.group : FlGroup;
 
     FlGroup.current(null);
-    auto c = new ColorChooser(0, 0, 195, 115);
+    auto c = new ColorChooser(0, 0, 215, 115);
     scope (exit) FlGroup.current(null);
 
     assert(c.r() == 0 && c.g() == 0 && c.b() == 0);

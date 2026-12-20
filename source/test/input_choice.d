@@ -38,11 +38,13 @@ void main(string[] args)
 
     activeGroup.end();
 
-    // Interactive control of scheme
-    auto sch = new SchemeChoice(180, 120, 100, 25, "Choose scheme:");
+    // Interactive control of scheme and theme
+    auto sch = new SchemeChoice(180, 102, 100, 25, "Choose scheme:");
     sch.visibleFocus(false);
+    auto thm = new ThemeChoice(180, 131, 100, 25, "Choose theme:");
+    thm.visibleFocus(false);
 
-    auto active = new CheckButton(50, 160, 160, 30, "Activate/deactivate");
+    auto active = new CheckButton(50, 163, 160, 30, "Activate/deactivate");
     active.callback((w) {
         auto b = cast(CheckButton) w;
         if (b.value())

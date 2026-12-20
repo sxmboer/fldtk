@@ -25,6 +25,7 @@ module fl.pack;
 import fl.group : FlGroup;
 import fl.widget : Widget;
 import fl.rect : Rect;
+import fl.theme : beginChildRings, endChildRings;
 import fl.enumerations;
 import fl.draw;
 import fl.core;
@@ -94,6 +95,8 @@ class Pack : FlGroup
                 }
         }
 
+        // A theme draws the children's focus rings on top of them all.
+        immutable rings = (d & damageAll) && beginChildRings(this);
         int idx = 0;
         for (int i = children(); i--;)
         {
@@ -153,6 +156,7 @@ class Pack : FlGroup
                 currentPosition += spacing_;
             }
         }
+        if (rings) endChildRings(this);
 
         if (horizontal())
         {

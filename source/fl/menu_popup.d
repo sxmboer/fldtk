@@ -36,13 +36,16 @@
  *    normally (`owner_events=True` means same-app windows aren't
  *    intercepted), which is what `forceClose()` handles -- see its own
  *    doc comment for exactly how that reentrant case unwinds.
- *  - Autoscroll (`PopupEngine.autoscroll()`, ported from
- *    `Menu_Window::autoscroll()`) is real for both keyboard and mouse.
- *    A menu taller than the screen genuinely still *is* taller than the
- *    screen (no content re-layout/truncation), but `onKey()`'s Up/Down
- *    and `onHover()`'s mouse movement both reposition the window
- *    vertically as the highlighted item moves, keeping that item's row
- *    inside the visible screen strip -- matching FLTK exactly.
+ *  - A menu longer than the screen's work area gets a window as tall as
+ *    fits, and its items scroll inside it (`MenuLevelWindow.top`); the
+ *    window itself never moves once shown, so no platform's window
+ *    manager or compositor has to agree to a move. While there is more
+ *    above or below, the first or last row is a scroll arrow: resting
+ *    the pointer on it scrolls one item at a time
+ *    (`PopupEngine.scrollTick()`), the mouse wheel scrolls the menu under
+ *    the pointer, and Up/Down and shortcut keys scroll to the item they
+ *    select (`MenuLevelWindow.scrollTo()`); PgUp/PgDn move a page,
+ *    Home/End to the first or last item.
  *    Multi-monitor-aware initial positioning
  *    (`Fl::screen_xywh(screen_num)`) is real too -- each cascade level
  *    clamps against the actual bounding box of whichever monitor its
@@ -72,7 +75,10 @@
  *    (move within the deepest open level, wrapping, skipping non-
  *    selectable items -- Backspace and unshifted Tab are Down,
  *    Shift+Tab is Up, matching `Menu_State::handle_keyboard_event()`'s
- *    own aliases), Right (open the highlighted item's submenu), Left
+ *    own aliases), PgUp/PgDn (a page up or down, stopping at the first
+ *    and last item, `PopupEngine.pageMove()`), Home/End (the first or
+ *    last selectable item), Right (open the
+ *    highlighted item's submenu), Left
  *    (close the deepest level, back to its parent), Enter (pick a
  *    leaf/open a submenu -- or pick, not open, a submenu item that has
  *    its own callback set, matching FLTK's exact
@@ -96,7 +102,8 @@ import fl.group : FlGroup;
 import fl.rect : Rect;
 import fl.enumerations : Event, Boxtype, Color, Font, Fontsize, ArrowType,
     Orientation, escape, up, down, left, right, enter,
-    kpEnter, alignLeft, alignRight, backSpace, tab, stateShift;
+    kpEnter, alignLeft, alignRight, backSpace, tab, stateShift, pageUp, pageDown,
+    homeKey = home, endKey = end;
 import fldraw = fl.draw;
 static import fl.core;
 
@@ -118,21 +125,15 @@ private final class MenuLevelWindow : MenuWindow
     int shortcutsW = 0;
     int modifiersW = 0;
 
-    /// Which monitor this level opened on, captured once at
-    /// construction (its initial `(x, y)`) -- matches FLTK's own
-    /// `screen_num()` (`Fl_Window`'s stored field, set once and never
-    /// re-derived from the window's current position). `autoscroll()`
-    /// uses this instead of recomputing "which monitor is this window
-    /// on" fresh from its *current* position on every call: on a
-    /// multi-monitor (Xinerama) setup, as a tall menu scrolls upward in
-    /// response to repeated Down presses, its top-left corner can drift
-    /// across a monitor boundary, and recomputing the anchor monitor
-    /// from that drifted position mid-scroll would make `screenXYWH()`
-    /// suddenly report a *different* monitor's bounds -- the delta math
-    /// is only valid relative to one stable, unchanging monitor rect, so
-    /// re-deriving it would make the window "bounce to a different
-    /// monitor" instead of scrolling smoothly by one row per keypress.
-    private int homeScreen_;
+    /// The first item shown, when the menu has more items than fit
+    /// (`slots`) and scrolls; 0 otherwise.
+    int top = 0;
+    /// The rows the window has room for: the number of items, or fewer
+    /// when the menu is longer than the screen and scrolls.
+    int slots;
+    /// The scroll arrow the pointer rests on: -1 the up arrow, 1 the
+    /// down arrow, 0 neither.
+    int arrowHover = 0;
 
     this(PopupEngine engine, const(MenuItem)* first, MenuStyle style,
         int x, int y, int w, int h)
@@ -140,7 +141,6 @@ private final class MenuLevelWindow : MenuWindow
         super(x, y, w, h);
         this.engine = engine;
         this.style = style;
-        this.homeScreen_ = fl.core.screenNum(x, y);
         clearBorder();
         setFlag(Widget.Flag.menuWindow);
         box(Boxtype.upBox);
@@ -148,6 +148,9 @@ private final class MenuLevelWindow : MenuWindow
 
         for (auto p = first; p !is null && p.text !is null; p = p.next())
             items ~= p;
+        int rh = rowHeight();
+        slots = cast(int) items.length;
+        if (slots * rh > h) slots = h / rh < 3 ? 3 : h / rh;
 
         foreach (it; items)
         {
@@ -206,25 +209,138 @@ private final class MenuLevelWindow : MenuWindow
         return maxH > 0 ? maxH : (style.textsize + 6);
     }
 
-    int itemAt(int mx, int my) const
+    /// Whether the menu has more items than rows and scrolls.
+    bool scrolls() const { return items.length > slots; }
+
+    /// What the rows show with item `t` first: an up arrow or not, the
+    /// items `first .. end`, a down arrow or not. An arrow takes the
+    /// first or last row while there are items beyond it.
+    private void visibleRange(int t, out bool upArrow, out int first, out int end,
+        out bool downArrow) const
+    {
+        int n = cast(int) items.length;
+        if (!scrolls()) { first = 0; end = n; return; }
+        upArrow = t > 0;
+        int room = slots - (upArrow ? 1 : 0);
+        downArrow = t + room < n;
+        if (downArrow) room--;
+        first = t;
+        end = t + room;
+    }
+
+    /// The row at window coordinate `my`, or -1 outside the window.
+    private int rowAt(int mx, int my) const
     {
         if (mx < 0 || mx >= w() || my < 0 || my >= h()) return -1;
         int rh = rowHeight();
-        if (rh <= 0 || items.length == 0) return -1;
-        int idx = my / rh;
-        if (idx < 0 || idx >= cast(int) items.length) return -1;
+        return rh > 0 ? my / rh : -1;
+    }
+
+    int itemAt(int mx, int my) const
+    {
+        int row = rowAt(mx, my);
+        if (row < 0 || items.length == 0) return -1;
+        bool upArrow, downArrow;
+        int first, end;
+        visibleRange(top, upArrow, first, end, downArrow);
+        int idx = first + row - (upArrow ? 1 : 0);
+        if (idx < first || idx >= end) return -1;
         if (!items[idx].selectable()) return -1;
         return idx;
+    }
+
+    /// The scroll arrow at window coordinates (`mx`, `my`): -1 up, 1
+    /// down, 0 none.
+    int arrowAt(int mx, int my) const
+    {
+        int row = rowAt(mx, my);
+        if (row < 0) return 0;
+        bool upArrow, downArrow;
+        int first, end;
+        visibleRange(top, upArrow, first, end, downArrow);
+        if (upArrow && row == 0) return -1;
+        if (downArrow && row == (upArrow ? 1 : 0) + end - first) return 1;
+        return 0;
+    }
+
+    /// The screen y of item `idx`'s row (the nearest visible row when it
+    /// is scrolled out of view).
+    int rowY(int idx) const
+    {
+        bool upArrow, downArrow;
+        int first, end;
+        visibleRange(top, upArrow, first, end, downArrow);
+        if (idx < first) idx = first;
+        if (idx >= end) idx = end - 1;
+        return y() + ((upArrow ? 1 : 0) + idx - first) * rowHeight();
+    }
+
+    /**
+     * Scrolls one step: `dir` < 0 shows one more item at the top, > 0
+     * one more at the bottom. Returns false when there is nothing more
+     * that way.
+     */
+    bool scroll(int dir)
+    {
+        if (!scrolls()) return false;
+        bool upArrow, downArrow;
+        int first, end;
+        visibleRange(top, upArrow, first, end, downArrow);
+        int t = top;
+        if (dir < 0)
+        {
+            if (t == 0) return false;
+            t--;
+        }
+        else
+        {
+            if (!downArrow) return false;
+            // The up arrow takes a row when it appears, so the first
+            // step down moves on by two items.
+            immutable wantEnd = end + 1;
+            immutable maxTop = cast(int) items.length - slots + 1;
+            do
+            {
+                t++;
+                visibleRange(t, upArrow, first, end, downArrow);
+            }
+            while (end < wantEnd && t < maxTop);
+        }
+        top = t;
+        redraw();
+        return true;
+    }
+
+    /// Scrolls until item `idx` is shown.
+    void scrollTo(int idx)
+    {
+        if (idx < 0 || !scrolls()) return;
+        for (;;)
+        {
+            bool upArrow, downArrow;
+            int first, end;
+            visibleRange(top, upArrow, first, end, downArrow);
+            if (idx < first) { if (!scroll(-1)) return; }
+            else if (idx >= end) { if (!scroll(1)) return; }
+            else return;
+        }
     }
 
     override void draw()
     {
         super.draw();
         int rh = rowHeight();
-        foreach (i, it; items)
+        bool upArrow, downArrow;
+        int first, end;
+        visibleRange(top, upArrow, first, end, downArrow);
+        int row = 0;
+        if (upArrow) drawScrollArrow(row++ * rh, rh, Orientation.orientUp);
+        foreach (i; first .. end)
         {
-            int mode = (cast(int) i == highlighted) ? 1 : 0;
-            it.draw(1, cast(int) i * rh, w() - 2, rh, style, mode);
+            auto it = items[i];
+            int y = row++ * rh;
+            int mode = (i == highlighted) ? 1 : 0;
+            it.draw(1, y, w() - 2, rh, style, mode);
             // Additional decorations to the right of the label, matching
             // FLTK's draw_entry() (Fl_Menu.cxx): a submenu gets a
             // cascade arrow, otherwise a shortcut (if any) gets its
@@ -232,12 +348,22 @@ private final class MenuLevelWindow : MenuWindow
             // deliberately doesn't draw either -- see its own doc
             // comment -- FLTK leaves both to the popup engine too.
             if (it.submenu())
-                drawSubmenuArrow(1, cast(int) i * rh, w() - 2, rh);
+                drawSubmenuArrow(1, y, w() - 2, rh);
             else if (it.shortcut() != 0)
-                drawShortcut(it, 1, cast(int) i * rh, w() - 2, rh);
+                drawShortcut(it, 1, y, w() - 2, rh);
             if (it.flags & menuDivider)
-                fldraw.fl_xyline(1, (cast(int) i + 1) * rh - 1, w() - 2);
+                fldraw.fl_xyline(1, y + rh - 1, w() - 2);
         }
+        if (downArrow) drawScrollArrow(row * rh, rh, Orientation.orientDown);
+    }
+
+    /// A scroll arrow, centred in the row at `y`.
+    private void drawScrollArrow(int y, int h, Orientation o) const
+    {
+        int sz = ((h - 2) & (-2)) + 1;
+        if (sz > 13) sz = 13;
+        fldraw.drawArrow(Rect((w() - sz) / 2, y + (h - sz) / 2, sz, sz), ArrowType.arrowSingle,
+            o, style.textcolor);
     }
 
     /// Ported from `Menu_Window::draw_submenu_arrow()` (`Fl_Menu.cxx`).
@@ -364,6 +490,9 @@ private final class MenuLevelWindow : MenuWindow
         {
             int rx = fl.core.eventXRoot(), ry = fl.core.eventYRoot();
             auto target = engine.levelAtRoot(rx, ry);
+            int arrow = target !is null ? target.arrowAt(rx - target.x(), ry - target.y()) : 0;
+            engine.hoverArrow(target, arrow);
+            if (arrow != 0) return 1;
             if (target !is null)
                 engine.onHover(target, target.itemAt(rx - target.x(), ry - target.y()));
             // Outside every level -- e.g. hovering back over the
@@ -375,6 +504,13 @@ private final class MenuLevelWindow : MenuWindow
             // guard).
             else if (engine.outsideMouseHandler !is null)
                 engine.outsideMouseHandler(rx, ry);
+            return 1;
+        }
+        case Event.mouseWheel:
+        {
+            int rx = fl.core.eventXRoot(), ry = fl.core.eventYRoot();
+            if (auto target = engine.levelAtRoot(rx, ry))
+                engine.onWheel(target, fl.core.eventDy(), rx, ry);
             return 1;
         }
         case Event.keyDown:
@@ -606,47 +742,56 @@ private final class PopupEngine
         fl.core.grab(levels[$ - 1]);
     }
 
-    /**
-     * Repositions `lvl` vertically (never resizing it) so item `idx`'s
-     * row stays fully within the current screen's visible Y range --
-     * ported from `Menu_Window::autoscroll()` (`Fl_Menu.cxx`). A menu
-     * taller than the screen genuinely *is* taller than the screen here
-     * too (this port never truncates/re-lays-out its content); what
-     * "scrolling" really means, both FLTK and here, is moving the
-     * whole (real, oversized) window up or down so the relevant row is
-     * inside the visible strip, matching FLTK's
-     * `Fl_Window_Driver::reposition_menu_window()` call, via
-     * `MenuLevelWindow.resize()`'s pure-reposition path.
-     *
-     * Called from both `onKey()` and `onHover()`, matching FLTK
-     * exactly, which autoscrolls on *every* `current_item` change
-     * regardless of source. `MenuLevelWindow.homeScreen_` (see its own
-     * doc comment) is what makes this safe to call repeatedly near a
-     * monitor boundary, mouse- or keyboard-driven alike: `autoscroll()`
-     * measures against that captured-at-construction monitor rather
-     * than re-deriving which monitor to measure against from the
-     * window's own *current*, already-scrolled position.
-     */
-    private void autoscroll(MenuLevelWindow lvl, int idx)
-    {
-        if (idx < 0) return;
-        int rh = lvl.rowHeight();
-        int scrX, scrY, scrW, scrH;
-        fl.core.screenXYWH(scrX, scrY, scrW, scrH, lvl.homeScreen_);
+    /// Seconds between two steps while the pointer rests on a scroll
+    /// arrow.
+    private enum scrollDelay = 0.06;
+    /// Items scrolled by one step of the mouse wheel.
+    private enum wheelRows = 3;
 
-        int rowTop = lvl.y() + fl.core.boxDx(Boxtype.upBox) + 2 + idx * rh;
-        int delta;
-        if (idx == 0 && rowTop <= scrY + rh)
-            delta = scrY - rowTop + 10;
-        else if (rowTop <= scrY + rh)
-            delta = scrY - rowTop + 10 + rh;
-        else
-        {
-            delta = rowTop + rh - scrH - scrY;
-            if (delta < 0) return; // already fully visible, nothing to do
-            delta = -delta - 10;
-        }
-        lvl.resize(lvl.x(), lvl.y() + delta, lvl.w(), lvl.h());
+    /**
+     * Records the scroll arrow the pointer rests on (`lvl` null or `dir`
+     * 0: none) and starts scrolling toward it. The level's highlighted
+     * item and its open submenus go: the pointer is on neither.
+     */
+    void hoverArrow(MenuLevelWindow lvl, int dir)
+    {
+        foreach (l; levels) l.arrowHover = (l is lvl) ? dir : 0;
+        if (dir == 0) return;
+        foreach (i, l; levels)
+            if (l is lvl)
+            {
+                closeLevelsBelow(i + 1);
+                break;
+            }
+        if (lvl.highlighted >= 0) { lvl.highlighted = -1; lvl.redraw(); }
+        if (!fl.core.hasTimeout(&scrollTick)) fl.core.addTimeout(scrollDelay, &scrollTick);
+    }
+
+    /// One scroll step for the arrow the pointer rests on, repeated until
+    /// the pointer leaves it or the end of the menu is reached.
+    private void scrollTick()
+    {
+        foreach (l; levels)
+            if (l.arrowHover != 0 && l.scroll(l.arrowHover))
+            {
+                fl.core.repeatTimeout(scrollDelay, &scrollTick);
+                return;
+            }
+        foreach (l; levels) l.arrowHover = 0;
+    }
+
+    /// The mouse wheel over `lvl`: scrolls it, then highlights the item
+    /// now under the pointer at (`rx`, `ry`).
+    void onWheel(MenuLevelWindow lvl, int dy, int rx, int ry)
+    {
+        if (dy == 0) return;
+        bool moved;
+        foreach (_; 0 .. (dy < 0 ? -dy : dy) * wheelRows)
+            moved |= lvl.scroll(dy);
+        if (!moved) return;
+        int mx = rx - lvl.x(), my = ry - lvl.y();
+        if (lvl.arrowAt(mx, my) == 0)
+            onHover(lvl, lvl.itemAt(mx, my));
     }
 
     /// Opens (or replaces) the submenu at depth `parentDepth + 1`,
@@ -664,7 +809,7 @@ private final class PopupEngine
         int idx = -1;
         foreach (i, it; parent.items)
             if (it is item) { idx = cast(int) i; break; }
-        int itemY = parent.y() + (idx >= 0 ? idx * rh : 0);
+        int itemY = idx >= 0 ? parent.rowY(idx) : parent.y();
 
         FlGroup.current(null);
         auto probe = new MenuLevelWindow(this, first, style, 0, 0, 10, 10);
@@ -707,7 +852,8 @@ private final class PopupEngine
         destroy(probe);
 
         int scrX, scrY, scrW, scrH;
-        fl.core.screenXYWH(scrX, scrY, scrW, scrH, parent.x(), itemY);
+        fl.core.screenWorkArea(scrX, scrY, scrW, scrH, parent.x(), itemY);
+        if (contentH > scrH) contentH = (scrH / rowH < 3 ? 3 : scrH / rowH) * rowH;
         int px = parent.x() + parent.w();
         if (px + contentW > scrX + scrW) px = parent.x() - contentW;
         if (px < scrX) px = scrX;
@@ -760,6 +906,7 @@ private final class PopupEngine
      */
     private void forceClose()
     {
+        fl.core.removeTimeout(&scrollTick);
         done = true;
         picked = null;
         if (titleWin !is null)
@@ -802,10 +949,6 @@ private final class PopupEngine
 
         win.highlighted = idx;
         win.redraw();
-        // Wired into mouse hover, matching FLTK exactly (`Fl::
-        // handle_()`'s own main loop autoscrolls on *every*
-        // current_item change, mouse-driven or not).
-        autoscroll(win, idx);
         closeLevelsBelow(depth + 1);
 
         auto it = win.items[idx];
@@ -866,6 +1009,31 @@ private final class PopupEngine
         return -1;
     }
 
+    /**
+     * The selectable item a page away from `lvl`'s highlighted one: as
+     * many items as the window shows, toward `dir`, stopping at the first
+     * or last selectable item instead of wrapping. -1 if none.
+     */
+    private int pageMove(MenuLevelWindow lvl, int dir)
+    {
+        int n = cast(int) lvl.items.length;
+        if (n == 0) return -1;
+        bool upArrow, downArrow;
+        int first, end;
+        lvl.visibleRange(lvl.top, upArrow, first, end, downArrow);
+        int page = end - first > 1 ? end - first - 1 : 1;
+        int from = lvl.highlighted >= 0 ? lvl.highlighted : (dir > 0 ? first - 1 : end);
+        int i = from + dir * page;
+        if (i < 0) i = 0;
+        if (i >= n) i = n - 1;
+        // Nearest selectable item at or before the target, else beyond it.
+        for (int j = i; j >= 0 && j < n && j != from; j -= dir)
+            if (lvl.items[j].selectable()) return j;
+        for (int j = i + dir; j >= 0 && j < n; j += dir)
+            if (lvl.items[j].selectable()) return j;
+        return -1;
+    }
+
     bool onKey()
     {
         auto lvl = levels[$ - 1];
@@ -890,14 +1058,28 @@ private final class PopupEngine
         {
         caseDown:
             auto i = deepestSelectableMove(lvl, 1);
-            if (i >= 0) { lvl.highlighted = cast(int) i; lvl.redraw(); autoscroll(lvl, cast(int) i); closeLevelsBelow(levels.length); }
+            if (i >= 0) { lvl.highlighted = cast(int) i; lvl.redraw(); lvl.scrollTo(cast(int) i); closeLevelsBelow(levels.length); }
             return true;
         }
         if (key == up)
         {
         caseUp:
             auto i = deepestSelectableMove(lvl, -1);
-            if (i >= 0) { lvl.highlighted = cast(int) i; lvl.redraw(); autoscroll(lvl, cast(int) i); closeLevelsBelow(levels.length); }
+            if (i >= 0) { lvl.highlighted = cast(int) i; lvl.redraw(); lvl.scrollTo(cast(int) i); closeLevelsBelow(levels.length); }
+            return true;
+        }
+        if (key == homeKey || key == endKey)
+        {
+            int n = cast(int) lvl.items.length, i = -1;
+            if (key == homeKey) { foreach (j; 0 .. n) if (lvl.items[j].selectable()) { i = j; break; } }
+            else foreach_reverse (j; 0 .. n) if (lvl.items[j].selectable()) { i = j; break; }
+            if (i >= 0) { lvl.highlighted = i; lvl.redraw(); lvl.scrollTo(i); closeLevelsBelow(levels.length); }
+            return true;
+        }
+        if (key == pageDown || key == pageUp)
+        {
+            auto i = pageMove(lvl, key == pageDown ? 1 : -1);
+            if (i >= 0) { lvl.highlighted = i; lvl.redraw(); lvl.scrollTo(i); closeLevelsBelow(levels.length); }
             return true;
         }
         if (key == right)
@@ -910,7 +1092,7 @@ private final class PopupEngine
                     size_t depth = levels.length - 1;
                     openSubmenu(depth, it);
                     auto i = deepestSelectableMove(levels[$ - 1], 1);
-                    if (i >= 0) { levels[$ - 1].highlighted = cast(int) i; levels[$ - 1].redraw(); autoscroll(levels[$ - 1], cast(int) i); }
+                    if (i >= 0) { levels[$ - 1].highlighted = cast(int) i; levels[$ - 1].redraw(); levels[$ - 1].scrollTo(cast(int) i); }
                     return true;
                 }
             }
@@ -951,7 +1133,7 @@ private final class PopupEngine
                     size_t depth = levels.length - 1;
                     openSubmenu(depth, it);
                     auto i = deepestSelectableMove(levels[$ - 1], 1);
-                    if (i >= 0) { levels[$ - 1].highlighted = cast(int) i; levels[$ - 1].redraw(); autoscroll(levels[$ - 1], cast(int) i); }
+                    if (i >= 0) { levels[$ - 1].highlighted = cast(int) i; levels[$ - 1].redraw(); levels[$ - 1].scrollTo(cast(int) i); }
                 }
                 else
                 {
@@ -978,7 +1160,7 @@ private final class PopupEngine
             if (m is null) continue;
             candidate.highlighted = ii;
             candidate.redraw();
-            autoscroll(candidate, ii);
+            candidate.scrollTo(ii);
             closeLevelsBelow(i + 1);
             if (m.submenu())
                 openSubmenu(i, m);
@@ -1062,7 +1244,8 @@ private final class PopupEngine
         }
 
         int scrX, scrY, scrW, scrH;
-        fl.core.screenXYWH(scrX, scrY, scrW, scrH, screenX, screenY);
+        fl.core.screenWorkArea(scrX, scrY, scrW, scrH, screenX, screenY);
+        if (contentH > scrH) contentH = (scrH / rh < 3 ? 3 : scrH / rh) * rh;
         int px = screenX;
         int py = screenY + h; // below the given rect, like a pulldown
         if (startHighlight >= 0)
@@ -1075,6 +1258,7 @@ private final class PopupEngine
         FlGroup.current(null);
         auto win = new MenuLevelWindow(this, items, style, px, py, contentW, contentH);
         win.highlighted = startHighlight;
+        win.scrollTo(startHighlight);
         levels ~= win;
         win.show();
 
@@ -1106,6 +1290,7 @@ private final class PopupEngine
         while (!done)
             fl.core.wait();
 
+        fl.core.removeTimeout(&scrollTick);
         fl.core.grab(null);
         if (titleWin !is null)
         {
@@ -1254,6 +1439,79 @@ unittest
 
     win.highlighted = 0;
     assert(engine.deepestSelectableMove(win, -1) == 2); // wraps upward, skipping "b"
+
+    destroy(win);
+    FlGroup.current(null);
+}
+
+unittest
+{
+    // A menu with more items than rows scrolls inside its window: the
+    // first or last row is an arrow while there is more that way, and
+    // every step down shows one more item at the bottom.
+    FlGroup.current(null);
+    MenuItem[] items;
+    foreach (i; 0 .. 10) items ~= MenuItem("item");
+    items ~= MenuItem(null);
+
+    auto engine = new PopupEngine();
+    auto probe = new MenuLevelWindow(engine, &items[0], MenuStyle.defaults(), 0, 0, 100, 1000);
+    int rh = probe.rowHeight();
+    assert(!probe.scrolls() && probe.slots == 10);
+    destroy(probe);
+
+    auto win = new MenuLevelWindow(engine, &items[0], MenuStyle.defaults(), 0, 0, 100, 5 * rh);
+    assert(win.scrolls() && win.slots == 5);
+
+    // Top: items 0-3, down arrow on row 4.
+    assert(win.arrowAt(10, 0) == 0 && win.itemAt(10, 0) == 0);
+    assert(win.itemAt(10, 3 * rh) == 3);
+    assert(win.arrowAt(10, 4 * rh) == 1 && win.itemAt(10, 4 * rh) == -1);
+    assert(!win.scroll(-1));
+
+    // One step: up arrow, items 2-4, down arrow.
+    assert(win.scroll(1) && win.top == 2);
+    assert(win.arrowAt(10, 0) == -1);
+    assert(win.itemAt(10, rh) == 2 && win.itemAt(10, 3 * rh) == 4);
+    assert(win.arrowAt(10, 4 * rh) == 1);
+
+    // To the end: up arrow, items 6-9, no down arrow.
+    while (win.scroll(1)) {}
+    assert(win.top == 6 && win.itemAt(10, 4 * rh) == 9 && win.arrowAt(10, 4 * rh) == 0);
+
+    // Back up to item 0, and to an item scrolled out of view.
+    win.scrollTo(0);
+    assert(win.top == 0 && win.itemAt(10, 0) == 0);
+    win.scrollTo(8);
+    assert(win.itemAt(10, win.rowY(8) - win.y()) == 8);
+
+    destroy(win);
+    FlGroup.current(null);
+}
+
+unittest
+{
+    // PgDn/PgUp move a page (the items shown, less one) and stop at the
+    // first and last item instead of wrapping.
+    FlGroup.current(null);
+    MenuItem[] items;
+    foreach (i; 0 .. 20) items ~= MenuItem("item");
+    items ~= MenuItem(null);
+
+    auto engine = new PopupEngine();
+    auto probe = new MenuLevelWindow(engine, &items[0], MenuStyle.defaults(), 0, 0, 100, 100);
+    int rh = probe.rowHeight();
+    destroy(probe);
+    auto win = new MenuLevelWindow(engine, &items[0], MenuStyle.defaults(), 0, 0, 100, 6 * rh);
+
+    win.highlighted = 0;                      // items 0-4 shown
+    assert(engine.pageMove(win, 1) == 4);
+    win.highlighted = 18;
+    assert(engine.pageMove(win, 1) == 19);    // stops at the last item
+    win.highlighted = 2;
+    assert(engine.pageMove(win, -1) == 0);    // stops at the first item
+    win.highlighted = 0;
+    assert(engine.pageMove(win, -1) == -1);   // already first: stays
 
     destroy(win);
     FlGroup.current(null);

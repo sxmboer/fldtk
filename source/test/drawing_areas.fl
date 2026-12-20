@@ -1,0 +1,77 @@
+# data file for fldtk fluid (Fast Light User Interface Designer)
+version 1.0000
+dub_header 1
+comment {Two drawing areas from Fluid's widget bin: an OpenGL Window and a
+Cairo Window. Fluid only places them; what they show comes from the
+draw callbacks set in their Setup code, drawTriangle() and drawX()
+below. Both areas grow with the window.}
+  {
+  }
+code {void drawTriangle(GlWindow w)
+\{
+    if (!w.valid())
+    \{
+        glLoadIdentity();
+        glViewport(0, 0, w.pixelW(), w.pixelH());
+    \}
+    glClearColor(0.12f, 0.12f, 0.16f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBegin(GL_TRIANGLES);
+    glColor3f(1, 0, 0); glVertex2f(-0.8f, -0.7f);
+    glColor3f(0, 1, 0); glVertex2f(0.8f, -0.7f);
+    glColor3f(0, 0, 1); glVertex2f(0, 0.8f);
+    glEnd();
+\}
+
+void drawX(CairoWindow w, cairo_t* cr)
+\{
+    immutable double xmax = w.w() - 1;
+    immutable double ymax = w.h() - 1;
+    cairo_set_line_width(cr, 3.0);
+    cairo_set_source_rgb(cr, 1.0, 0.5, 0.0);
+    cairo_move_to(cr, 0, 0);    cairo_line_to(cr, xmax, ymax);
+    cairo_move_to(cr, 0, ymax); cairo_line_to(cr, xmax, 0);
+    cairo_stroke(cr);
+\}}
+  {
+  }
+Function {}
+  {
+    open
+  }
+  {
+    Window {}
+      {
+        label {Drawing areas}
+        xywh {400 200 440 240}
+        type Double
+        resizable
+        open
+      }
+      {
+        Group {}
+          {
+            xywh {10 10 420 180}
+            resizable
+            open
+          }
+          {
+            GlWindow {}
+              {
+                xywh {10 10 205 180}
+                setup {o.setDrawCb((w) \{ drawTriangle(w); \});}
+              }
+            CairoWindow {}
+              {
+                xywh {225 10 205 180}
+                setup {o.setDrawCb((w, cr) \{ drawX(w, cr); \});}
+              }
+          }
+        Button {}
+          {
+            label {Close}
+            callback {o.window().hide();}
+            xywh {350 200 80 30}
+          }
+      }
+  }

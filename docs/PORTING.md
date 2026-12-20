@@ -327,6 +327,103 @@ Gaps:
 - A bound widget stays in the list, kept alive by it, until it is
   destroyed or unbound.
 
+### `fl.theme` (no FLTK header: themes)
+
+**Status:** Partial — `fl.theme`
+
+Themes in place of FLTK's schemes (`THEMING-ROADMAP.md`). The box
+primitive: one rounded rectangle drawn from a `BoxParams` block (face,
+radius, relief, bevel, highlight and shadow edges, press, hover, drop
+shadow, border) and the theme-wide settings of a `Theme` (light angle,
+shadow blur, focus ring and its colour, font family, background and
+selection colours, one block each for the button, field and frame parts). The
+faces, borders and focus ring can be see-through: their colours carry
+an opacity (`rgba()`, `alphaOf()`; 0xRRGGBB is opaque), and a
+see-through face hides the shadow under it. `renderBox()`
+computes every layer per device pixel from the signed distance to the
+shape, in pure D, into a `ThemeTile` of premultiplied RGBA; the box's
+edges are snapped to device pixels the way `fl.draw` places widget
+edges. `ThemeTile.draw()` and `drawThemedBox()` put tiles on screen
+through `fl.draw.drawImageFixed()`, from a cache keyed by everything
+that decides the pixels.
+
+A theme is not a scheme; it is drawn in place of one. `theme(name)`
+(`"classic"|"modern"|"dark"|"flat"`, a theme in `theme.prefs`, or
+`"none"`), `theme(t)` with a program's own `Theme` (`themeName()`
+"custom"), `-theme`, and the user's `Theme` setting (`FLDTK_THEME`,
+`fldtk-options`), which applies when the program chose neither a scheme
+nor a theme (`fl.core.applySystemScheme()`); Fluid has `--theme` and a
+Theme choice in its Settings. The user's themes live in `theme.prefs`,
+read with `fl.preferences` (the user's `~/.config/fldtk/theme.prefs` on
+Linux first, then the system's): a group per theme with the `Theme`
+fields as keys, a subgroup per part with the `BoxParams` fields, colours
+as `#rrggbb`, and Modern's value for a key left out. `loadTheme()`,
+`saveTheme()` and `userThemeNames()` read, write and list them; a
+built-in name always means the built-in theme. `fldtk-options` and Fluid
+list them after the built-in ones, and so does `ThemeChoice`
+(`fl.theme_choice`), a `Choice` that switches the theme of every window
+as `SchemeChoice` switches the scheme, and runs a callback the program
+sets after the switch; it is in Fluid's widget bin (Other, Theme
+Choice). `fl.core.reloadScheme()` puts the
+scheme's boxtypes in, then calls `applyTheme()`, which sets the
+background, field, text and selection colours, gives the four
+`helvetica` faces (plain, bold, italic, bold italic) the theme's
+`fontName` when it has one (`fl.draw.setFont()`), and sets themed drawing
+functions on the up, down, thin, round and oval boxes and frames (an
+oval box is drawn as the ellipse filling it); without a
+theme it calls `removeTheme()`, which puts the colour table and those
+faces' names back. Font sizes stay each widget's own. A
+`Choice` and an `InputChoice` draw under a theme as they do under a
+scheme. A scheme's own extras in widgets (a gtk+ divider next to a
+choice's arrow, the scheme's arrows and radio dots, a plastic light
+button's light) are left out under a theme (`fl.theme.schemeLook()`). A clock's hands cast their shadow the way the theme's buttons
+do, offset away from the light by `drop` and darkened by `dropAlpha`
+on the face, without blur (`fl.theme.shapeShadow()`); a theme whose
+buttons cast no shadow gives the hands none. `Widget.drawBox()` passes the widget to the drawing function
+(`fl.draw.boxContext()`), which picks the part (the up box of a group is
+a frame, of another widget a button; a widget's own up box drawn down
+over its area is that button pressed, and so is a down box a widget
+draws as a push button inside itself with `Widget.drawInnerButton()`, a
+scrollbar's arrows, a counter's or adjuster's buttons, a file input's
+path buttons or a tab; other down boxes are fields), the
+state (disabled, pressed, hover for the `belowmouse()` widget that isn't
+a group or a `Box`, which `fl.core.belowmouse()` redraws on entering and
+leaving) and the focus ring, drawn in the box in place of the dotted
+rectangle. A colour the program set replaces the theme's face colour. A
+themed box's inset (`boxDx()` and the others) is three pixels, so a
+widget's text keeps clear of the box's edge; the border and bevel are
+painted over the face and take no room, so they do not change the size
+of a widget's contents. A box fills its widget, its see-through
+corners, shadow and ring are blended over what is behind it, the shadow
+and ring reach beyond the widget, and `Widget.damage()` redraws that
+part of the window, so what is behind is drawn first. A box's drop shadow lies under the boxes beside it: the boxes of the
+widget's siblings and the boxes the widget drew inside itself before
+it (a scrollbar's knob next to its arrow buttons, tabs, a counter's
+buttons). The shadow is left out where they cover it, as far as their
+face is opaque, so it looks as if all shadows were drawn before all
+faces. A box it lies on, sharing more than a sliver with it (a
+slider's track under its knob, a frame behind a row of buttons),
+receives the shadow. Boxes are taken as their widget's area with the
+theme's corner radius; a box that isn't themed counts as a plain
+rectangle. `Group`, `Scroll` and `Pack` draw their children's focus
+rings after all the children (`fl.theme.beginChildRings()`). `smoke-tests/theme_box.d` draws boxes over stripes;
+`smoke-tests/theme_designer` is the designer prototype built on it.
+
+Gaps:
+
+- Widgets that draw their own
+  shapes (tabs, the slider knob's parts, scrollbar arrows, check marks)
+  keep their usual drawing inside themed boxes; hover lights a widget as
+  a whole, not its parts. A menu's highlighted item and the open title
+  are themed boxes (`drawMenuHighlight`); a menu's window is square, so
+  it gets the frame's face and the buttons' outline without rounded
+  corners or a shadow.
+- One band per side and one linear gradient: FLTK's plastic, gleam and
+  oxy schemes come out close, not exact (`THEMING-ROADMAP.md`, decision 5).
+- On Wayland a tile goes through Cairo rather than straight into the
+  window buffer.
+- The cache is emptied all at once when it holds 32 MB of tiles.
+
 ### `FL/Fl_Plugin.H`
 
 **Status:** Not applicable — n/a
@@ -406,6 +503,8 @@ surfaces" (`FL/Fl_Copy_Surface.H`).
 `src/Fl_get_system_colors.cxx`), with the boxtypes of all four named
 schemes (gtk+, plastic, gleam, oxy; see `FL/fl_draw.H`) and plastic's
 tiled window background. `reloadScheme()` redraws every open window.
+The four named schemes are deprecated and will be removed in a coming
+release; base, the default look, stays.
 
 ### `FL/Fl_Scheme_Choice.H`
 
@@ -413,7 +512,9 @@ tiled window background. `reloadScheme()` redraws every open window.
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Scheme_Choice.H))
 
 A `Choice` filled from `fl.scheme.names()` that switches
-`fl.core.scheme()` when an entry is picked.
+`fl.core.scheme()` when an entry is picked. Deprecated, with the gtk+,
+gleam, oxy and plastic schemes: both will be removed in a coming
+release. `ThemeChoice` takes its place.
 
 ### `FL/filename.H`
 
@@ -503,6 +604,8 @@ algorithm, switchable through `contrastMode`/`contrastLevel`/
 (`fl_begin_*()`/`fl_vertex()`/`fl_curve()`/complex polygons); arrows;
 drawing and reading images (`fl_draw_image()`, `fl_read_image()`,
 `fl_capture_window()`); offscreen buffers; and overlay rectangles.
+`fontFamilies()` lists the installed font families, each once (Fontconfig
+on Linux, `EnumFontFamiliesW()` on Windows), for a theme's `fontName`.
 
 - Text: a trailing `\n` doesn't start another line (`splitTextLines()`,
   shared by both `fl_draw()` overloads and `fl_measure()`).
@@ -1356,7 +1459,10 @@ re-exported from `fl.core` and `fl`.
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Cairo_Window.H))
 
 `CairoWindow`, a `DoubleWindow` that draws its children and then calls a
-delegate (`setDrawCb()`) with a Cairo context for the window.
+delegate (`setDrawCb()`) with a Cairo context for the window. It is in
+Fluid's widget bin (Other, Cairo Window) as a drawing area: Fluid
+places it and ends it at once, and its drawing is the delegate set in
+Setup.
 
 ### `pango/pango.h`, `pango/pangocairo.h`
 
@@ -1538,7 +1644,10 @@ Contexts, `makeCurrent()`, buffer swaps, FLTK widgets drawn over a GL
 scene (text included), the simulated overlay, GL1/GL3 shader-program
 switching for `modeOpengl3`, and `gl_start()`/`gl_finish()` for drawing
 GL into any window (`fl.gl`). A `GlWindow` works as a top-level window,
-a subwindow, or inside a plain `Window`.
+a subwindow, or inside a plain `Window`. Its drawing code is a subclass's
+`draw()` or a delegate given to `setDrawCb()`; with a delegate, child
+widgets are not drawn. It is in Fluid's widget bin (Other, OpenGL
+Window) as a drawing area, its delegate set in Setup.
 
 - X11 (GLX), Wayland (EGL) and Windows (WGL). Platform calls go through
   `fl.gl_window_driver`, which forwards to `fl.wayland_gl_window_driver`
@@ -1785,9 +1894,14 @@ an override-redirect `MenuWindow`.
   and release mechanism; a release picks the last highlighted item.
 - A click outside the menus closes them (hit-tested geometrically, since
   the pointer is grabbed).
-- Keyboard: arrows, mnemonics and shortcuts while open, and Left/Right
+- Keyboard: arrows, PgUp/PgDn, Home/End, mnemonics and shortcuts while open, and Left/Right
   between a menu bar's menus.
-- A menu taller than the screen scrolls (by keyboard or by hovering).
+- A menu longer than the screen's work area gets a window as tall as fits
+  and scrolls its items inside it; the window never moves, so this works
+  the same under X11, Wayland and Windows. While there is more above or
+  below, the first or last row is a scroll arrow that scrolls one item at
+  a time while the pointer rests on it. The mouse wheel scrolls the menu
+  under the pointer, and keyboard selection scrolls to the selected item.
 - Shortcut text and submenu arrows, the `popup()` title window, and
   placement within the monitor each level started on.
 - A second popup opened while one is running (a click on another menu of
@@ -2067,8 +2181,10 @@ Range, step, value, rounding and clamping, with no drawing of its own.
 `format()` returns a `string`.
 
 - The mouse wheel changes the value of every value widget:
-  `Valuator.wheelStepFactor()` makes a notch 10 steps, 1 with Shift held,
-  100 with Ctrl. A notch up, or a sideways wheel to the right, adds. The
+  `Valuator.wheelSteps()` makes a notch one step, 5 with Ctrl held and
+  1/5 with Shift. A value with a fixed step moves by whole steps, at
+  least one a notch, so Shift's fifth only counts while `step()` is 0
+  (a step is then a hundredth of the range). A notch up, or a sideways wheel to the right, adds. The
   platforms turn a Shifted wheel sideways; `fl.core.wheelUnswapped()`
   undoes that first, so Shift only makes the change finer. `Adjuster`,
   `Counter`, `Dial`, `Roller`, `Slider` (and `ValueSlider`), `Spinner`,
@@ -2083,8 +2199,8 @@ Range, step, value, rounding and clamping, with no drawing of its own.
 
 Three buttons with speeds of 100, 10 and 1 `step()`. A click changes the
 value by 10 times the button's speed (the other way with Shift held); a
-wheel notch over a button by the button's speed, 1 step with Shift, 100
-with Ctrl; the keyboard steps too. The arrows are polygons in the shape
+wheel notch over a button by the button's speed, a fifth of it with
+Shift, five times it with Ctrl; the keyboard steps too. The arrows are polygons in the shape
 of FLTK's 16×16 bitmaps, sharp at any scale.
 
 ### `FL/Fl_Counter.H`
@@ -2253,12 +2369,15 @@ with arrows that repeat while held.
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Positioner.H))
 
 A crosshair moved over two axes, a `Widget` subclass with the protected
-overloads that confine it to part of the widget.
+overloads that confine it to part of the widget. `minimum()`,
+`maximum()` and `step()` set both axes at once. It is in Fluid's widget
+bin (Valuators, Positioner), whose Minimum, Maximum and Step are both
+axes'.
 
 - The y axis has its maximum at the top, the x axis at the right.
 - The mouse wheel moves the crosshair the way the wheel turns: up and
   down change `yvalue()`, sideways `xvalue()`, by
-  `Valuator.wheelStepFactor()` steps of `xstep()`/`ystep()` (a hundredth
+  `Valuator.wheelSteps()` steps of `xstep()`/`ystep()` (a hundredth
   of the range when 0), as one change for `when()`. `test/value_wheel`
   has one.
 
@@ -2557,7 +2676,8 @@ the cell bookkeeping; `layout()` is unit-tested on both axes.
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Chart.H))
 
 The data API and all seven chart types (bar, horizontal bar, line, fill,
-spike, pie, special pie).
+spike, pie, special pie). It is in Fluid's widget bin (Other, Chart),
+its type chosen with Subtype.
 
 - The entries are a `ChartEntry[]`. `insert()`/`replace()` positions
   count from 0. With `maxsize()` reached, `add()` drops the first entry,
@@ -2577,9 +2697,13 @@ A progress bar, a `Widget` subclass drawn as two clipped parts.
 **Status:** Complete — `fl.color_chooser`
 ([header](https://github.com/fltk/fltk/blob/master/FL/Fl_Color_Chooser.H))
 
-The hue/saturation wheel, brightness bar, RGB/byte/hex/HSV modes, and the
-modal `fl_color_chooser()` dialog. The gradients are drawn with one
-`fl_draw_image()` call each.
+The hue/saturation wheel, saturation and brightness bars, RGB/byte/hex/HSV modes
+(`rgbMode`, `byteMode`, `hexMode`, `hsvMode`), and the
+modal `fl_color_chooser()` dialog (`colorChooser()`), which with an
+opacity argument also shows an Opacity slider and draws its samples over
+a checkerboard. The gradients are drawn with one `fl_draw_image()` call
+each. `ColorChooser` is in Fluid's widget bin (Other, Color Chooser),
+its mode set with Subtype.
 
 - `rgb2hsv()`'s H and S are `ref` parameters, left unchanged for a gray
   color (where hue and saturation are undefined).
@@ -3867,7 +3991,7 @@ Fluid's own widgets, built on `fl.*`.
   the browser to the selected row (`syncSelection()`). The browser shows
   every top-level node of the project.
 - **Widget bin** (`panels/widget_bin.fl`, the "Widget Bin" window):
-  all 8 groups and 57 buttons. Each group's buttons sit on a 24-pixel grid
+  all 8 groups and 62 buttons. Each group's buttons sit on a 24-pixel grid
   in an inner group they fill completely, as `compact()` buttons, so each
   group draws as one bar; empty grid places are blank buttons. Each
   button's icon is an `image` line in the `.fl` file naming its SVG in

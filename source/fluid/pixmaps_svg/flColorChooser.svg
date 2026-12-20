@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <radialGradient id="white" cx="13.00" cy="16.00" r="11.00" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="val" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+  </defs>
+  <!-- Hue by angle (red to the right, counter-clockwise), full saturation
+       at the rim and beyond it into the corners, white at the centre:
+       the hue area of fl.color_chooser. -->
+  <path d="M13.00,16.00 L24.00,17.45 L24.00,14.55 Z" fill="#FF0000" stroke="#FF0000" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L24.00,14.55 L24.00,11.44 Z" fill="#FF4000" stroke="#FF4000" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L24.00,11.44 L24.00,7.56 Z" fill="#FF8000" stroke="#FF8000" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L24.00,7.56 L24.00,5.00 L21.44,5.00 Z" fill="#FFBF00" stroke="#FFBF00" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L21.44,5.00 L17.56,5.00 Z" fill="#FFFF00" stroke="#FFFF00" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L17.56,5.00 L14.45,5.00 Z" fill="#BFFF00" stroke="#BFFF00" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L14.45,5.00 L11.55,5.00 Z" fill="#80FF00" stroke="#80FF00" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L11.55,5.00 L8.44,5.00 Z" fill="#40FF00" stroke="#40FF00" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L8.44,5.00 L4.56,5.00 Z" fill="#00FF00" stroke="#00FF00" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L4.56,5.00 L2.00,5.00 L2.00,7.56 Z" fill="#00FF40" stroke="#00FF40" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L2.00,7.56 L2.00,11.44 Z" fill="#00FF80" stroke="#00FF80" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L2.00,11.44 L2.00,14.55 Z" fill="#00FFBF" stroke="#00FFBF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L2.00,14.55 L2.00,17.45 Z" fill="#00FFFF" stroke="#00FFFF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L2.00,17.45 L2.00,20.56 Z" fill="#00BFFF" stroke="#00BFFF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L2.00,20.56 L2.00,24.44 Z" fill="#0080FF" stroke="#0080FF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L2.00,24.44 L2.00,27.00 L4.56,27.00 Z" fill="#0040FF" stroke="#0040FF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L4.56,27.00 L8.44,27.00 Z" fill="#0000FF" stroke="#0000FF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L8.44,27.00 L11.55,27.00 Z" fill="#4000FF" stroke="#4000FF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L11.55,27.00 L14.45,27.00 Z" fill="#8000FF" stroke="#8000FF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L14.45,27.00 L17.56,27.00 Z" fill="#BF00FF" stroke="#BF00FF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L17.56,27.00 L21.44,27.00 Z" fill="#FF00FF" stroke="#FF00FF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L21.44,27.00 L24.00,27.00 L24.00,24.44 Z" fill="#FF00BF" stroke="#FF00BF" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L24.00,24.44 L24.00,20.56 Z" fill="#FF0080" stroke="#FF0080" stroke-width="0.4"/>
+  <path d="M13.00,16.00 L24.00,20.56 L24.00,17.45 Z" fill="#FF0040" stroke="#FF0040" stroke-width="0.4"/>
+  <rect x="2" y="5" width="22" height="22" fill="url(#white)"/>
+  <rect x="2" y="5" width="22" height="22" fill="none" stroke="#000000" stroke-width="2.0" stroke-linejoin="round"/>
+  <rect x="26" y="5" width="4" height="22" fill="url(#val)" stroke="#000000" stroke-width="2.0" stroke-linejoin="round"/>
+</svg>

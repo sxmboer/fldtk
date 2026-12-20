@@ -682,6 +682,20 @@ A number field the user types in, or drags over to change.
 
 @members ValueInput
 
+### ![](../source/fluid/pixmaps_svg/flPositioner.svg) Positioner
+
+![Positioner](widgets/positioner.png)
+
+A point in a square that the user drags, giving two values at once:
+`xvalue()` across and `yvalue()` up, as in a colour picker's square or
+a sound panner. Fluid's Minimum, Maximum and Step set both axes; give
+each axis its own range in Setup with `o.xbounds(0, 100);` and
+`o.ybounds(-1, 1);`. Its callback runs while the point moves.
+
+@constructor Positioner
+
+@members Positioner
+
 ## 7. Text
 
 The one-line text widgets (Input, Output, File Input) are each an
@@ -1033,6 +1047,86 @@ widgets, and has no place in the design window.
 
 @members Timer
 
+### ![](../source/fluid/pixmaps_svg/flColorChooser.svg) Color Chooser
+
+![Color Chooser](widgets/color_chooser.png)
+
+A colour picker to place in a window: a hue and saturation area, a
+saturation bar, a brightness bar, and three number fields. Its callback
+runs at every change; `r()`, `g()` and `b()` give the colour, from 0 to
+1. Fluid's Subtype sets what the number fields show (`mode()`), and the
+user can change it with the choice above them. 215 by 115 is its
+natural size. To ask for a colour in a window of its own, call
+`colorChooser()` instead.
+
+@constructor ColorChooser
+
+@members ColorChooser
+
+`mode()` values:
+
+@constants fl.color_chooser
+
+### ![](../source/fluid/pixmaps_svg/flThemeChoice.svg) Theme Choice
+
+![Theme Choice](widgets/theme_choice.png)
+
+A Choice listing "none", the built-in themes and the user's own themes
+from `theme.prefs`. Picking one gives every window of the program that
+look at once (`fl.theme.theme()`); "none" goes back to the scheme's
+look. It needs no callback of its own.
+
+@constructor ThemeChoice
+
+@members ThemeChoice
+
+### ![](../source/fluid/pixmaps_svg/flGlWindow.svg) ![](../source/fluid/pixmaps_svg/flCairoWindow.svg) OpenGL Window and Cairo Window
+
+An area of the window that the program draws in itself: with OpenGL in
+an OpenGL Window (`GlWindow`), with Cairo in a Cairo Window
+(`CairoWindow`). Fluid shows where the area goes; the drawing is a
+function of the program's own, set in the area's **Setup** code and
+called whenever the area needs drawing, after a resize too:
+
+```D
+o.setDrawCb((w) { drawScene(w); });         // an OpenGL Window
+o.setDrawCb((w, cr) { drawPlot(w, cr); });  // a Cairo Window
+```
+
+`drawScene(GlWindow w)` is called with the window's GL context current;
+when `w.valid()` is false, the first time and after a resize, it sets
+up `glViewport(0, 0, w.pixelW(), w.pixelH())`. `drawPlot(CairoWindow w,
+cairo_t* cr)` draws on `cr` in the area's own coordinates, from 0 to
+`w.w()` and `w.h()`. `redraw()` draws the area again. A Cairo Window
+needs fldtk built with Cairo, the default on Linux.
+`source/test/drawing_areas.fl` uses both. The members of `GlWindow` are
+under [OpenGL](#opengl).
+
+@constructor GlWindow
+
+@constructor CairoWindow
+
+@members CairoWindow
+
+### ![](../source/fluid/pixmaps_svg/flChart.svg) Chart
+
+![Chart](widgets/chart.png)
+
+A chart of values: bars, a line, a filled area, spikes or a pie,
+chosen with Fluid's Subtype. The program adds the values, each with an
+optional label and colour: `o.add(42, "May", blue);`. The text font,
+size and colour are the labels'. Fluid shows a few sample values on the
+canvas; the chart starts empty in the program.
+
+@constructor Chart
+
+@members Chart
+
+`type()` values:
+
+@constants fl.chart
+
+
 ## 11. Beyond widgets
 
 ### The program: `fl.core`
@@ -1151,7 +1245,7 @@ user of the computer.
 
 ### OpenGL
 
-`GlWindow` is a window that draws with OpenGL: a subclass overrides
-`draw()`.
+`GlWindow` is a window that draws with OpenGL: the function given to
+`setDrawCb()` draws its content, or a subclass overrides `draw()`.
 
 @members GlWindow

@@ -1,0 +1,82 @@
+# Builds fldtk on Linux and runs its unit tests, on every push to main
+# and every pull request.
+#
+# The library is built with Cairo, Pango and Wayland, as dub.sdl's
+# linux-default configuration does. The unit tests run under Xvfb, a
+# virtual X display, since some of them open windows. A green run shows
+# that the library, Fluid, fldtk-options, the theme designer and the
+# demo programs compile and link, and that the unit tests pass; how
+# programs look and behave on screen is tested by hand, with the demo
+# programs.
+#
+# A pull request from a fork runs with a read-only token and without the
+# repository's secrets; a first-time contributor's run waits for the
+# "Approve and run" button on the pull request page.
+
+name: Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # The system libraries dub.sdl links (see docs/BUILDING.md), and Xvfb.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxft-dev libxinerama-dev libxrandr-dev libfontconfig1-dev \
+            libxcursor-dev libxfixes-dev libxext-dev libxi-dev \
+            libgl-dev libglu1-mesa-dev libegl-dev zlib1g-dev \
+            libcairo2-dev libpango1.0-dev \
+            libwayland-dev libxkbcommon-dev \
+            xvfb xauth
+
+      # dmd with its dub and rdmd; sets DC=dmd for dub and the build scripts.
+      - uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: dmd-latest
+
+      - name: Compiler versions
+        run: |
+          dmd --version | head -1
+          dub --version
+
+      - name: Library
+        run: dub build
+
+      - name: Fluid
+        run: dub build :fluid
+
+      - name: fldtk-options
+        run: dub build :options
+
+      - name: Theme designer
+        run: dub build :themes
+
+      - name: Unit tests (library)
+        run: xvfb-run -a dub test
+
+      - name: Unit tests (Fluid)
+        run: xvfb-run -a dub test :fluid
+
+      - name: Demo programs
+        run: rdmd buildsamples.d
+
+      - name: Demo launcher
+        run: dub build :demo

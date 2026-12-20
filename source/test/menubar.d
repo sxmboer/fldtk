@@ -50,7 +50,31 @@ void quitCb(Widget w)
     }
 }
 
-MenuItem[100] hugemenu;
+// 99 items, longer than most screens, so it scrolls: every tenth item
+// opens a short submenu, and "item 50" a long one that scrolls too.
+MenuItem[] hugemenu;
+
+void buildHugemenu()
+{
+    foreach (i; 0 .. 99)
+    {
+        if (i == 50)
+        {
+            hugemenu ~= MenuItem(format("item %d", i), 0, null, menuSubmenu);
+            foreach (j; 0 .. 80) hugemenu ~= MenuItem(format("item %d.%d", i, j));
+            hugemenu ~= MenuItem(null);
+        }
+        else if (i % 10 == 5)
+        {
+            hugemenu ~= MenuItem(format("item %d", i), 0, null, menuSubmenu);
+            foreach (j; 0 .. 5) hugemenu ~= MenuItem(format("item %d.%d", i, j));
+            hugemenu ~= MenuItem(null);
+        }
+        else
+            hugemenu ~= MenuItem(format("item %d", i));
+    }
+    hugemenu ~= MenuItem(null);
+}
 
 MenuItem[] menutable;
 
@@ -61,6 +85,7 @@ MenuItem[] menutable;
 // literal can't be CTFE'd as a top-level initializer.
 static this()
 {
+    buildHugemenu();
     menutable = [
     MenuItem("foo", 0, null, menuInactive),
     MenuItem("&File", 0, null, menuSubmenu),
@@ -267,8 +292,6 @@ class DynamicChoice : Choice
 
 void main(string[] args)
 {
-    for (int i = 0; i < 99; i++)
-        hugemenu[i].text = format("item %d", i);
 
     auto window = new DoubleWindow(width, 400 + terminalHeight);
 

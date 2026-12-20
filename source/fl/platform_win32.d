@@ -2367,14 +2367,21 @@ void beep(Beep type)
     MessageBeep(MB_OK);
 }
 
-/// The direct equivalent of `Fl_WinAPI_Screen_Driver::flush()` --
-/// `GdiFlush()` only. Unlike `fl.platform_x11.flushDamage()`, this has
-/// no repaint of its own to perform: Windows already paints synchronously
-/// inside `WM_PAINT` (see `wndProc()`'s own case), so there is no
-/// deferred damage for a Windows `flush()` to push out the way X11's
-/// Expose-driven model needs.
+/// Paints every window that has damage waiting, then `GdiFlush()`.
+/// A redraw only invalidates the window (`InvalidateRect()`); its
+/// `WM_PAINT` normally comes from the event loop. `UpdateWindow()` sends
+/// that `WM_PAINT` to the window procedure now, and does nothing for a
+/// window with nothing to repaint, so a program that redraws and calls
+/// `fl.core.flush()` without returning to the event loop sees the
+/// window updated.
 void flush()
 {
+    for (auto rec = first_; rec !is null; )
+    {
+        auto next = rec.next;
+        if (rec.hwnd !is null) UpdateWindow(rec.hwnd);
+        rec = next;
+    }
     GdiFlush();
 }
 

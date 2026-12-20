@@ -2,8 +2,11 @@
 // bin icon and name: the pictures for docs/TECHNICAL_REFERENCE.md.
 // Build: rdmd buildsamples.d test widget_gallery
 // Run:   build/widget_gallery
-// Make the pictures, from the fldtk folder:
-//        build/widget_gallery --capture docs/widgets
+// Make the pictures, from the fldtk folder, at 100% and with Xlib
+// whatever zoom and graphics fldtk-options set:
+//        FLDTK_SCALING_FACTOR=1 FLDTK_GRAPHICS=xlib build/widget_gallery --capture docs/widgets
+// A picture that is already in the folder is left alone; add --overwrite
+// to make them all again.
 //
 // With --capture <folder>, the program shows its window, writes one PNG
 // per cell into the folder (named after the widget: button.png,
@@ -14,7 +17,8 @@
 // and closes it again with Escape.
 //
 // One tab per group of the widget bin (Groups, Buttons, Valuators, Text,
-// Menus, Browsers, Misc), in the default scheme and colours. Each widget
+// Menus, Browsers, Other), in the default scheme and colours, without a
+// theme. Each widget
 // sits in its own cell: the bin's icon, the widget's name, and the
 // widget below them, with some content to show. The icons are read from
 // source/fluid/pixmaps_svg/ (found from build/ or the current folder);
@@ -43,7 +47,8 @@ struct Shot
 }
 Shot[] shots;
 FlGroup curPage;
-MenuButton menuItemsButton;   // the Menu Button whose open menu is menu_items.png
+MenuButton menuItemsButton;
+bool overwrite;   // --overwrite: replace pictures that already exist   // the Menu Button whose open menu is menu_items.png
 
 // Starts a new tab page for a group of the widget bin.
 FlGroup page(string label)
@@ -287,6 +292,8 @@ void valuatorsPage()
     new Spinner(x, y, 80, 25).value(5);
     cell("Value Input", "flValueInput", 200, 25, x, y);
     new ValueInput(x, y, 100, 25).value(3.14);
+    cell("Positioner", "flPositioner", 100, 100, x, y);
+    new Positioner(x, y, 100, 100).value(0.65, 0.35);
 }
 
 void textPage()
@@ -415,7 +422,7 @@ void browsersPage()
 void miscPage()
 {
     int x, y;
-    page("Misc");
+    page("Other");
     cell("Box", "flBox", 200, 60, x, y);
     auto b = new Box(x, y, 160, 60, "A label in a box");
     b.box(Boxtype.upBox);
@@ -426,6 +433,16 @@ void miscPage()
     p.minimum(0);
     p.maximum(100);
     p.value(40);
+    cell("Color Chooser", "flColorChooser", 215, 115, x, y);
+    auto cc = new ColorChooser(x, y, 215, 115);
+    cc.rgb(0.23, 0.51, 0.96);
+    cell("Theme Choice", "flThemeChoice", 160, 25, x, y);
+    new ThemeChoice(x, y, 160, 25);
+    cell("Chart", "flChart", 240, 150, x, y);
+    auto ch = new Chart(x, y, 240, 150);
+    ch.type(lineChart);
+    foreach (i, v; [3.0, 5, 2, 6, 4, 7])
+        ch.add(v, ["Jan", "Feb", "Mar", "Apr", "May", "Jun"][i], blue);
 }
 
 // The picture's file name for a cell: the widget's name in lower case,
@@ -477,6 +494,16 @@ void shotArea(Shot s, out int x, out int y, out int w, out int h)
     h = b - s.y;
 }
 
+// Whether the picture file in dir is to be left as it is: it exists and
+// --overwrite was not given.
+bool skip(string dir, string file)
+{
+    string path = buildPath(dir, file);
+    if (overwrite || !exists(path)) return false;
+    writeln(path, ": exists, skipped");
+    return true;
+}
+
 // --capture: writes every cell's picture into dir. Returns the number of
 // pictures that could not be written.
 int captureAll(Window win, Tabs tabs, string dir)
@@ -490,6 +517,7 @@ int captureAll(Window win, Tabs tabs, string dir)
     Shot menuShot;
     foreach (s; shots)
     {
+        if (skip(dir, s.file)) continue;
         if (s.file == "menu_items.png") { menuShot = s; continue; }
         tabs.value(s.page);
         int x, y, w, h;
@@ -532,17 +560,33 @@ int captureAll(Window win, Tabs tabs, string dir)
 
 int main(string[] args)
 {
+    // fldtk's own options (-scheme, -geometry, ...) pass through to show().
+    import std.getopt : getopt, config, defaultGetoptPrinter, GetOptException;
     string captureDir;
-    if (args.length >= 3 && args[1] == "--capture")
+    try
     {
-        captureDir = args[2];
-        args = args[0 .. 1] ~ args[3 .. $];
+        auto info = getopt(args, config.passThrough,
+            "capture", "write one PNG per widget into this folder, then quit", &captureDir,
+            "overwrite", "with --capture: replace pictures that already exist", &overwrite);
+        if (info.helpWanted)
+        {
+            defaultGetoptPrinter("Usage: widget_gallery [--capture <folder> [--overwrite]]\n"
+                ~ "Shows every widget of Fluid's widget bin.", info.options);
+            return 0;
+        }
+    }
+    catch (GetOptException e)
+    {
+        stderr.writeln("widget_gallery: ", e.msg);
+        return 1;
     }
 
     foreach (dir; [buildPath(dirName(dirName(thisExePath())), "source", "fluid", "pixmaps_svg"),
                    buildPath("source", "fluid", "pixmaps_svg")])
         if (exists(dir)) { iconDir = dir; break; }
 
+    // The default look, whatever theme or scheme the user has chosen.
+    theme("none");
     auto win = new DoubleWindow(winW, winH, "Widget gallery");
     auto tabs = new Tabs(10, 10, winW - 20, winH - 20);
     groupsPage();

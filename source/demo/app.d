@@ -5,9 +5,9 @@
  * Builds whatever is missing or out of date, then starts build/demo:
  *   1. the demo programs, with `rdmd buildsamples.d` (which builds the
  *      library first when needed);
- *   2. Fluid and fldtk-options, with `dub build :fluid` and
- *      `dub build :options`, since the demo program's buttons start
- *      them from the fldtk folder.
+ *   2. Fluid, fldtk-options and fldtk-themes, with `dub build :fluid`,
+ *      `dub build :options` and `dub build :themes`, since the demo
+ *      program's buttons start them from the fldtk folder.
  * The first run builds every demo program and takes a few minutes; later
  * runs only check and start the demo program. Arguments are passed on to
  * the demo program. A demo program that fails to build is reported by
@@ -49,6 +49,7 @@ int main(string[] args)
     bool ok = run(["rdmd", buildPath(root, "buildsamples.d")]) == 0;
     ok = run(["dub", "build", ":fluid", compiler]) == 0 && ok;
     ok = run(["dub", "build", ":options", compiler]) == 0 && ok;
+    ok = run(["dub", "build", ":themes", compiler]) == 0 && ok;
 
     string demo = buildPath(root, "build", "demo" ~ exeSuffix);
     if (!exists(demo))

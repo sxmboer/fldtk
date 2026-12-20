@@ -85,14 +85,40 @@ abstract class Valuator : Widget
         }
     }
 
-    /// How many steps one notch of the mouse wheel moves a value: 10, or
-    /// 1 with Shift held (fine control), or 100 with Ctrl held (coarse).
-    static int wheelStepFactor()
+    /// How many steps one notch of the mouse wheel moves a value: 1, or
+    /// 5 with Ctrl held (coarse), or 1/5 with Shift held (fine).
+    static double wheelStepFactor()
     {
         auto state = fl.core.eventState();
-        if (state & stateShift) return 1;
-        if (state & stateCtrl) return 100;
-        return 10;
+        if (state & stateShift) return 0.2;
+        if (state & stateCtrl) return 5;
+        return 1;
+    }
+
+    /**
+     * The steps `notches` notches of the mouse wheel move a value, times
+     * `scale` (`wheelStepFactor()`). A value with a fixed step
+     * (`stepped`) moves by whole steps, at least one per turn, so
+     * Shift's fine control acts like a plain turn there; a value without
+     * one (a step of 0) moves by the fraction too.
+     */
+    static double wheelSteps(int notches, bool stepped, double scale = 1)
+    {
+        double s = notches * wheelStepFactor() * scale;
+        if (stepped && s != rint(s))
+            s = s > 0 ? (rint(s) < 1 ? 1 : rint(s)) : (rint(s) > -1 ? -1 : rint(s));
+        return s;
+    }
+
+    /// `v` moved by `notches` notches of the mouse wheel: `wheelSteps()`
+    /// steps of step(), or of a hundredth of the range while step() is 0,
+    /// times `scale`.
+    protected double wheelIncrement(double v, int notches, double scale = 1)
+    {
+        double s = wheelSteps(notches, a_ != 0, scale);
+        if (a_ == 0) return v + s * (max_ - min_) / 100;
+        if (min_ > max_) s = -s;
+        return (rint(v * b_ / a_) + s) * a_ / b_;
     }
 
     /// The notches of an `Event.mouseWheel` for a value that grows when

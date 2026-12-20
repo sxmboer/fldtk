@@ -18,8 +18,8 @@ User are both wired for real -- Project is the one tab still in that
 placed-but-unwired state; each tab's own top comment below
 names exactly what it's still missing.
 
-What's genuinely wired to real, working subsystems: General's Scheme/
-Tooltips/External-Editor controls (unchanged from before), the two
+What's genuinely wired to real, working subsystems: General's Theme/
+Tooltips/External-Editor controls, the two
 Build Errors checkboxes (read by `gui_main.markBuildErrors()`), "Use
 Positioning Guides" (`gui_main.showGuides()`, applied to every open
 window's canvas at once -- a project-wide display preference, not any
@@ -110,21 +110,23 @@ Function makeSettingsPanel()
                     xywh {130 78 210 25}
                   }
                   {
-                    Choice schemeChoice
+                    Choice themeChoice
                       {
-                        label {Scheme: }
-                        callback {fl.core.scheme(schemeChoice.text());
-appPrefs.set("scheme", schemeChoice.text());}
+                        label {Theme: }
+                        callback {fl.theme.theme(themeChoice.text());
+appPrefs.set("theme", themeChoice.text());}
+                        tooltip {Draws Fluid's buttons, fields and panels in this theme; none gives the plain look.}
                         xywh {130 78 120 25}
                         down_box BORDER_BOX
                         labelfont 1
                         labelsize 12
                         textsize 12
-                        setup {string s;
-appPrefs.get("scheme", s, "none");
+                        setup {foreach (n; fl.theme.userThemeNames()) o.add(n, 0, null);
+string s;
+appPrefs.get("theme", s, "none");
 int idx = o.findIndex(s);
 if (idx >= 0) o.value(idx);
-fl.core.scheme(s == "none" ? null : s);}
+if (s != "none") fl.theme.theme(s);}
                       }
                       {
                         MenuItem {}
@@ -133,19 +135,19 @@ fl.core.scheme(s == "none" ? null : s);}
                           }
                         MenuItem {}
                           {
-                            label {gtk+}
+                            label {classic}
                           }
                         MenuItem {}
                           {
-                            label {gleam}
+                            label {modern}
                           }
                         MenuItem {}
                           {
-                            label {oxy}
+                            label {dark}
                           }
                         MenuItem {}
                           {
-                            label {plastic}
+                            label {flat}
                           }
                       }
                     Box {}

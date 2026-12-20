@@ -239,6 +239,7 @@ import fl.bmp_image : BMPImage, createBmp;
 import fl.pixmap : Pixmap;
 import fl.tiled_image : TiledImage;
 import fl.box : Box;
+static import fl.theme;
 import fl.image_surface : ImageSurface, SurfaceDevice;
 import fldraw = fl.draw;
 import std.format : format;
@@ -2137,6 +2138,7 @@ void belowmouse(Widget o)
     Widget p = belowmouse_;
     if (o !is p)
     {
+        Widget p0 = p;
         belowmouse_ = o;
         auto savedEvent = eNumber_;
         eNumber_ = dndFlag_ ? Event.dndLeave : Event.leave;
@@ -2154,6 +2156,9 @@ void belowmouse(Widget o)
         // net effect without needing a matching case in fl.core.handle()
         // for each of those events individually.
         fl.tooltip.mouseEnter(o);
+
+        // A themed widget lights up under the pointer.
+        fl.theme.hoverMoved(p0, o);
     }
 }
 
@@ -2247,6 +2252,7 @@ package(fl) void resetForTest()
     blinkHidden_ = false;
     while (readqueue() !is null) {}
     scheme_ = null;
+    fl.theme.resetTheme();
     fldraw.resetBoxTable();
     resetLabelTable();
 }
@@ -2583,7 +2589,7 @@ void option(Option opt, bool val)
 // Ported from src/Fl_arg.cxx. Genuinely optional (FLTK's own doc
 // comment: "You do not need to call this! Feel free to make up your
 // own switches."), but real and useful: recognizes the standard FLTK
-// switches (-display/-geometry/-title/-name/-bg/-fg/-bg2/-scheme/
+// switches (-display/-geometry/-title/-name/-bg/-fg/-bg2/-scheme/-theme/
 // -iconic/-kbd/-nokbd/-dnd/-nodnd/-tooltips/-notooltips), applying the
 // ones with an immediate effect right away and stashing the rest
 // (geometry/name/title/iconic/bg/fg/bg2) into module state --
@@ -2902,6 +2908,10 @@ int arg(string[] cmdArgs, ref int i)
     {
         scheme(v);
     }
+    else if (argMatch(s, "theme", 2))
+    {
+        fl.theme.theme(v);
+    }
     else
     {
         return 0; // unrecognized
@@ -3067,6 +3077,7 @@ immutable string argsHelp =
     ~ " -not[ooltips]\n"
     ~ " -s[cheme] scheme\n"
     ~ " -scaling[_factor] factor\n"
+    ~ " -th[eme] theme\n"
     ~ " -ti[tle] windowtitle\n"
     ~ " -to[oltips]";
 
@@ -3914,7 +3925,10 @@ private bool schemeChosen_;
 /// so a program that never mentions a scheme gets the one the user set.
 package(fl) void applySystemScheme()
 {
-    if (schemeChosen_) return;
+    // A program that chose a scheme or a theme keeps its look; otherwise
+    // the user's theme comes first, then the user's scheme.
+    if (schemeChosen_ || fl.theme.themeChosen()) return;
+    if (fl.theme.applySystemTheme()) return;
     string s = getSystemScheme();
     if (s.length != 0) scheme(s);
 }
@@ -3958,12 +3972,23 @@ bool isScheme(string name)
  *
  * Every scheme's own boxtype family ("gleam"/"gtk+"/"oxy"/"plastic",
  * plus "none"/default) is ported, so every row a scheme copies from has
- * a real drawing function.
+ * a real drawing function. A theme (`fl.theme.theme()`) is not a
+ * scheme: when one is chosen, its own drawing functions and colours
+ * replace the scheme's on the same 10 boxtypes afterwards
+ * (`fl.theme.applyTheme()`); without one, its colours are put back
+ * first (`fl.theme.removeTheme()`).
  */
 void reloadScheme()
 {
+    // A theme (fl.theme) is drawn over the scheme: the scheme's rows go
+    // in first, then the theme's drawing functions and colours replace
+    // them (fl.theme.applyTheme() below). Without a theme, its colours
+    // come out first.
+    if (!fl.theme.themeWanted()) fl.theme.removeTheme();
+
     switch (scheme_)
     {
+
     case "gtk+":
         setBoxtype(Boxtype.upFrame, Boxtype.gtkUpFrame);
         setBoxtype(Boxtype.downFrame, Boxtype.gtkDownFrame);
@@ -4042,6 +4067,17 @@ void reloadScheme()
         scrollbarSize(16);
         schemeBg_ = null;
         break;
+    }
+
+    // No scheme changes the oval box, a theme does: it is put back first.
+    setBoxtype(Boxtype.ovalBox, fldraw.defaultBoxDraw(Boxtype.ovalBox), 1, 1, 2, 2,
+               fldraw.defaultBoxDrawFocus(Boxtype.ovalBox));
+
+    if (fl.theme.themeWanted())
+    {
+        fl.theme.applyTheme();
+        scrollbarSize(16);
+        schemeBg_ = null;
     }
 
     // Set (or clear) the background tile for all open windows -- ported

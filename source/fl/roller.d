@@ -12,7 +12,7 @@
  *
  * Rolling the wheel up or to the right adds: dragging up or right, the
  * Up and Right keys, and the mouse wheel turned up or to the right
- * (Valuator.wheelStepFactor() steps per notch). The ridges move the
+ * (Valuator.wheelSteps() steps per notch). The ridges move the
  * way the value changes, by at most a third of their spacing per
  * redraw, so a jump of several steps (a wheel notch, a fast drag)
  * doesn't look like a turn the other way.
@@ -81,7 +81,7 @@ class Roller : Valuator
             {
                 int n = wheelNotches();
                 if (n != 0)
-                    changeByWheel(clamp(round(increment(value(), n * wheelStepFactor()))));
+                    changeByWheel(clamp(wheelIncrement(value(), n)));
                 return 1;
             }
             return 0;
@@ -288,10 +288,8 @@ unittest
 
     fl.core.belowmouse(r);
     fl.core.eDy_ = 2;
-    fl.core.eState_ = stateShift;
     r.handle(Event.mouseWheel);
-    assert(r.value() == 8); // two notches down, one step each with Shift
-    fl.core.eState_ = 0;
+    assert(r.value() == 8); // two notches down, one step each
 
     fl.core.eKeysym_ = up;
     r.handle(Event.keyDown);

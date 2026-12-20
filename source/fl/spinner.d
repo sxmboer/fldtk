@@ -5,8 +5,8 @@
  * The up/down buttons are fl.repeat_button.RepeatButton instances:
  * holding a spinner button down repeats continuously, matching FLTK.
  *
- * The mouse wheel changes the value by Valuator.wheelStepFactor()
- * steps per notch; up, or a sideways wheel to the right, adds. A turn
+ * The mouse wheel changes the value by Valuator.wheelSteps() steps
+ * per notch; up, or a sideways wheel to the right, adds. A turn
  * past either end stops there; with wrap() set, the next turn from that
  * end continues from the other one.
  *
@@ -203,7 +203,7 @@ class Spinner : FlGroup
             fl.core.wheelUnswapped(dx, dy);
             int n = dx - dy;
             if (n == 0) return 0;
-            double v = value_ + n * Valuator.wheelStepFactor() * step_;
+            double v = value_ + Valuator.wheelSteps(n, true) * step_;
             if (v > maximum_) v = wrap_ && value_ >= maximum_ ? minimum_ : maximum_;
             else if (v < minimum_) v = wrap_ && value_ <= minimum_ ? maximum_ : minimum_;
             value_ = v;
@@ -364,21 +364,21 @@ unittest
     fl.core.resetForTest();
 
     auto sp = new Spinner(0, 0, 100, 20);
-    sp.range(0, 30);
+    sp.range(0, 9);
     sp.step(1);
     sp.wrap(true);
     sp.value(5);
 
     fl.core.eDy_ = -1;
     assert(sp.handle(Event.mouseWheel) == 1);
-    assert(sp.value() == 15);
-    fl.core.eState_ = stateShift;
+    assert(sp.value() == 6);
+    fl.core.eState_ = stateShift; // a fifth of a whole step is one step
     sp.handle(Event.mouseWheel);
-    assert(sp.value() == 16);
+    assert(sp.value() == 7);
+    fl.core.eState_ = stateCtrl;
+    sp.handle(Event.mouseWheel);
+    assert(sp.value() == 9);
     fl.core.eState_ = 0;
-    sp.handle(Event.mouseWheel);
-    sp.handle(Event.mouseWheel);
-    assert(sp.value() == 30);
     sp.handle(Event.mouseWheel);
     assert(sp.value() == 0);
 

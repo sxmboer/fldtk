@@ -403,49 +403,43 @@ void uiBrowserCb(Widget)
 
 private bool runCoreTestsOnly = false;
 
-private int handleArg(string[] args, ref int i)
-{
-    if (args[i] == "--core")
-    {
-        runCoreTestsOnly = true;
-        i++;
-        return 1;
-    }
-    if (args[i] == "--color=0")
-    {
-        UtSuite.color(0);
-        i++;
-        return 1;
-    }
-    if (args[i] == "--color=1")
-    {
-        UtSuite.color(1);
-        i++;
-        return 1;
-    }
-    if (args[i] == "--help" || args[i] == "-h")
-        return 0;
-    return 0;
-}
-
 // This is the main call. It creates the window and adds all previously
 // registered tests to the browser widget.
 int main(string[] args)
 {
     int i;
     fl.argsToUtf8(args); // for MSYS2/MinGW
-    if (fl.args(args, i, (string[] a, ref int idx) => handleArg(a, idx)) == 0)
+
+    // This program's own options; fldtk's (-scheme, -geometry, ...) pass
+    // through to fl.args() and show().
+    import std.getopt : getopt, config, defaultGetoptPrinter, GetOptException;
+    import std.stdio : stderr;
+    string appName = args.length > 0 ? filenameName(args[0]) : "unittests";
+    if (appName.length == 0)
+        appName = "unittests";
+    int color = -1;
+    try
     {
-        // unsupported argument found
-        string appName = args.length > 0 ? filenameName(args[0]) : "unittests";
-        if (appName.length == 0)
-            appName = "unittests";
-        import std.stdio : stderr;
-        stderr.writefln(
-            "usage: %s <switches>\n"
-            ~ " --core : test core functionality only\n"
-            ~ " --color=1, --color=0 : print test output in color or plain text"
-            ~ " --help, -h : print this help page", appName);
+        auto info = getopt(args, config.passThrough,
+            "core", "test core functionality only", &runCoreTestsOnly,
+            "color", "1 or 0: print test output in color or plain text", &color);
+        if (info.helpWanted)
+        {
+            defaultGetoptPrinter("Usage: " ~ appName ~ " [options]", info.options);
+            return 0;
+        }
+    }
+    catch (GetOptException e)
+    {
+        stderr.writefln("%s: %s\nTry '%s --help'.", appName, e.msg, appName);
+        return 1;
+    }
+    if (color == 0 || color == 1)
+        UtSuite.color(color);
+    if (fl.args(args, i) == 0)
+    {
+        stderr.writefln("%s: unknown option %s\nTry '%s --help'.", appName,
+            i < args.length ? args[i] : "", appName);
         return 1;
     }
 

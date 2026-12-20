@@ -1,0 +1,26 @@
+name "themes"
+authors "Steef Boerrigter"
+copyright "Copyright 2026 Steef Boerrigter"
+license "BSL-1.0"
+description "fldtk-themes: designs themes and saves them in theme.prefs"
+dependency "fldtk" version="*" path="../../"
+// dub.selections.json next to this file is needed: without it dub
+// considers this package out of date and rebuilds it on every build.
+
+// `dub build :themes` puts the fldtk-themes binary in the repo root,
+// next to libfldtk.so, fluid and fldtk-options.
+targetType "executable"
+targetName "fldtk-themes"
+targetPath "../.."
+// The window is designed in Fluid (designer.fl); generated/designer.d
+// is made from it before every build when missing or stale (see
+// buildpanels.d) and imported flatly, hence the second import path.
+sourcePaths "."
+importPaths "." "generated"
+preGenerateCommands "rdmd \"$PACKAGE_DIR/../../buildpanels.d\" \"$PACKAGE_DIR\""
+lflags "-rpath=$$ORIGIN" platform="linux"
+// The library and every program that uses it must share one D runtime.
+// dmd arranges that by itself; LDC and GDC link their runtime statically
+// unless told otherwise, and the program then aborts at startup.
+dflags "-link-defaultlib-shared" platform="linux-ldc"
+dflags "-shared-libphobos" platform="linux-gdc"

@@ -21,7 +21,7 @@ module fl.show_colormap;
 import fl.enumerations;
 import fl.widget : Widget;
 import fl.group : FlGroup;
-import fl.window : Window;
+import fl.double_window : DoubleWindow;
 import fl.draw : drawBoxAt;
 import fl.core;
 static import fl.tooltip;
@@ -29,7 +29,7 @@ static import fl.tooltip;
 private enum boxsize = 14;
 private enum border = 4;
 
-private final class ColorMenu : Window
+private final class ColorMenu : DoubleWindow
 {
     Color initial_;
     Color which_;

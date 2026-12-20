@@ -45,6 +45,7 @@ struct CommandLine
     string stringsName;     /// -s: strings file name, or its extension if it starts with '.'
     string bg, fg;          /// -bg/-fg: the editor's colors
     string scheme;          /// --scheme: the editor's FLTK scheme
+    string theme;           /// --theme: the editor's theme
     float scalingFactor = 1.0f; /// -sf: scale the editor's windows
     string inPath;          /// the .fl file, or null
     bool helpShown;         /// --help: usage was printed, nothing else to do
@@ -63,11 +64,12 @@ private enum optVersion = "v|version";
 private enum optBackground = "bg|background";
 private enum optForeground = "fg|foreground";
 private enum optScheme = "scheme";
+private enum optTheme = "theme";
 private enum optScalingFactor = "sf|scaling-factor";
 
 private immutable string[] allOptions = [optCompile, optCompileStrings, optStrings, optStringsFile, optOutput,
     optDubHeader, optUpdate, optVersion,
-    optBackground, optForeground, optScheme, optScalingFactor];
+    optBackground, optForeground, optScheme, optTheme, optScalingFactor];
 
 /// `std.getopt` matches only single-letter options after one dash. FLTK
 /// programs write `-scheme`, and fluid has `-cs`, `-sf`, `-bg`, ...: a
@@ -123,6 +125,7 @@ bool parseCommandLine(ref string[] args, out CommandLine cl, string usageLine, b
             optBackground, "color of the editor's windows, e.g. red or #c0c0c0", &c.bg,
             optForeground, "color of the editor's text", &c.fg,
             optScheme, "FLTK scheme of the editor: base, gtk+, gleam, oxy or plastic", &c.scheme,
+            optTheme, "theme of the editor: classic, modern, dark or flat", &c.theme,
             optScalingFactor, "scale the editor's windows, 0.25 to 4.0", &c.scalingFactor);
         if (info.helpWanted)
         {

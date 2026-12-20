@@ -699,7 +699,7 @@ class Tabs : FlGroup
         if (H >= 0)
         {
             H += dh;
-            drawBox(bt, x1, y() + yofs, W, H + 10 - yofs, bc);
+            drawInnerButton(bt, o is push_ && !sel, x1, y() + yofs, W, H + 10 - yofs, bc);
 
             o.labelcolor(sel ? labelcolor() : o.labelcolor());
 
@@ -722,7 +722,7 @@ class Tabs : FlGroup
         {
             H = -H;
             H += dh;
-            drawBox(bt, x1, y() + h() - H - 10, W, H + 10 - yofs, bc);
+            drawInnerButton(bt, o is push_ && !sel, x1, y() + h() - H - 10, W, H + 10 - yofs, bc);
 
             o.labelcolor(sel ? labelcolor() : o.labelcolor());
 

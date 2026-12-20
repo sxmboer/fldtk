@@ -5,7 +5,7 @@
 //  control frame by frame if this is needed. Also demonstrates how to
 //  use a single animation object to load multiple animations.
 //
-//  animgifimage <file> [-r] [-s speed_factor]
+//  animgifimage_play <file>... [-r] [-s speed_factor]
 //
 //  Multiple files can be specified e.g. testsuite/*
 //
@@ -229,35 +229,32 @@ int events(Event event)
 
 void main(string[] args)
 {
-    // setup play parameters from args
-    gArgs = args;
-    int n = 0;
-    for (size_t i = 1; i < args.length; i++)
+    // setup play parameters from args; what is left are the files
+    import std.getopt : getopt, defaultGetoptPrinter, GetOptException;
+    try
     {
-        if (args[i] == "-r")
-            reverse = !reverse;
-        else if (args[i] == "-s" && i + 1 < args.length)
+        auto info = getopt(args,
+            "r|reverse", "play the animations backwards", &reverse,
+            "s|speed", "speed factor, 0.01 to 100 (default 1)", &speedFactor);
+        if (info.helpWanted)
         {
-            i++;
-            // FLTK uses atof(), which returns 0.0 for a malformed
-            // -s argument instead of throwing.
-            try
-                speedFactor = args[i].to!double;
-            catch (ConvException)
-                speedFactor = 0.0;
-            args[i] = null; // nextArg() skips it
-        }
-        else if (args[i][0] != '-')
-        {
-            n++;
-            continue;
-        }
-        else
-        {
-            writefln("Invalid argument: '%s'", args[i]);
+            defaultGetoptPrinter("Usage: animgifimage_play <file>... [-r] [-s speed_factor]",
+                info.options);
             return;
         }
     }
+    catch (GetOptException e)
+    {
+        writefln("Invalid argument: %s", e.msg);
+        return;
+    }
+    catch (ConvException e)
+    {
+        writefln("Invalid speed factor: %s", e.msg);
+        return;
+    }
+    gArgs = args;
+    size_t n = args.length - 1;
     if (!n)
     {
         stderr.writefln("Test program for application controlled GIF animation.");

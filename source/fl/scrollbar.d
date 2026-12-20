@@ -266,8 +266,8 @@ class Scrollbar : Slider
             drawSlider(X + H, Y, W - 2 * H, H);
             if (damage() & damageAll)
             {
-                drawBox((pushed_ == 1) ? fl_down(slider()) : slider(), X, Y, H, H, selectionColor());
-                drawBox((pushed_ == 2) ? fl_down(slider()) : slider(), X + W - H, Y, H, H, selectionColor());
+                drawInnerButton((pushed_ == 1) ? fl_down(slider()) : slider(), pushed_ == 1, X, Y, H, H, selectionColor());
+                drawInnerButton((pushed_ == 2) ? fl_down(slider()) : slider(), pushed_ == 2, X + W - H, Y, H, H, selectionColor());
 
                 Color arrowcolor = activeR() ? labelcolor() : inactive(labelcolor());
                 Rect ab = Rect(X, Y, H, H);
@@ -288,8 +288,8 @@ class Scrollbar : Slider
             drawSlider(X, Y + W, W, H - 2 * W);
             if (damage() & damageAll)
             {
-                drawBox((pushed_ == 1) ? fl_down(slider()) : slider(), X, Y, W, W, selectionColor());
-                drawBox((pushed_ == 2) ? fl_down(slider()) : slider(), X, Y + H - W, W, W, selectionColor());
+                drawInnerButton((pushed_ == 1) ? fl_down(slider()) : slider(), pushed_ == 1, X, Y, W, W, selectionColor());
+                drawInnerButton((pushed_ == 2) ? fl_down(slider()) : slider(), pushed_ == 2, X, Y + H - W, W, W, selectionColor());
 
                 Color arrowcolor = activeR() ? labelcolor() : inactive(labelcolor());
                 Rect ab = Rect(X, Y, W, W);

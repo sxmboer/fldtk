@@ -17,12 +17,13 @@
  * kind. `code_writer.d` and `instantiate.d` keep flat keyword maps only as
  * a fallback for kinds without a table.
  *
- * Three kinds do not store the choice as a `type()` value. A window's
+ * Some kinds do not store the choice as a `type()` value. A window's
  * Single/Double picks the class (`Window` versus `DoubleWindow`), a menu
  * item's Normal/Toggle/Radio is its node kind (`MenuItem`/`CheckMenuItem`/
- * `RadioMenuItem` here), and for a menu bar and a clock the keyword picks
- * the class: `Fl_Sys_Menu_Bar` makes a `SysMenuBar`, `Round` a
- * `RoundClock`. Their tables carry a different `SubtypeStorage`, and
+ * `RadioMenuItem` here), for a menu bar and a clock the keyword picks
+ * the class (`Fl_Sys_Menu_Bar` makes a `SysMenuBar`, `Round` a
+ * `RoundClock`), and a colour chooser's rgb/byte/hex/hsv is its `mode()`.
+ * Their tables carry a different `SubtypeStorage`, and
  * `subtypeIndex()`/`setSubtype()` hide the difference from the panel.
  */
 module fluid.subtypes;
@@ -51,6 +52,8 @@ enum SubtypeStorage
     /// first, whose `dName` is the class to make (`SysMenuBar`,
     /// `RoundClock`); no keyword makes the first item's class.
     subclass,
+    /// `WidgetNode.typeWord`, applied with `mode()` (a `ColorChooser`).
+    mode,
 }
 
 /// The subtypes of one widget kind, in menu order.
@@ -207,6 +210,23 @@ private immutable SubtypeTable clockOutputTable = SubtypeTable([
     Subtype("Round", "roundClock", roundClock),
 ], squareClock);
 
+private immutable SubtypeTable colorChooserTable = SubtypeTable([
+    Subtype("rgb", "rgbMode", rgbMode),
+    Subtype("byte", "byteMode", byteMode),
+    Subtype("hex", "hexMode", hexMode),
+    Subtype("hsv", "hsvMode", hsvMode),
+], rgbMode, SubtypeStorage.mode);
+
+private immutable SubtypeTable chartTable = SubtypeTable([
+    Subtype("Bar", "barChart", barChart),
+    Subtype("Horizontal Bar", "horbarChart", horbarChart),
+    Subtype("Line", "lineChart", lineChart),
+    Subtype("Fill", "fillChart", fillChart),
+    Subtype("Spike", "spikeChart", spikeChart),
+    Subtype("Pie", "pieChart", pieChart),
+    Subtype("Special Pie", "specialpieChart", specialpieChart),
+], barChart);
+
 /// The subtype table for a widget kind, or null if the kind has none.
 /// Kinds that share a table return the same pointer, which is how the
 /// panel tells which selected widgets a subtype choice applies to (FLTK
@@ -235,6 +255,8 @@ const(SubtypeTable)* subtypesFor(string typeName)
     case "MenuBar": return &menuBarTable;
     case "Clock": return &clockTable;
     case "ClockOutput": return &clockOutputTable;
+    case "ColorChooser": return &colorChooserTable;
+    case "Chart": return &chartTable;
     default: return null;
     }
 }
@@ -255,8 +277,18 @@ const(Subtype)* subtypeFor(string typeName, string word)
 bool subtypePicksClass(string typeName)
 {
     auto table = subtypesFor(typeName);
-    return table !is null && table.storage != SubtypeStorage.typeWord
-        && table.storage != SubtypeStorage.menuItemKind;
+    return table !is null && (table.storage == SubtypeStorage.windowClass
+        || table.storage == SubtypeStorage.subclass);
+}
+
+/// The mode a `mode`-storage keyword names (`hex` for a ColorChooser),
+/// or null when the kind keeps no mode or the keyword is not in its table.
+const(Subtype)* subtypeMode(string typeName, string word)
+{
+    auto table = subtypesFor(typeName);
+    if (table is null || table.storage != SubtypeStorage.mode)
+        return null;
+    return table.find(word);
 }
 
 /// The class a `subclass`-storage keyword picks (`RoundClock` for a Clock
@@ -285,6 +317,7 @@ size_t subtypeIndex(WidgetNode n, const(SubtypeTable)* table)
     final switch (table.storage)
     {
     case SubtypeStorage.typeWord:
+    case SubtypeStorage.mode:
         auto named = table.find(n.typeWord);
         return table.indexOf(named !is null ? named.value : table.defaultValue);
     case SubtypeStorage.windowClass:
@@ -310,6 +343,7 @@ void setSubtype(WidgetNode n, const(SubtypeTable)* table, size_t index)
     final switch (table.storage)
     {
     case SubtypeStorage.typeWord:
+    case SubtypeStorage.mode:
         n.typeWord = item.value == table.defaultValue ? "" : item.label;
         break;
     case SubtypeStorage.windowClass:
@@ -380,10 +414,22 @@ unittest
     assert(subtypePicksClass("Clock") && !subtypePicksClass("ClockOutput"));
     assert(subtypeFor("ClockOutput", "Round").value == roundClock);
 
+    // A ColorChooser's subtype is its mode(): neither type() nor a class.
+    auto cc = new WidgetNode();
+    cc.typeName = "ColorChooser";
+    auto cct = subtypesFor("ColorChooser");
+    setSubtype(cc, cct, 2);
+    assert(cc.typeWord == "hex" && subtypeIndex(cc, cct) == 2);
+    assert(subtypeMode("ColorChooser", "hex").value == hexMode);
+    assert(subtypeFor("ColorChooser", "hex") is null && !subtypePicksClass("ColorChooser"));
+    assert(subtypeMode("Clock", "Round") is null);
+    setSubtype(cc, cct, 0);
+    assert(cc.typeWord == "");
+
     // Every table's default value is one of its items, and lookups by
     // value find the item.
     foreach (name; ["Button", "Pack", "Flex", "Scroll", "Slider", "Scrollbar", "Input", "Output",
-        "Spinner", "Counter", "Dial", "Browser", "MenuButton"])
+        "Spinner", "Counter", "Dial", "Browser", "MenuButton", "ColorChooser", "Chart"])
     {
         auto t = subtypesFor(name);
         assert(t !is null, name);
