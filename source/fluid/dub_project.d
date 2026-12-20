@@ -540,15 +540,19 @@ unittest
     // The import lines name folders and files through $PACKAGE_DIR when
     // they are near, and absolutely when far; only missing ones are added.
     import std.path : absolutePath;
+    import std.file : tempDir;
 
-    string root = absolutePath("/tmp/fluid_import_lines/a/b/c/d/proj");
+    // An absolute folder on this platform (C:/... on Windows), written
+    // with '/' as dubPackagePath() writes its results.
+    string tmp = buildNormalizedPath(absolutePath(tempDir)).replace('\\', '/');
+    string root = tmp ~ "/fluid_import_lines/a/b/c/d/proj";
+    string art = tmp ~ "/fluid_import_lines/a/b/c/art";
     assert(dubPackagePath(root, root) == "$PACKAGE_DIR");
     assert(dubPackagePath(root, root ~ "/pics") == "$PACKAGE_DIR/pics");
-    assert(dubPackagePath(root, "/tmp/fluid_import_lines/a/b/c/art") == "$PACKAGE_DIR/../../art");
-    assert(dubPackagePath(root, "/tmp/elsewhere/art") == "/tmp/elsewhere/art");
+    assert(dubPackagePath(root, art) == "$PACKAGE_DIR/../../art");
+    assert(dubPackagePath(root, tmp ~ "/elsewhere/art") == tmp ~ "/elsewhere/art");
 
-    auto lines = importSdlLines(root, [root, "/tmp/fluid_import_lines/a/b/c/art"],
-        [root ~ "/logo.png", "/tmp/fluid_import_lines/a/b/c/art/x.svg"]);
+    auto lines = importSdlLines(root, [root, art], [root ~ "/logo.png", art ~ "/x.svg"]);
     assert(lines == [`dflags "-J$PACKAGE_DIR"`, `dflags "-J$PACKAGE_DIR/../../art"`,
         `extraDependencyFiles "$PACKAGE_DIR/logo.png"`, `extraDependencyFiles "$PACKAGE_DIR/../../art/x.svg"`]);
 
