@@ -9643,12 +9643,16 @@ unittest
     // resetForTest()'s own doc comment for why it's needed here.
     resetForTest();
 
-    fl_font(helvetica, 14);
-    assert(width("hello", 5) == 5 * 6.0); // 6px/byte placeholder
-    assert(width("hello") == 5 * 6.0);
-    assert(height(helvetica, 14) == 14 + 4); // "size + 4" placeholder
-    assert(height() == 14 + 4);
-    assert(descent() == 4);
+    // Windows always measures with GDI, display or not.
+    version (Windows) {} else
+    {
+        fl_font(helvetica, 14);
+        assert(width("hello", 5) == 5 * 6.0); // 6px/byte placeholder
+        assert(width("hello") == 5 * 6.0);
+        assert(height(helvetica, 14) == 14 + 4); // "size + 4" placeholder
+        assert(height() == 14 + 4);
+        assert(descent() == 4);
+    }
 }
 
 unittest

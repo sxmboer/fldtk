@@ -1928,6 +1928,8 @@ unittest
     {
         auto f = File(path, "wb"); // binary: see EpsFileSurface's own doc comment on why
         auto surf = new EpsFileSurface(200, 150, f);
+        // The native driver: null on X11, the GDI driver on Windows.
+        auto native = graphicsDriver.currentDriver;
         SurfaceDevice.pushCurrent(surf);
         assert(graphicsDriver.currentDriver !is null);
 
@@ -1941,7 +1943,7 @@ unittest
         fldraw.fl_polygon(10, 100, 40, 140, 10, 140);
 
         SurfaceDevice.popCurrent();
-        assert(graphicsDriver.currentDriver is null); // back to native
+        assert(graphicsDriver.currentDriver is native);
 
         surf.close();
     }
