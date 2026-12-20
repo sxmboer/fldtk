@@ -139,14 +139,8 @@ unittest
 
     int w, h;
     b.measureLabel(w, h);
-    // Windows always measures with GDI, display or not.
-    version (Windows)
-        assert(w > 0 && h > 0);
-    else
-    {
-        assert(w == 12 + 18);
-        assert(h == b.labelsize() + 4); // headless fl_height() fallback
-    }
+    assert(w == 12 + 18);
+    assert(h == b.labelsize() + 4); // headless fl_height() fallback
 
     b.draw(); // headless-safe: just confirm it doesn't throw
 

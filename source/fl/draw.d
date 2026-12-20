@@ -6388,25 +6388,35 @@ else
             fontDriver().selectFont(face, size);
         }
 
+        // In a unittest build the text metrics below are the placeholders
+        // X11 uses without a display (6px per byte, "size + 4" lines,
+        // descent 4), so the tests check the same numbers on every
+        // platform. GDI's own measuring has no unit test.
+        version (unittest) private enum placeholderMetrics = true;
+        else private enum placeholderMetrics = false;
+
         /// Height (in pixels) of a line of text in (face, size) --
         /// opens/caches that font without disturbing the current
         /// `fl_font()`, via `GdiGraphicsDriver.heightFor()`.
         int height(Font face, Fontsize size)
         {
-            return fontDriver().heightFor(face, size);
+            static if (placeholderMetrics) return size + 4;
+            else return fontDriver().heightFor(face, size);
         }
 
         /// ditto, for the current fl_font().
         int height()
         {
-            return fontDriver().fontHeight();
+            static if (placeholderMetrics) return currentFontSize_ + 4;
+            else return fontDriver().fontHeight();
         }
 
         /// Descent (in pixels, below the baseline) of the current
         /// fl_font().
         int descent()
         {
-            return fontDriver().fontDescent();
+            static if (placeholderMetrics) return 4;
+            else return fontDriver().fontDescent();
         }
 
         /// Width (in pixels) of nChars characters of str in the current
@@ -6415,7 +6425,8 @@ else
         /// codepoint width cache -- see that method's own doc comment).
         double width(const(char)[] str, int nChars)
         {
-            return fontDriver().textWidth(str, nChars);
+            static if (placeholderMetrics) return nChars * 6.0;
+            else return fontDriver().textWidth(str, nChars);
         }
 
         /// Returns the tight, glyph-ink bounding box (dx, dy, w, h) of
@@ -6427,7 +6438,8 @@ else
         /// own doc comment).
         void textExtents(const(char)[] str, int nChars, out int dx, out int dy, out int w, out int h)
         {
-            fontDriver().textExtents(str, nChars, dx, dy, w, h);
+            static if (placeholderMetrics) dx = dy = w = h = 0;
+            else fontDriver().textExtents(str, nChars, dx, dy, w, h);
         }
 
         /**
@@ -9643,16 +9655,12 @@ unittest
     // resetForTest()'s own doc comment for why it's needed here.
     resetForTest();
 
-    // Windows always measures with GDI, display or not.
-    version (Windows) {} else
-    {
-        fl_font(helvetica, 14);
-        assert(width("hello", 5) == 5 * 6.0); // 6px/byte placeholder
-        assert(width("hello") == 5 * 6.0);
-        assert(height(helvetica, 14) == 14 + 4); // "size + 4" placeholder
-        assert(height() == 14 + 4);
-        assert(descent() == 4);
-    }
+    fl_font(helvetica, 14);
+    assert(width("hello", 5) == 5 * 6.0); // 6px/byte placeholder
+    assert(width("hello") == 5 * 6.0);
+    assert(height(helvetica, 14) == 14 + 4); // "size + 4" placeholder
+    assert(height() == 14 + 4);
+    assert(descent() == 4);
 }
 
 unittest

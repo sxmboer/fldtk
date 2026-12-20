@@ -695,7 +695,7 @@ unittest
     scope (exit) if (exists(path)) remove(path);
 
     {
-        auto f = File(path, "w");
+        auto f = File(path, "wb"); // binary: the same bytes, and "\n" line ends, on every platform
         auto surf = new SvgFileSurface(200, 150, f);
         // The native driver: null on X11, the GDI driver on Windows.
         auto native = graphicsDriver.currentDriver;
@@ -745,7 +745,7 @@ unittest
     scope (exit) if (exists(path)) remove(path);
 
     {
-        auto f = File(path, "w");
+        auto f = File(path, "wb"); // binary: the same bytes, and "\n" line ends, on every platform
         auto surf = new SvgFileSurface(200, 200, f);
         SurfaceDevice.pushCurrent(surf);
 
@@ -815,7 +815,7 @@ unittest
     scope (exit) if (exists(path)) remove(path);
 
     {
-        auto f = File(path, "w");
+        auto f = File(path, "wb"); // binary: the same bytes, and "\n" line ends, on every platform
         auto surf = new SvgFileSurface(100, 100, f);
         SurfaceDevice.pushCurrent(surf);
 
@@ -872,7 +872,7 @@ unittest
     scope (exit) if (exists(path)) remove(path);
 
     {
-        auto f = File(path, "w");
+        auto f = File(path, "wb"); // binary: the same bytes, and "\n" line ends, on every platform
         auto surf = new SvgFileSurface(100, 100, f);
         SurfaceDevice.pushCurrent(surf);
         auto img = new RGBImage(new ubyte[8 * 8 * 3], 8, 8, 3);
