@@ -492,22 +492,25 @@ What differs from Linux:
   static linking is the supported Windows build. A side effect is that
   there is nothing to tell the loader about -- programs run from
   anywhere, without the rpath/LD_LIBRARY_PATH setup Linux needs.
-- **One more demo is skipped**: list_visuals, which dumps X11 visuals
-  and has no Windows equivalent.
+- **Two demos are skipped**: list_visuals, which dumps X11 visuals
+  and has no Windows equivalent, and drawing_areas, which places a
+  Cairo Window and so builds only with `--cairo`.
 - **dmd only.** LDC, GDC and optimized release builds (`buildsamples.d
   --release`) are Linux-only; see "Choosing the compiler" below.
 
 **Building your own program.** With fldtk.lib built, compile from the
 fldtk folder, naming fldtk.lib and the system libraries it needs:
 
-    dmd -Isource example.d fldtk.lib gdi32.lib user32.lib kernel32.lib msvcrt120.lib oldnames.lib ole32.lib gdiplus.lib opengl32.lib glu32.lib msimg32.lib shell32.lib comdlg32.lib imm32.lib
+    dmd -Isource example.d fldtk.lib gdi32.lib user32.lib kernel32.lib oldnames.lib ole32.lib gdiplus.lib opengl32.lib glu32.lib msimg32.lib shell32.lib comdlg32.lib imm32.lib
 
 The whole list is needed even for a program that draws no GL and
 prints nothing: the static library brings its GL, GDI+, printing and
 COM code with it. And once any .lib is named explicitly, dmd stops
-adding its default runtime libraries (kernel32, msvcrt120, oldnames)
-on its own, so those have to be listed too. buildsamples.d uses exactly
-this list.
+adding its default runtime libraries (kernel32, oldnames) on its own,
+so those have to be listed too. The C runtime is chosen by dmd: its own
+msvcrt120 when no Visual Studio is installed, Visual Studio's libcmt
+when one is. The same command works in both cases. buildsamples.d uses
+exactly this list.
 
 
 ## Cairo and Pango on Windows
@@ -716,7 +719,8 @@ down. It differs from the plain Windows build in a few ways, each
 explained in dub.sdl's comment on the configuration:
 
 - the Universal C runtime (`-mscrtlib=vcruntime140`, `vcruntime140.lib`,
-  `ucrtbase.lib`, `legacy_stdio_definitions.lib`) instead of msvcrt120;
+  `ucrtbase.lib`, `legacy_stdio_definitions.lib`) instead of the C
+  runtime dmd chooses;
 - lld-link runs in its MinGW mode (`-lldmingw`), which GCC's C++
   sections in HarfBuzz and Pango need;
 - `phobos64.lib` is named ahead of all the MinGW runtime archives,

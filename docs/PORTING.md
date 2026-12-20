@@ -1163,11 +1163,13 @@ compose, AltGr included (`fl.core.compose()`); `enableIm()`/
 picker (Win+.).
 
 **Build.** fldtk is a static library on Windows (`windows-default`); a
-DLL would need `export` on its public symbols. The link line lists the
-CRT libraries (`kernel32`, `msvcrt120`, `oldnames`) along with `gdi32`,
-`user32`, `ole32`, `gdiplus` and the others, since dmd adds its default
-libraries only when none are given. dmd's bundled import libraries are
-enough; no Windows SDK or Visual Studio is needed. Tested on Windows 11:
+DLL would need `export` on its public symbols. The link line lists
+`kernel32` and `oldnames` along with `gdi32`, `user32`, `ole32`,
+`gdiplus` and the others, since dmd adds its default libraries only
+when none are given. The C runtime is left to dmd, which names it in
+main's object file: its bundled msvcrt120 without Visual Studio, libcmt
+with it. dmd's bundled import libraries are enough; no Windows SDK or
+Visual Studio is needed, and a program links with one installed too. Tested on Windows 11:
 `dub build`, `dub test`, the samples, and the smoke tests
 `window_win32.d`, `fullscreen.d`, `size_range.d`, `born_iconic.d`,
 `icons.d` and `ime.d`.

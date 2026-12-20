@@ -134,6 +134,10 @@ What's new since v1.2.1.
 
 ### Fixes
 
+- **Windows programs link with Visual Studio installed:** fldtk no
+  longer names the msvcrt120 C runtime, which only dmd's own libraries
+  have; dmd chooses the runtime itself, so programs and `dub test` link
+  with or without Visual Studio.
 - **Fluid resizes widgets made of parts whole:** dragging the edge of a
   Color Chooser, Spinner, Input Choice, Text Display or Editor, Tree,
   HTML or Markdown View, Markdown Editor or Terminal in the design
