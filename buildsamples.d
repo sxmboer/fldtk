@@ -123,6 +123,13 @@ enum string[string] skipWindows = [
     "list_visuals": "dumps real X11 Visuals (Xlib-only, no Windows equivalent)",
 ];
 
+/// Programs that need a Cairo build: skipped without one (the default
+/// Windows build, and `--no-cairo` on Linux). `drawing_areas` places a
+/// Cairo Window, which exists only when fldtk is built with Cairo.
+enum string[string] skipWithoutCairo = [
+    "drawing_areas": "places a Cairo Window, which needs a Cairo build (--cairo on Windows)",
+];
+
 /// Binary names that deliberately differ from the name of the .d file
 /// holding their main(), so each program keeps the name FLTK knows it by.
 /// Only these three differ; everything else is named after
@@ -411,6 +418,7 @@ int main(string[] args)
 
             auto skipReason = stem in skip;
             version (Windows) if (skipReason is null) skipReason = stem in skipWindows;
+            if (skipReason is null && !cairo) skipReason = stem in skipWithoutCairo;
             if (skipReason)
             {
                 atomicOp!"+="(skipped, 1);
