@@ -34,7 +34,9 @@
  * runs before any D code that could call into those libraries -- D runs
  * an imported module's static constructors before the importing
  * module's. `__CTOR_LIST__` only exists in a MinGW-mode link, which is
- * what the `windows-cairo` configuration's lflags ask for; a link without
+ * what the `windows-cairo` configuration's lflags ask for, so the module
+ * is empty without `FLDTK_HAVE_CAIRO`: the plain Windows build links with
+ * Microsoft's linker or lld-link alike. A Cairo build linked without
  * `-lldmingw` fails on it as an undefined symbol rather than producing a
  * program whose libraries were never initialized.
  *
@@ -44,6 +46,7 @@
 module fl.mingw_runtime;
 
 version (Windows):
+version (FLDTK_HAVE_CAIRO):
 
 private alias Constructor = extern (C) void function() nothrow @nogc;
 
