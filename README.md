@@ -25,7 +25,7 @@ import std;
 
 void main()
 {
-  auto win = new Window(300, 20, "Minimal fldtk Application");
+  auto win = new Window(300, 200, "Minimal fldtk Application");
   auto btn = new Button(50, 50, 200, 100, "fldtk");
   btn.labelsize(32);
   btn.callback((_){message("Hello, World!");});
